@@ -5,7 +5,7 @@
   xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
   IgnorableNamespaces="uap uap10 rescap">
-  <Identity Name="WeChatBridge.Windows.ShareTarget" Publisher="CN=WeChatBridge Windows Dev" Version="1.0.8.0" ProcessorArchitecture="neutral" />
+  <Identity Name="WeChatBridge.Windows.ShareTarget" Publisher="CN=WeChatBridge Windows Dev" Version="1.0.9.0" ProcessorArchitecture="neutral" />
   <Properties>
     <DisplayName>微⁠信流 Windows</DisplayName>
     <PublisherDisplayName>WeChatBridge</PublisherDisplayName>

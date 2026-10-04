@@ -10,7 +10,7 @@
 [CmdletBinding()]
 param(
   [Parameter(Mandatory)][ValidateSet('x64','arm64')][string]$Arch,
-  [string]$Version = '1.0.8',
+  [string]$Version = '1.0.9',
   [switch]$SelfContained,
   [string]$CertificateTrustMsiPath,
   [string]$WixExtensionDirectory = 'D:\WeChatB-Hub\_scratch\tools\wixext',
