@@ -1,0 +1,80 @@
+name: Compat layer signed package
+
+# Signs the standalone TransferTargetShim/WeiLaunch distribution zip through
+# the same SignPath Foundation pipeline as windows-sign.yml — separate
+# artifact configuration slug (created once in the SignPath UI from
+# windows/tools/TransferTargetShim/signpath-artifact-configuration.xml).
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Compat package version, for example 1.0.0'
+        required: true
+        default: '1.0.0'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  sign:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Validate SignPath configuration
+        shell: pwsh
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_PROJECT_SLUG: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          SIGNPATH_SIGNING_POLICY_SLUG: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          SIGNPATH_COMPAT_ARTIFACT_CONFIGURATION_SLUG: ${{ vars.SIGNPATH_COMPAT_ARTIFACT_CONFIGURATION_SLUG }}
+        run: |
+          $required = @(
+            'SIGNPATH_API_TOKEN',
+            'SIGNPATH_ORGANIZATION_ID',
+            'SIGNPATH_PROJECT_SLUG',
+            'SIGNPATH_SIGNING_POLICY_SLUG',
+            'SIGNPATH_COMPAT_ARTIFACT_CONFIGURATION_SLUG'
+          )
+          foreach ($name in $required) {
+            if ([string]::IsNullOrWhiteSpace((Get-Item "env:$name").Value)) {
+              throw "Missing SignPath secret or repository variable: $name"
+            }
+          }
+
+      - name: Build shim + launcher and package unsigned zip
+        shell: pwsh
+        run: |
+          ./windows/tools/TransferTargetShim/package-compat.ps1 -Version '${{ inputs.version }}'
+
+      - name: Upload unsigned compat bundle
+        id: upload-unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: WeChatBridge-WeixinCompat-unsigned
+          path: windows/tools/TransferTargetShim/dist/WeChatBridge-WeixinCompat-${{ inputs.version }}.zip
+          archive: false
+
+      - name: Submit to SignPath Foundation
+        id: signpath
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_COMPAT_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: windows/artifacts/signed-compat
+          skip-decompress: true
+
+      - name: Upload signed compat package
+        uses: actions/upload-artifact@v4
+        with:
+          name: WeChatBridge-WeixinCompat-signed-${{ inputs.version }}
+          path: windows/artifacts/signed-compat

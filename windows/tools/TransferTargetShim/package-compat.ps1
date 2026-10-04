@@ -34,6 +34,6 @@ Copy-Item $payload $stage
 
 $zip = "$stage.zip"
 Remove-Item $zip -Force -ErrorAction SilentlyContinue
-Compress-Archive -Path $stage -DestinationPath $zip
+Compress-Archive -Path "$stage\*" -DestinationPath $zip
 Write-Host "Built $zip"
 Get-ChildItem $zip | Select-Object Name, Length
