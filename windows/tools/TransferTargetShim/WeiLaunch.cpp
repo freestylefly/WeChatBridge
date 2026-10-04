@@ -1,0 +1,73 @@
+﻿// WeiLaunch.cpp - IFEO Debugger wrapper: start real exe under DEBUG_ONLY_THIS_PROCESS
+// (which bypasses IFEO recursion), lie PEB build to 26100, detach, resume.
+#include <windows.h>
+#include <stdio.h>
+
+typedef struct _PBI {
+    NTSTATUS  ExitStatus;
+    PVOID     PebBaseAddress;
+    ULONG_PTR AffinityMask;
+    LONG      BasePriority;
+    ULONG_PTR UniqueProcessId;
+    ULONG_PTR InheritedFromUniqueProcessId;
+} PBI;
+typedef NTSTATUS (NTAPI *tNtQIP)(HANDLE, ULONG, PVOID, ULONG, PULONG);
+
+static void LogA(const char* fmt, ...) {
+    char buf[512];
+    va_list ap; va_start(ap, fmt);
+    _vsnprintf(buf, sizeof(buf)-1, fmt, ap);
+    va_end(ap);
+    HANDLE h = CreateFileA("C:\\TTShim\\weilaunch.log", FILE_APPEND_DATA,
+                           FILE_SHARE_READ|FILE_SHARE_WRITE, NULL, OPEN_ALWAYS,
+                           FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h != INVALID_HANDLE_VALUE) {
+        DWORD w; WriteFile(h, buf, (DWORD)strlen(buf), &w, NULL);
+        WriteFile(h, "\r\n", 2, &w, NULL);
+        CloseHandle(h);
+    }
+}
+
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+    int argc = 0;
+    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (!argv || argc < 2) return 1;
+    wchar_t cmd[32768] = L"";
+    size_t off = 0;
+    for (int i = 1; i < argc && off < sizeof(cmd)/2 - 260; i++) {
+        off += _snwprintf(cmd + off, 32768 - off, L"\"%s\" ", argv[i]);
+    }
+    STARTUPINFOW si = { sizeof(si) };
+    PROCESS_INFORMATION pi = {};
+    // DEBUG_ONLY_THIS_PROCESS: child starts under our debug context so the
+    // IFEO Debugger value is NOT re-applied (no recursion). Detach before resume.
+    DWORD flags = CREATE_SUSPENDED | DEBUG_ONLY_THIS_PROCESS;
+    if (!CreateProcessW(argv[1], cmd, NULL, NULL, FALSE, flags, NULL, NULL, &si, &pi)) {
+        LogA("create failed err=%lu cmd=%ls", GetLastError(), cmd);
+        if (!CreateProcessW(argv[1], cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+            LogA("fallback create also failed err=%lu", GetLastError());
+            return 2;
+        }
+        return 0;
+    }
+    LogA("created pid=%lu cmd=%ls", pi.dwProcessId, cmd);
+    auto NtQIP = (tNtQIP)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationProcess");
+    PBI pbi = {};
+    NTSTATUS nst = NtQIP ? NtQIP(pi.hProcess, 0, &pbi, sizeof(pbi), NULL) : (NTSTATUS)-1;
+    if (nst == 0 && pbi.PebBaseAddress) {
+        // PEB x64: OSMajorVersion=0x118 OSMinorVersion=0x11C OSBuildNumber=0x120
+        ULONG build = 26100, major = 10, minor = 0;
+        SIZE_T w = 0;
+        WriteProcessMemory(pi.hProcess, (BYTE*)pbi.PebBaseAddress + 0x120, &build, 4, &w);
+        WriteProcessMemory(pi.hProcess, (BYTE*)pbi.PebBaseAddress + 0x118, &major, 4, &w);
+        WriteProcessMemory(pi.hProcess, (BYTE*)pbi.PebBaseAddress + 0x11c, &minor, 4, &w);
+        LogA("peb %p patched build=26100", pbi.PebBaseAddress);
+    } else {
+        LogA("NtQueryInformationProcess failed st=0x%lx", (ULONG)nst);
+    }
+    DebugActiveProcessStop(pi.dwProcessId);
+    ResumeThread(pi.hThread);
+    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+    LocalFree(argv);
+    return 0;
+}

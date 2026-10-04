@@ -1,0 +1,161 @@
+{
+  "capturedAt": "2026-10-05T04:32:39.4153604+08:00",
+  "computer": "WIN-8AF7QI1S6GC",
+  "build": "22631",
+  "ubr": 6199,
+  "registryView": "64-bit",
+  "image": "wcb7dcfa5eb.exe",
+  "results": [
+    {
+      "case": "baseline",
+      "context": "SSH",
+      "user": "WIN-8AF7QI1S6GC\\Administrator",
+      "sid": "S-1-5-21-4282745917-3284105282-3583141382-500",
+      "administratorToken": true,
+      "sessionId": 0,
+      "exitCode": 0,
+      "intercepted": false,
+      "stdout": "win-8af7qi1s6gc\\administrator\r\n",
+      "stderr": null,
+      "marker": null,
+      "registryPath": null,
+      "debuggerValue": null
+    },
+    {
+      "case": "baseline",
+      "context": "Interactive",
+      "user": "WIN-8AF7QI1S6GC\\Administrator",
+      "sid": "S-1-5-21-4282745917-3284105282-3583141382-500",
+      "administratorToken": true,
+      "sessionId": 1,
+      "exitCode": 0,
+      "intercepted": false,
+      "stdout": "win-8af7qi1s6gc\\administrator\r\n",
+      "stderr": null,
+      "marker": null,
+      "registryPath": null,
+      "debuggerValue": null
+    },
+    {
+      "case": "HKCU-only",
+      "context": "SSH",
+      "user": "WIN-8AF7QI1S6GC\\Administrator",
+      "sid": "S-1-5-21-4282745917-3284105282-3583141382-500",
+      "administratorToken": true,
+      "sessionId": 0,
+      "exitCode": 0,
+      "intercepted": false,
+      "stdout": "win-8af7qi1s6gc\\administrator\r\n",
+      "stderr": null,
+      "marker": null,
+      "registryPath": "HKCU:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\wcb7dcfa5eb.exe",
+      "debuggerValue": "\"c:\\program files\\powershell\\7\\pwsh.exe\" -NoLogo -NoProfile -File \"C:\\Users\\Administrator\\AppData\\Local\\Temp\\WcbIfeoProbe_7dcfa5eb\\DebuggerMarker.ps1\""
+    },
+    {
+      "case": "HKCU-only",
+      "context": "Interactive",
+      "user": "WIN-8AF7QI1S6GC\\Administrator",
+      "sid": "S-1-5-21-4282745917-3284105282-3583141382-500",
+      "administratorToken": true,
+      "sessionId": 1,
+      "exitCode": 0,
+      "intercepted": false,
+      "stdout": "win-8af7qi1s6gc\\administrator\r\n",
+      "stderr": null,
+      "marker": null,
+      "registryPath": "HKCU:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\wcb7dcfa5eb.exe",
+      "debuggerValue": "\"c:\\program files\\powershell\\7\\pwsh.exe\" -NoLogo -NoProfile -File \"C:\\Users\\Administrator\\AppData\\Local\\Temp\\WcbIfeoProbe_7dcfa5eb\\DebuggerMarker.ps1\""
+    },
+    {
+      "case": "HKLM-only",
+      "context": "SSH",
+      "user": "WIN-8AF7QI1S6GC\\Administrator",
+      "sid": "S-1-5-21-4282745917-3284105282-3583141382-500",
+      "administratorToken": true,
+      "sessionId": 0,
+      "exitCode": 0,
+      "intercepted": true,
+      "stdout": null,
+      "stderr": null,
+      "marker": "{\r\n  \"debuggerRan\": true,\r\n  \"user\": \"WIN-8AF7QI1S6GC\\\\Administrator\",\r\n  \"targetArguments\": [\r\n    \"C:\\\\Users\\\\Administrator\\\\AppData\\\\Local\\\\Temp\\\\WcbIfeoProbe_7dcfa5eb\\\\wcb7dcfa5eb.exe\"\r\n  ]\r\n}\r\n",
+      "registryPath": "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\wcb7dcfa5eb.exe",
+      "debuggerValue": "\"c:\\program files\\powershell\\7\\pwsh.exe\" -NoLogo -NoProfile -File \"C:\\Users\\Administrator\\AppData\\Local\\Temp\\WcbIfeoProbe_7dcfa5eb\\DebuggerMarker.ps1\""
+    },
+    {
+      "case": "HKLM-only",
+      "context": "Interactive",
+      "user": "WIN-8AF7QI1S6GC\\Administrator",
+      "sid": "S-1-5-21-4282745917-3284105282-3583141382-500",
+      "administratorToken": true,
+      "sessionId": 1,
+      "exitCode": 0,
+      "intercepted": true,
+      "stdout": null,
+      "stderr": null,
+      "marker": "{\r\n  \"debuggerRan\": true,\r\n  \"user\": \"WIN-8AF7QI1S6GC\\\\Administrator\",\r\n  \"targetArguments\": [\r\n    \"C:\\\\Users\\\\Administrator\\\\AppData\\\\Local\\\\Temp\\\\WcbIfeoProbe_7dcfa5eb\\\\wcb7dcfa5eb.exe\"\r\n  ]\r\n}\r\n",
+      "registryPath": "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\wcb7dcfa5eb.exe",
+      "debuggerValue": "\"c:\\program files\\powershell\\7\\pwsh.exe\" -NoLogo -NoProfile -File \"C:\\Users\\Administrator\\AppData\\Local\\Temp\\WcbIfeoProbe_7dcfa5eb\\DebuggerMarker.ps1\""
+    },
+    {
+      "case": "after-removal",
+      "context": "SSH",
+      "user": "WIN-8AF7QI1S6GC\\Administrator",
+      "sid": "S-1-5-21-4282745917-3284105282-3583141382-500",
+      "administratorToken": true,
+      "sessionId": 0,
+      "exitCode": 0,
+      "intercepted": false,
+      "stdout": "win-8af7qi1s6gc\\administrator\r\n",
+      "stderr": null,
+      "marker": null,
+      "registryPath": null,
+      "debuggerValue": null
+    },
+    {
+      "case": "after-removal",
+      "context": "Interactive",
+      "user": "WIN-8AF7QI1S6GC\\Administrator",
+      "sid": "S-1-5-21-4282745917-3284105282-3583141382-500",
+      "administratorToken": true,
+      "sessionId": 1,
+      "exitCode": 0,
+      "intercepted": false,
+      "stdout": "win-8af7qi1s6gc\\administrator\r\n",
+      "stderr": null,
+      "marker": null,
+      "registryPath": null,
+      "debuggerValue": null
+    }
+  ],
+  "existingHooksBefore": [
+    {
+      "image": "Weixin.exe",
+      "exists": true,
+      "debugger": "C:\\TTShim\\WeiLaunch.exe"
+    },
+    {
+      "image": "shareSender.exe",
+      "exists": true,
+      "debugger": "C:\\TTShim\\WeiLaunch.exe"
+    }
+  ],
+  "existingHooksAfter": [
+    {
+      "image": "Weixin.exe",
+      "exists": true,
+      "debugger": "C:\\TTShim\\WeiLaunch.exe"
+    },
+    {
+      "image": "shareSender.exe",
+      "exists": true,
+      "debugger": "C:\\TTShim\\WeiLaunch.exe"
+    }
+  ],
+  "existingHooksUnchanged": true,
+  "cleanup": {
+    "hkcuProbeAbsent": true,
+    "hklmProbeAbsent": true,
+    "taskAbsent": true,
+    "probeDirectoryAbsent": true
+  }
+}

@@ -1,0 +1,202 @@
+#include "pch.h"
+#include "TransferTarget.h"
+#include "TransferTargetWatcher.h"
+#include "TransferTargetChangedEventArgs.h"
+#include "TransferTargetDiscoveryOptions.h"
+#include "TransferTargetInvokeResult.h"
+#include "Discovery.h"
+#include "InboxHandoff.h"
+#include <shobjidl.h>
+#include <cstdarg>
+
+namespace winrt::Windows::ApplicationModel::DataTransfer::implementation
+{
+    static constexpr GUID CLSID_DataTransferManager = { 0xa5caee9b, 0x8708, 0x49d1, { 0x8d, 0x36, 0x67, 0xd2, 0x5a, 0x8d, 0xa0, 0x0c } };
+
+    TransferTargetWatcher::~TransferTargetWatcher()
+    {
+        ttshim::TtdLogAlways(L"[pid %lu] watcher dtor", ::GetCurrentProcessId());
+        Stop();
+        std::lock_guard lock(m_workerLock);
+        if (m_worker.joinable()) m_worker.join();
+    }
+
+    Windows::ApplicationModel::DataTransfer::TransferTargetWatcher TransferTarget::CreateWatcher(Windows::ApplicationModel::DataTransfer::TransferTargetDiscoveryOptions const& options)
+    {
+        ttshim::TtdLogAlways(L"[pid %lu] CreateWatcher: options=%d", ::GetCurrentProcessId(), options ? 1 : 0);
+        return winrt::make<implementation::TransferTargetWatcher>(options);
+    }
+
+    bool TransferTargetWatcher::IsSupported(Windows::ApplicationModel::DataTransfer::DataPackageView const& dataPackage)
+    {
+        ttshim::TtdLogAlways(L"[pid %lu] IsSupported called: view=%d", ::GetCurrentProcessId(), dataPackage ? 1 : 0);
+        if (!dataPackage) return false;
+        try
+        {
+            using Windows::ApplicationModel::DataTransfer::StandardDataFormats;
+            return dataPackage.Contains(StandardDataFormats::StorageItems())
+                || dataPackage.Contains(StandardDataFormats::Text())
+                || dataPackage.Contains(StandardDataFormats::Bitmap())
+                || dataPackage.Contains(StandardDataFormats::Uri());
+        }
+        catch (...)
+        {
+            return false;
+        }
+    }
+
+    void TransferTargetWatcher::Start()
+    {
+        ttshim::TtdLogAlways(L"[pid %lu] Start called", ::GetCurrentProcessId());
+        bool expected = false;
+        if (!m_running.compare_exchange_strong(expected, true)) return;
+        Windows::ApplicationModel::DataTransfer::TransferTargetWatcher self = *this;
+        std::lock_guard lock(m_workerLock);
+        m_worker = std::thread([self]()
+        {
+            winrt::init_apartment(winrt::apartment_type::multi_threaded);
+            winrt::get_self<implementation::TransferTargetWatcher>(self)->Run();
+        });
+    }
+
+    void TransferTargetWatcher::Stop()
+    {
+        ttshim::TtdLogAlways(L"[pid %lu] Stop called", ::GetCurrentProcessId());
+        bool expected = true;
+        if (!m_running.compare_exchange_strong(expected, false)) return;
+        m_stopping = true;
+        m_stopped(*this, nullptr);
+    }
+
+    void TransferTargetWatcher::Run()
+    {
+        ttshim::TtdLogAlways(L"Run entered");
+        try
+        {
+            // Give the caller a moment to attach event handlers after Start().
+            ::Sleep(50);
+
+            std::vector<hstring> allowed;
+            int32_t maxTargets = 0;
+            if (m_options)
+            {
+                if (auto options = winrt::get_self<implementation::TransferTargetDiscoveryOptions>(m_options))
+                {
+                    allowed.assign(options->AllowedTargetAppIds().begin(), options->AllowedTargetAppIds().end());
+                    maxTargets = options->MaxAppTargets();
+                }
+            }
+            auto isAllowed = [&](std::wstring const& aumid)
+            {
+                if (allowed.empty()) return true;
+                for (auto const& a : allowed)
+                    if (::CompareStringOrdinal(aumid.c_str(), -1, static_cast<wchar_t const*>(a.c_str()), -1, TRUE) == CSTR_EQUAL)
+                        return true;
+                return false;
+            };
+
+            auto candidates = ttshim::DiscoverShareTargetsForZip();
+            int32_t emitted = 0;
+            for (auto& candidate : candidates)
+            {
+                if (m_stopping) break;
+                if (!isAllowed(candidate.aumid)) continue;
+                if (maxTargets > 0 && emitted >= maxTargets) break;
+
+                auto icon = ttshim::IconReference(candidate.iconPath);
+                auto target = winrt::make<implementation::TransferTarget>(
+                    winrt::hstring(candidate.aumid), winrt::hstring(candidate.label), icon, true);
+                if (m_stopping) break;
+                m_added(*this, winrt::make<implementation::TransferTargetChangedEventArgs>(target));
+                emitted++;
+            }
+
+            if (!m_stopping)
+                m_done(*this, nullptr);
+        }
+        catch (...)
+        {
+            if (!m_stopping)
+                m_done(*this, nullptr);
+        }
+    }
+
+    Windows::Foundation::IAsyncOperationWithProgress<Windows::ApplicationModel::DataTransfer::TransferTargetInvokeResult, double>
+        TransferTargetWatcher::TransferToAsync(Windows::ApplicationModel::DataTransfer::TransferTarget const& target,
+            Windows::UI::WindowId const& parentWindowHandle)
+    {
+        std::wstring id = target ? std::wstring(target.Id()) : L"";
+        ttshim::TtdLogAlways(L"[pid %lu] TransferToAsync entered: id='%s' options=%d",
+            ::GetCurrentProcessId(), id.c_str(), m_options ? 1 : 0);
+
+        // Do the work synchronously on the caller thread. Using co_await here
+        // crashed inside coroutine dispatch machinery (0xc0000005) in practice.
+        auto view = m_options ? m_options.DataPackage() : Windows::ApplicationModel::DataTransfer::DataPackageView{ nullptr };
+
+        if (ttshim::LooksLikeWeChatBridge(id))
+        {
+            std::wstring error;
+            HRESULT hr = E_FAIL;
+            try
+            {
+                hr = ttshim::PipeShareToWeChatBridge(view, error);
+                if (FAILED(hr))
+                {
+                    ttshim::TtdLogAlways(L"[pid %lu] pipe handoff failed: '%s' -> inbox fallback",
+                        ::GetCurrentProcessId(), error.c_str());
+                    error.clear();
+                    hr = ttshim::HandoffToWeChatBridge(view, id, nullptr, error);
+                }
+            }
+            catch (...)
+            {
+                error = L"handoff threw";
+            }
+            ttshim::TtdLogAlways(L"[pid %lu] handoff done: hr=0x%08lx err='%s'",
+                ::GetCurrentProcessId(), (unsigned long)hr, error.c_str());
+            co_return winrt::make<implementation::TransferTargetInvokeResult>(SUCCEEDED(hr), winrt::hresult(hr));
+        }
+        ttshim::TtdLogAlways(L"[pid %lu] TransferToAsync fallback path", ::GetCurrentProcessId());
+
+        // Fallback for any other target: hand the payload to the legacy share sheet.
+        if (!view)
+            co_return winrt::make<implementation::TransferTargetInvokeResult>(false, winrt::hresult(E_INVALIDARG));
+        try
+        {
+            auto items = view.GetStorageItemsAsync().get();
+            std::vector<Windows::Storage::IStorageItem> files;
+            for (auto const& item : items)
+            {
+                if (auto file = item.try_as<Windows::Storage::StorageFile>())
+                    files.push_back(item);
+            }
+            if (files.empty())
+                co_return winrt::make<implementation::TransferTargetInvokeResult>(false, winrt::hresult(HRESULT_FROM_WIN32(ERROR_NO_DATA)));
+
+            HWND hwnd = reinterpret_cast<HWND>(static_cast<uintptr_t>(parentWindowHandle.Value));
+            auto interop = winrt::create_instance<IDataTransferManagerInterop>(CLSID_DataTransferManager);
+            Windows::ApplicationModel::DataTransfer::DataTransferManager dtm{ nullptr };
+            void* raw = nullptr;
+            HRESULT hr = interop->GetForWindow(hwnd, winrt::guid_of<Windows::ApplicationModel::DataTransfer::DataTransferManager>(), &raw);
+            if (FAILED(hr))
+                co_return winrt::make<implementation::TransferTargetInvokeResult>(false, winrt::hresult(hr));
+            winrt::copy_from_abi(dtm, raw);
+            if (raw) reinterpret_cast<::IUnknown*>(raw)->Release();
+
+            auto list = winrt::single_threaded_vector(std::move(files));
+            dtm.DataRequested([list](Windows::ApplicationModel::DataTransfer::DataTransferManager const&,
+                Windows::ApplicationModel::DataTransfer::DataRequestedEventArgs const& args)
+            {
+                auto data = args.Request().Data();
+                data.Properties().Title(L"Share");
+                data.SetStorageItems(list, true);
+            });
+            hr = interop->ShowShareUIForWindow(hwnd);
+            co_return winrt::make<implementation::TransferTargetInvokeResult>(SUCCEEDED(hr), winrt::hresult(hr));
+        }
+        catch (winrt::hresult_error const& e)
+        {
+            co_return winrt::make<implementation::TransferTargetInvokeResult>(false, e.code());
+        }
+    }
+}
