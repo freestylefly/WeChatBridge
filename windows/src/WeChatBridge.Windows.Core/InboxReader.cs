@@ -131,13 +131,13 @@ public sealed class InboxReader
             ?? ShareActions.FromRawValue(manifest.Action)
             ?? ShareAction.Clipboard;
         var items = manifest.Items
-            .Select(item => (item, path: Path.Combine(directory, item.RelativePath.Replace('/', Path.DirectorySeparatorChar))))
-            .Where(x => File.Exists(x.path))
+            .Select(item => (item, path: TryResolveItemPath(directory, item.RelativePath)))
+            .Where(x => x.path is not null && File.Exists(x.path))
             .Select(x => new ReadyItem(
                 x.item.Id,
                 manifest.BatchId,
                 x.item.DisplayName,
-                x.path,
+                x.path!,
                 x.item.ByteCount,
                 x.item.ContentType,
                 manifest.CreatedAt,
@@ -162,6 +162,23 @@ public sealed class InboxReader
 
     /// <summary>Bytes of payload on disk — what settings reports as 占用.</summary>
     public long TotalByteCount() => Batches(initializing: false).Sum(b => b.ByteCount);
+
+    /// <summary>
+    /// Resolves a manifest <c>relativePath</c> inside its batch directory — or
+    /// returns null when it escapes. manifest.json sits in a same-user-writable
+    /// directory (the compat shim writes the same protocol from inside the WeChat
+    /// process), so a <c>..\..\</c> or absolute path would otherwise let a forged
+    /// manifest turn any reachable file into a "shared item" the app will copy,
+    /// deliver, or send to the Recycle Bin from the history UI.
+    /// </summary>
+    public static string? TryResolveItemPath(string batchDirectory, string relativePath)
+    {
+        var root = Path.GetFullPath(batchDirectory).TrimEnd(
+            Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var full = Path.GetFullPath(Path.Combine(
+            batchDirectory, relativePath.Replace('/', Path.DirectorySeparatorChar)));
+        return full.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? full : null;
+    }
 
     public void RecordOutcome(BatchOutcome outcome, Guid batchId, string? targetName = null) =>
         MutateState(batchId, s => s.WithOutcome(outcome, targetName));

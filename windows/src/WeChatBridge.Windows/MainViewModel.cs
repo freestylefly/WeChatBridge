@@ -850,6 +850,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             try
             {
                 var relative = Path.GetRelativePath(vaultPath, note).Replace('\\', '/');
+                // A note outside the vault produces .. segments — nothing to open.
+                if (relative == ".." || relative.StartsWith("../", StringComparison.Ordinal))
+                    continue;
                 var file = string.Join('/', relative.Split('/').Select(Uri.EscapeDataString));
                 Process.Start(new ProcessStartInfo(
                     $"obsidian://open?vault={Uri.EscapeDataString(vaultName)}&file={file}")

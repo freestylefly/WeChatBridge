@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
 using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
 using System.Windows;
@@ -157,6 +158,11 @@ internal static class Program
                     NamedPipeServerStream.MaxAllowedServerInstances,
                     PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
                 await pipe.WaitForConnectionAsync();
+                if (!IsOwnClient(pipe, paths))
+                {
+                    pipe.Dispose();
+                    continue;
+                }
                 _ = ui.InvokeAsync(async () =>
                 {
                     using (pipe)
@@ -172,43 +178,86 @@ internal static class Program
     }
 
     /// <summary>
-    /// One piped share, handled inside the keeper. A connection means a share
-    /// is in flight, so the panel goes up in its receiving state before the
-    /// file list even arrives; the stub's single payload line then carries
-    /// either the files or an abort reason.
+    /// Only this binary's own stub processes may drive the keeper. The pipe is
+    /// reachable by any same-user process (remote clients surface with an
+    /// unusable client pid and are refused by the same check), so an
+    /// unauthenticated peer could otherwise inject shares or hold the
+    /// serialisation gate open. A stub is literally the same binary, so the
+    /// check compares the client process's image path against our own.
+    /// </summary>
+    private static bool IsOwnClient(NamedPipeServerStream pipe, InboxPaths paths)
+    {
+        try
+        {
+            if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle, out var clientPid) || clientPid == 0)
+                return false;
+            using var client = Process.GetProcessById((int)clientPid);
+            var exe = client.MainModule?.FileName;
+            var own = Environment.ProcessPath;
+            if (exe is null || own is null)
+                return false;
+            var allowed = string.Equals(
+                Path.GetFullPath(exe), Path.GetFullPath(own), StringComparison.OrdinalIgnoreCase);
+            if (!allowed)
+                InboxLogger.Write(paths, $"已拒绝非本体管道客户端：pid={clientPid} exe={exe}");
+            return allowed;
+        }
+        catch (Exception error)
+        {
+            InboxLogger.Write(paths, "管道客户端校验失败，拒绝连接。", error);
+            return false;
+        }
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetNamedPipeClientProcessId(SafeHandle handle, out uint clientProcessId);
+
+    /// <summary>
+    /// One piped share, handled inside the keeper. The payload line is read
+    /// under byte and time bounds before the serialisation gate is taken — a
+    /// client that connects and stalls must not freeze every share queued
+    /// behind it. The stub's line carries either the files or an abort reason.
     /// </summary>
     private static async Task HandleStubShareAsync(InboxPaths paths, Stream pipe)
     {
         Trace(paths, "keeper.pipe-accepted");
-        await ActivationGate.WaitAsync();
         var writer = new StreamWriter(pipe) { AutoFlush = true };
         try
         {
-            var action = ResolveEntryAction(paths);
-            var (entryPick, picker) = action == ShareAction.Hub
-                ? AskShareEntry(paths)
-                : (Task.FromResult<EntryPickerAnswer?>(null), null);
-            if (picker is not null)
-                Trace(paths, "share.picker-up");
-
-            var line = await new StreamReader(pipe).ReadLineAsync();
+            var line = await BoundedLineReader.ReadAsync(pipe);
             var payload = line is null ? null
                 : JsonSerializer.Deserialize<StubSharePayload>(line, StubForwarder.JsonOptions);
-            if (payload is null || payload.Abort is not null || payload.Items is not { Count: > 0 })
+
+            await ActivationGate.WaitAsync();
+            try
             {
-                picker?.Close();
+                var action = ResolveEntryAction(paths);
+                var (entryPick, picker) = action == ShareAction.Hub
+                    ? AskShareEntry(paths)
+                    : (Task.FromResult<EntryPickerAnswer?>(null), null);
+                if (picker is not null)
+                    Trace(paths, "share.picker-up");
+
+                if (payload is null || payload.Abort is not null || payload.Items is not { Count: > 0 })
+                {
+                    picker?.Close();
+                    await writer.WriteLineAsync(JsonSerializer.Serialize(
+                        new StubShareReply(false, payload?.Abort ?? "空分享负载。"),
+                        StubForwarder.JsonOptions));
+                    return;
+                }
+
+                var sources = payload.Items.Select((item, index) =>
+                    new InboxSourceFile(item.Path, item.Name, item.ContentType, index, 0)).ToList();
+
+                await ProcessShareAsync(paths, sources, action, entryPick, picker);
                 await writer.WriteLineAsync(JsonSerializer.Serialize(
-                    new StubShareReply(false, payload?.Abort ?? "空分享负载。"),
-                    StubForwarder.JsonOptions));
-                return;
+                    new StubShareReply(true, null), StubForwarder.JsonOptions));
             }
-
-            var sources = payload.Items.Select((item, index) =>
-                new InboxSourceFile(item.Path, item.Name, item.ContentType, index, 0)).ToList();
-
-            await ProcessShareAsync(paths, sources, action, entryPick, picker);
-            await writer.WriteLineAsync(JsonSerializer.Serialize(
-                new StubShareReply(true, null), StubForwarder.JsonOptions));
+            finally
+            {
+                ActivationGate.Release();
+            }
         }
         catch (Exception error)
         {
@@ -219,10 +268,6 @@ internal static class Program
                     new StubShareReply(false, error.Message), StubForwarder.JsonOptions));
             }
             catch { }
-        }
-        finally
-        {
-            ActivationGate.Release();
         }
     }
 
@@ -589,9 +634,12 @@ internal static class Program
             var files = new StringCollection();
             foreach (var item in items)
             {
-                var path = Path.GetFullPath(Path.Combine(batchDirectory, item.RelativePath));
-                if (!File.Exists(path))
-                    throw new FileNotFoundException("批次文件不存在", path);
+                // Manifest items are resolved inside the batch directory only —
+                // same confinement as InboxReader, since the manifest on disk is
+                // same-user writable (the compat shim writes this protocol too).
+                var path = InboxReader.TryResolveItemPath(batchDirectory, item.RelativePath);
+                if (path is null || !File.Exists(path))
+                    throw new FileNotFoundException("批次文件不存在", item.RelativePath);
                 files.Add(path);
             }
 

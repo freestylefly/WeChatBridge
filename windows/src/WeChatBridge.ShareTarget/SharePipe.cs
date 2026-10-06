@@ -198,16 +198,31 @@ internal static class StubForwarder
     private static void Trace(InboxPaths paths, string stage) =>
         InboxLogger.Write(paths, $"[trace] {stage}");
 
-    /// <summary>Keeper replacement after a mid-share wedge: sweep every other helper so the pipe name frees for the process that takes over.</summary>
+    /// <summary>
+    /// Keeper replacement after a mid-share wedge: sweep every other helper so
+    /// the pipe name frees for the process that takes over. Only processes
+    /// running this same binary from this same directory count — a same-named
+    /// dev or older copy elsewhere is left alone.
+    /// </summary>
     private static void KillOtherHelpers()
     {
         try
         {
+            var ownPath = Environment.ProcessPath;
+            var ownDir = ownPath is null ? null : Path.GetDirectoryName(ownPath);
             foreach (var other in Process.GetProcessesByName(
                          Path.GetFileNameWithoutExtension(Environment.ProcessPath)))
             {
-                if (other.Id != Environment.ProcessId)
+                using (other)
                 {
+                    if (other.Id == Environment.ProcessId)
+                        continue;
+                    string? otherDir = null;
+                    try { otherDir = other.MainModule is { } module ? Path.GetDirectoryName(module.FileName) : null; }
+                    catch { }
+                    if (otherDir is null || ownDir is null
+                        || !string.Equals(otherDir, ownDir, StringComparison.OrdinalIgnoreCase))
+                        continue;
                     try { other.Kill(); } catch { }
                 }
             }
