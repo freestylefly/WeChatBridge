@@ -184,6 +184,12 @@ internal static class Program
     /// unauthenticated peer could otherwise inject shares or hold the
     /// serialisation gate open. A stub is literally the same binary, so the
     /// check compares the client process's image path against our own.
+    ///
+    /// The compat layer is the second legitimate client: the shim inside
+    /// WeChat's shareSender.exe speaks the same protocol, and its host image
+    /// is shareSender.exe, not ours. It is recognised by the
+    /// TransferTargetShim.dll module it has loaded from the system install
+    /// dir — loading that DLL is what proves the caller is the compat layer.
     /// </summary>
     private static bool IsOwnClient(NamedPipeServerStream pipe, InboxPaths paths)
     {
@@ -194,10 +200,10 @@ internal static class Program
             using var client = Process.GetProcessById((int)clientPid);
             var exe = client.MainModule?.FileName;
             var own = Environment.ProcessPath;
-            if (exe is null || own is null)
-                return false;
-            var allowed = string.Equals(
-                Path.GetFullPath(exe), Path.GetFullPath(own), StringComparison.OrdinalIgnoreCase);
+            var allowed = exe is not null && own is not null
+                && string.Equals(Path.GetFullPath(exe), Path.GetFullPath(own), StringComparison.OrdinalIgnoreCase);
+            if (!allowed)
+                allowed = ClientHostsCompatShim(client, paths);
             if (!allowed)
                 InboxLogger.Write(paths, $"已拒绝非本体管道客户端：pid={clientPid} exe={exe}");
             return allowed;
@@ -205,6 +211,34 @@ internal static class Program
         catch (Exception error)
         {
             InboxLogger.Write(paths, "管道客户端校验失败，拒绝连接。", error);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// True when the client process has the compat-layer shim loaded from an
+    /// administrator-protected install dir (Program Files). Module
+    /// enumeration needs only same-user read access; on failure the safe
+    /// answer is false and the shim falls back to a direct Inbox write.
+    /// </summary>
+    private static bool ClientHostsCompatShim(Process client, InboxPaths paths)
+    {
+        try
+        {
+            var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            foreach (ProcessModule module in client.Modules)
+            {
+                var name = module.FileName;
+                if (name is not null
+                    && string.Equals(Path.GetFileName(name), "TransferTargetShim.dll", StringComparison.OrdinalIgnoreCase)
+                    && name.StartsWith(programFiles, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+        catch (Exception error)
+        {
+            InboxLogger.Write(paths, "管道客户端模块枚举失败。", error);
             return false;
         }
     }
