@@ -143,7 +143,7 @@ T1 → T2 → T3 → T4（一个发版周期内，全部 P0 都是小改动但�
 | T17 | ✅ 已修 | `TransferTargetWatcher` 析构与 `Start()` 都加「self-thread 则 detach、否则 join」；`Start()` 复位 `m_stopping` 并处理上个未退出 worker（否则 `std::thread` 赋值 joinable 对象 = terminate） |
 | T18 | ✅ 已修 | `shim.log`/`weilaunch.log` 加体积封顶（1MB/512KB，超限截断留尾部）；`VersionLie.cpp` 已删除（死代码确认） |
 | T20 | ✅ 已修 | `InboxReader.TryResolveItemPath`（公开静态）：`GetFullPath` 前缀断言；`InboxReader.Batch` 与 ShareTarget `TryWriteClipboard` 共用——逃逸项跳过不进 ReadyItem |
-| T21 | ✅ 已修 | keeper 管道双重加固：① `GetNamedPipeClientProcessId` + 客户端 exe 路径必须等于自身二进制（同用户伪造/远程客户端全拒）；② `ActivationGate` 移到 payload 读取之后，payload 走 `BoundedLineReader`（Core 新文件，15s 超时 + 256KB 上限） |
+| T21 | ✅ 已修 | keeper 管道双重加固：① `GetNamedPipeClientProcessId` + 客户端 exe 路径必须等于自身二进制；② `ActivationGate` 移到 payload 读取之后，payload 走 `BoundedLineReader`（15s 超时 + 256KB 上限）。**真人 GUI 回归补丁（2026-10-07）**：认证误杀合法客户端——shim 从 `shareSender.exe` 内部走同一管道，host 不是本 exe 被全拒 → 22631 上每次分享静默降级为 Inbox 直写、picker 不出现。修法：加载了 `Program Files\TransferTargetShim.dll` 模块的客户端进程同样放行；已实测恢复。教训：管道协议有两个合法调用方，白名单要同时覆盖 |
 | T22 | ✅ 已修 | `KillOtherHelpers` 加同目录路径判定（仅杀本安装目录同名进程，顺带补 Process dispose）；`OpenInObsidian` 拒绝 `..` 起头相对路径 |
 | T5 | ✅ 已修+真机验证 | `CertificateTrust.wxs` 新增 `UntrustSigningCertificate` 卸载 CA（`Before=RemoveFiles`，条件 `REMOVE AND NOT UPGRADINGPRODUCTCODE`）；`Register-ShareTarget.ps1` 新增 `-RemoveCertificateOnly`（钉扎指纹精确删除 + **多用户守卫**：`Get-AppxPackage -AllUsers` 仍有其他用户注册时跳过删证书）；`Bundle.wxs` 摘掉 trust MSI 的 `Permanent="yes"`（原来永不卸载 = CA 永远触发不了，2026-10-08 矩阵暴露）；trust MSI 附带 `fingerprints.json`；扫描扩展到双 store 以清历史遗留 |
 | T6 | ✅ 已修 | `build-installer.ps1` 在 `certs\` 落 `fingerprints.json`（leaf/root 指纹）；`Register-ShareTarget.ps1` 导入/删除前一律经 `Open-PinnedCertificate` 比对，不匹配即抛错拒绝 |
