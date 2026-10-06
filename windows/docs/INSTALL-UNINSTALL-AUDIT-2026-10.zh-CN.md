@@ -175,7 +175,7 @@ T1 → T2 → T3 → T4（一个发版周期内，全部 P0 都是小改动但�
 - **T10**（22631 闭环）✅ **2026-10-08 已于 192.168.3.18 跑通**：从「IFEO 指向旧 `C:\TTShim\WeiLaunch.exe` + 无 install-state.json」的遗留态出发——① 安装迁移：白名单识别旧自家钩子，备份记 `null`，IFEO 指向新安装目录 ✓；② 重装幂等 ✓；③ 卸载：IFEO 删除（**未还原**悬空旧值，正中加固点）、注册表类清除、`WinMetadata`/注册表 ACL owner 回 TrustedInstaller、安装目录与 `C:\TTShim` 全清 ✓；④ 再装后 `Start-Process Weixin.exe` 走通 IFEO→WeiLaunch→PEB patched（`weilaunch.log` 实证 pid=47536 build=26100）✓。
   - 附带发现并已清理：远端残留一个**上一代部署**遗留的裸 `Windows.ApplicationModel.DataTransfer.winmd`（同尺寸异哈希，现行 shim 只装/卸 5 个 per-class winmd，不产生该文件）——防污染起见已删。教训：不要在 `C:\TTShim` 内放测试暂存（卸载会连带清空），本轮起远端暂存固定在 `C:\CompatTest`。
   - 未覆盖：GUI 分享全流程（含 T16 同名 3+ 文件实测）需要图形会话；发现路径代码未变，历史上同机已验证。
-- **T11**（健康检查弹窗）：单测覆盖分支（8 例），真机弹窗仍需 ≥26100 设备。
-- **T8**（CI job）：`windows-installer` job 已写入 ci.yml——首次推送后需观察实跑结果（临时证书链与 digicert 时间戳在 runner 上的可用性未经验证）。
+- **T11**（健康检查弹窗）✅ **2026-10-08 本机（build 26200）实测**：舞台化残留（`Program Files\TransferTargetShim` + 卸载脚本）→ 交互启动 dev5 构建 → 「兼容层需要清理」对话框弹出 → 点「是」→ UAC 提权运行目录内 `Uninstall-CompatLayer.ps1` → InstallDir 与 `C:\TTShim` 全清、IFEO 无残留、应用存活。检测仅认安装目录/WeiLaunch 钩子/shim DllPath 三种独有证据，不碰系统自带 winmd。
+- **T8**（CI job）✅ **2026-10-08 首跑通过**（run 37495866408，`windows-installer` success）：WiX 6.0.2 + 扩展 6.0.2 钉版、临时证书链、全流程签名（含 digicert 时间戳）、签名校验、产物上传。迭代中修了两个首跑缺陷：① CurrentUser\Root 信任弹窗会挂死无头 runner → 改 LocalMachine\Root；② runner PATH 无 signtool → build-installer 加 Windows Kits 回退解析。KillRunningInstances 的 1603 退出码仍属待排查项。
 - **T19**（异步化复盘）：保持规划项未动
 - **T13–T15**（更新策略 / 架构矩阵 / 发布 runbook）：规划项未动
