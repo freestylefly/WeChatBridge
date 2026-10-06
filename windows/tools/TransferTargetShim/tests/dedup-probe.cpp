@@ -125,9 +125,16 @@ int wmain(int argc, wchar_t** argv)
     watcher.Stop();
     wprintf(L"chosen: id='%s'\n", target.Id().c_str());
 
+    // T19: TransferToAsync must hand the IAsyncOperation back immediately —
+    // the handoff (~90s against a picker-bound keeper) belongs on the pool.
+    auto const callStart = ::GetTickCount64();
     auto op = watcher.TransferToAsync(target, winrt::Windows::UI::WindowId{ 0 });
+    auto const callMs = ::GetTickCount64() - callStart;
+    printf("TransferToAsync returned in %llu ms\n", callMs);
     auto result = op.get();
-    printf("result: Succeeded=%d ExtendedError=0x%08lx\n", result.Succeeded() ? 1 : 0, (unsigned long)result.ExtendedError());
+    printf("result: Succeeded=%d ExtendedError=0x%08lx (handoff %llu ms)\n",
+        result.Succeeded() ? 1 : 0, (unsigned long)result.ExtendedError(),
+        ::GetTickCount64() - callStart);
 
     PWSTR local = nullptr;
     if (SUCCEEDED(::SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local)) && local)

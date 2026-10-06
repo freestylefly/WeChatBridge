@@ -142,12 +142,24 @@ namespace winrt::Windows::ApplicationModel::DataTransfer::implementation
         TransferTargetWatcher::TransferToAsync(Windows::ApplicationModel::DataTransfer::TransferTarget const& target,
             Windows::UI::WindowId const& parentWindowHandle)
     {
+        // Copy every reference parameter out BEFORE the suspend: coroutine
+        // frames store reference parameters as references, and the caller's
+        // temporaries die the moment TransferToAsync returns the operation.
         std::wstring id = target ? std::wstring(target.Id()) : L"";
+        auto const hwndValue = parentWindowHandle.Value;
         ttshim::TtdLogAlways(L"[pid %lu] TransferToAsync entered: id='%s' options=%d",
             ::GetCurrentProcessId(), id.c_str(), m_options ? 1 : 0);
 
-        // Do the work synchronously on the caller thread. Using co_await here
-        // crashed inside coroutine dispatch machinery (0xc0000005) in practice.
+        // Hand the work to the thread pool so WeChat's share sender gets its
+        // IAsyncOperation back immediately instead of being frozen for the
+        // whole handoff (measured ~90s while the keeper's picker is open).
+        // An earlier attempt at real asynchrony crashed in coroutine dispatch
+        // (0xc0000005): the frame touched this->m_options after the watcher had
+        // been released mid-flight. get_strong() keeps the object alive for
+        // the coroutine's duration; the work itself is unchanged.
+        auto const lifetime = get_strong();
+        co_await winrt::resume_background();
+
         auto view = m_options ? m_options.DataPackage() : Windows::ApplicationModel::DataTransfer::DataPackageView{ nullptr };
 
         if (ttshim::LooksLikeWeChatBridge(id))
@@ -190,7 +202,7 @@ namespace winrt::Windows::ApplicationModel::DataTransfer::implementation
             if (files.empty())
                 co_return winrt::make<implementation::TransferTargetInvokeResult>(false, winrt::hresult(HRESULT_FROM_WIN32(ERROR_NO_DATA)));
 
-            HWND hwnd = reinterpret_cast<HWND>(static_cast<uintptr_t>(parentWindowHandle.Value));
+            HWND hwnd = reinterpret_cast<HWND>(static_cast<uintptr_t>(hwndValue));
             auto interop = winrt::create_instance<IDataTransferManagerInterop>(CLSID_DataTransferManager);
             Windows::ApplicationModel::DataTransfer::DataTransferManager dtm{ nullptr };
             void* raw = nullptr;

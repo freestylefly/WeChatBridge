@@ -112,7 +112,7 @@ pipe 等待上限 120s 全部发生在 shareSender 调用线程上（用户在 p
 | T16 | P1 | **修同名死循环**（F18）：重名后缀递增 `名 (2)/(3)/(4)…ext`，循环保证收敛 | 单元/集成：构造 4 个同名 StorageFile 走 `HandoffToWeChatBridge`，staging 得到 4 个不冲突文件且逻辑退出；22631 真机分享 3+ 同名图验证 |
 | T17 | P2 | **Watcher 防御**（F19）：析构 `get_id() != this_thread::get_id()` 才 join 否则 detach；`Start()` 复位 `m_stopping` | 代码评审 + 22631 真机反复唤起/关闭分享面板（Start/Stop/dtor 反复）无崩溃无挂起，shim.log 无异常序列 |
 | T18 | P2 | **日志封顶 + 清死代码**（F20）：三处日志写入加体积封顶（如超 1MB 截断保留尾部）或 TTSHIM_DEBUG 关门控默认安静；删除 `VersionLie.cpp`（git 历史可查） | 连续使用一周后日志文件不超上限；构建无 VersionLie 引用；真机功能回归正常 |
-| T19 | P2 | **异步化复盘**（F21，规划项）：定位当年 co_await 0xc0000005 根因（winrt 协程在 MTA 线程/无 DispatcherQueue 宿主的生命周期问题方向），评估恢复真异步消掉 shareSender 冻结 | 复现 demo + 修复后 22631 真机 picker 决策期间 shareSender 不冻结（看门狗/日志时间戳佐证） |
+| T19 | P2 | **异步化** ✅ 已修：根因=协程帧在挂起期间访问 `this->m_options`，watcher 中途被释放即 0xc0000005。修法=函数头 `get_strong()` 持住生命周期 + `co_await resume_background()` 把主体移交线程池；引用参数（`target`/`parentWindowHandle`）挂起前全部拷贝成值（帧只存引用，不拷必悬空）。工作代码零改动 | ✅ 22631 实测（dedup-probe 增强计时）：`TransferToAsync` **15ms** 返回（原 ~90s 冻结），`op.get()` 160s 后 `Succeeded=1` 完成；4 同名文件经 C++ 路径收敛出 `(2)/(3)/(4)`；无崩溃 |
 | T20 | P1 | **relativePath 目录限定**（F22）：`InboxReader.Batch` 与 `TryWriteClipboard` 对 `Path.GetFullPath(Combine(batchDir, RelativePath))` 断言前缀在批次目录内，逃逸项跳过并记录 | 单测：manifest 手填 `..\..\x`、`..\Ready\x`、绝对路径、正斜杠混用 → 全部不进 ReadyItem；正常批次回归 |
 | T21 | P1 | **管道认证 + gate 后移**（F23）：payload 行读取（带 10s 超时 + 行长上限如 64KB）移到 `ActivationGate` 之外；`GetNamedPipeClientProcessId` 校验客户端 exe 位于安装目录内，不符即断开 | 单测/脚本：nc 式连接挂起 30s → 正常分享仍被处理；伪造路径 payload → 拒绝并记日志；keeper 正常分享回归 |
 | T22 | P2 | **杂项硬化批**（F24）：`KillOtherHelpers` 加同目录路径判定；`OpenInObsidian` 拒绝 `..` 起头的相对路径 | 单测覆盖两处判定；开发副本与正式实例并存时不误杀 |
@@ -182,6 +182,6 @@ T1 → T2 → T3 → T4（一个发版周期内，全部 P0 都是小改动但�
 - **T11**（健康检查弹窗）✅ **2026-10-08 本机（build 26200）实测**：舞台化残留（`Program Files\TransferTargetShim` + 卸载脚本）→ 交互启动 dev5 构建 → 「兼容层需要清理」对话框弹出 → 点「是」→ UAC 提权运行目录内 `Uninstall-CompatLayer.ps1` → InstallDir 与 `C:\TTShim` 全清、IFEO 无残留、应用存活。检测仅认安装目录/WeiLaunch 钩子/shim DllPath 三种独有证据，不碰系统自带 winmd。
 - **T8**（CI job）✅ **2026-10-08 首跑通过**（run 37495866408，`windows-installer` success）：WiX 6.0.2 + 扩展 6.0.2 钉版、临时证书链、全流程签名（含 digicert 时间戳）、签名校验、产物上传。迭代中修了两个首跑缺陷：① CurrentUser\Root 信任弹窗会挂死无头 runner → 改 LocalMachine\Root；② runner PATH 无 signtool → build-installer 加 Windows Kits 回退解析。KillRunningInstances 的 1603 退出码仍属待排查项。
 - **T13**（更新策略）✅ **已实现**（见总表行）：GitHub Releases 通道 + `UpdateChecker` + 通用页开关 + 关于页/托盘手动入口 + 每日节流；9 个单测。待办只剩首次真实发版时的端到端验证。
-- **T19**（异步化复盘）：保持规划项未动
+- **T19**（异步化）✅ **已修并 22631 实测**（见总表行）：根因=协程挂起期访问已释放 watcher 的 `m_options`；修法=`get_strong()` + `resume_background` + 引用参数提前拷贝。`TransferToAsync` 从 ~90s 冻结降到 15ms 返回，后台交接正常完成、去重无回归。剩余未覆盖面：微信真实 GUI 链路的肉眼确认。
 - **T14**（架构矩阵）✅ **x64-only 声明已落地**：两处 README + `build-installer.ps1` 钉死注释；arm64 启用条件清单见总表行。
 - **T15**（发布 runbook）：规划项未动
