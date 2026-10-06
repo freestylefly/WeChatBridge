@@ -159,7 +159,11 @@ T1 → T2 → T3 → T4（一个发版周期内，全部 P0 都是小改动但�
 
 ### 待真机/外部条件
 
-- **T10/T11**（22631 闭环 + 健康检查）：现在可以一次验掉本轮全部改动——新 zip 已含 C++ 修复；升级矩阵 T1/T3/T4/T5 需要真实 装→升→卸 序列（T5 额外验证：装→卸后 `certutil -store Root` / `TrustedPeople` 无 WeChatBridge 残留；升级不重复导入）
+- **T10**（22631 闭环）✅ **2026-10-08 已于 192.168.3.18 跑通**：从「IFEO 指向旧 `C:\TTShim\WeiLaunch.exe` + 无 install-state.json」的遗留态出发——① 安装迁移：白名单识别旧自家钩子，备份记 `null`，IFEO 指向新安装目录 ✓；② 重装幂等 ✓；③ 卸载：IFEO 删除（**未还原**悬空旧值，正中加固点）、注册表类清除、`WinMetadata`/注册表 ACL owner 回 TrustedInstaller、安装目录与 `C:\TTShim` 全清 ✓；④ 再装后 `Start-Process Weixin.exe` 走通 IFEO→WeiLaunch→PEB patched（`weilaunch.log` 实证 pid=47536 build=26100）✓。
+  - 附带发现并已清理：远端残留一个**上一代部署**遗留的裸 `Windows.ApplicationModel.DataTransfer.winmd`（同尺寸异哈希，现行 shim 只装/卸 5 个 per-class winmd，不产生该文件）——防污染起见已删。教训：不要在 `C:\TTShim` 内放测试暂存（卸载会连带清空），本轮起远端暂存固定在 `C:\CompatTest`。
+  - 未覆盖：GUI 分享全流程（含 T16 同名 3+ 文件实测）需要图形会话；发现路径代码未变，历史上同机已验证。
+- **T11**（健康检查弹窗）：单测覆盖分支（8 例），真机弹窗仍需 ≥26100 设备。
+- **T1/T3/T4/T5 主安装链接力验证**：需真实 装→升→卸 序列（T5 额外验证：装→卸后 `certutil -store Root` / `TrustedPeople` 无 WeChatBridge 残留；升级不重复导入）
 - **T2 时间戳**：下次 build-installer 实跑时确认签名带 countersignature（digicert 时间戳服务需要出网）。
   注意：本机跑 build-installer 现在需要先 `setx WECHATBRIDGE_WIXEXT D:\WeChatB-Hub\_scratch\tools\wixext`（或带参）。
 - **T8**（CI job）：未做——需要 windows runner 装 WiX dotnet tool + 扩展，属于下一轮基建
