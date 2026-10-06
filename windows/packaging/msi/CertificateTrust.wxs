@@ -21,6 +21,9 @@
             <Component Id="TrustRoot" Guid="*">
               <File Source="$(var.PayloadDir)\certs\WeChatBridge.Windows.Dev.Root.cer" KeyPath="yes" />
             </Component>
+            <Component Id="TrustPins" Guid="*">
+              <File Source="$(var.PayloadDir)\certs\fingerprints.json" KeyPath="yes" />
+            </Component>
           </Directory>
         </Directory>
       </Directory>
@@ -29,6 +32,7 @@
       <ComponentRef Id="TrustScript" />
       <ComponentRef Id="TrustLeaf" />
       <ComponentRef Id="TrustRoot" />
+      <ComponentRef Id="TrustPins" />
     </Feature>
     <SetProperty Id="TrustSigningCertificate" Sequence="execute" Before="TrustSigningCertificate"
         Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[TrustInstallFolder]Register-ShareTarget.ps1&quot; -InstallRoot &quot;[TrustInstallFolder].&quot; -TrustCertificateOnly" />

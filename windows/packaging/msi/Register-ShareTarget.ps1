@@ -64,18 +64,31 @@ try {
 
     if ($RemoveCertificateOnly) {
         if (-not (Test-IsAdmin)) { throw 'Certificate removal requires administrator privileges.' }
+        # Trust is machine-wide and shared between users: when the last
+        # uninstaller runs, this CA fires after their package was removed —
+        # any remaining registration belongs to someone still using the app.
+        $remainingUsers = @(Get-AppxPackage -AllUsers -Name 'WeChatBridge.Windows.ShareTarget' -ErrorAction SilentlyContinue)
+        if ($remainingUsers.Count -gt 0) {
+            Log "skip certificate removal: share package still registered for $($remainingUsers.Count) user(s)"
+            exit 0
+        }
         # Delete by exact build-attested thumbprint only — never by subject name,
-        # which other software could share or spoof.
+        # which other software could share or spoof. Each payload cert is swept
+        # from both stores it could plausibly sit in: older flows placed the root
+        # in TrustedPeople, and leftover trust from any earlier generation is
+        # just as much residue to clean.
         foreach ($pair in @(
-            @{ File = $leafCer; Store = 'Cert:\LocalMachine\TrustedPeople'; Slot = 'leaf' },
-            @{ File = $rootCer; Store = 'Cert:\LocalMachine\Root'; Slot = 'root' }
+            @{ File = $leafCer; Stores = @('Cert:\LocalMachine\TrustedPeople', 'Cert:\LocalMachine\Root'); Slot = 'leaf' },
+            @{ File = $rootCer; Stores = @('Cert:\LocalMachine\Root', 'Cert:\LocalMachine\TrustedPeople'); Slot = 'root' }
         )) {
             if (-not (Test-Path -LiteralPath $pair.File)) { Log "skip removal, payload missing: $($pair.File)"; continue }
             $cert = Open-PinnedCertificate $pair.File $pair.Slot
             try {
-                foreach ($hit in (Get-ChildItem $pair.Store | Where-Object Thumbprint -eq $cert.Thumbprint)) {
-                    Remove-Item -LiteralPath $hit.PSPath -Confirm:$false
-                    Log "removed $($cert.Thumbprint) from $($pair.Store)"
+                foreach ($store in $pair.Stores) {
+                    foreach ($hit in (Get-ChildItem $store | Where-Object Thumbprint -eq $cert.Thumbprint)) {
+                        Remove-Item -LiteralPath $hit.PSPath -Confirm:$false
+                        Log "removed $($cert.Thumbprint) from $store"
+                    }
                 }
             } finally { $cert.Dispose() }
         }

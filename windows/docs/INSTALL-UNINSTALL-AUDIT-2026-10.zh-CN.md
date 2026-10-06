@@ -134,10 +134,10 @@ T1 → T2 → T3 → T4（一个发版周期内，全部 P0 都是小改动但�
 
 | # | 状态 | 实际改动 |
 |---|---|---|
-| T1 | ✅ 已修（待真机） | `Package.wxs` UnregisterShareTarget 条件加 `NOT UPGRADINGPRODUCTCODE` |
-| T2 | ✅ 已修 | 6 处 `signtool sign` 全部补 `/tr http://timestamp.digicert.com /td sha256`（build-installer ×5 + register-dev ×1）；顺带修正了 build-installer.ps1 曾被 ANSI 误写的编码（恢复原 LF/无 BOM） |
-| T3 | ✅ 已修（待真机） | `Unregister-ShareTarget.ps1` 卸载时清理 `HKCU\...\Run\WeChatBridge.Windows`，仅当值仍指向本安装目录 |
-| T4 | ✅ 已修（待真机） | `KillRunningInstances` 两个架构分支都改 `Impersonate="yes"`——deferred CA 回到安装用户上下文，够不着其他用户的进程 |
+| T1 | ✅ 已修+真机验证 | `Package.wxs` UnregisterShareTarget 条件加 `NOT UPGRADINGPRODUCTCODE`；升级矩阵实证见 §5「真机验证」 |
+| T2 | ✅ 已修+验证 | 6 处 `signtool sign` 全部补 `/tr http://timestamp.digicert.com /td sha256`（build-installer ×5 + register-dev ×1）；1.1.2 全产物 `Get-AuthenticodeSignature` Status=Valid 且 Timestamper=YES |
+| T3 | ✅ 已修+真机验证 | `Unregister-ShareTarget.ps1` 卸载时清理 `HKCU\...\Run\WeChatBridge.Windows`，仅当值仍指向本安装目录；双向实证见 §5 |
+| T4 | ✅ 已修+部分验证 | `KillRunningInstances` 两个架构分支都改 `Impersonate="yes"`——deferred CA 回到安装用户上下文，够不着其他用户的进程。升级日志显示 CA 以 impersonated 身份运行且同用户（含提升权限）进程被实际终止；跨用户保护为代码级结论（单会话机器无法构造第二用户） |
 | T9 | ✅ 已修 | `Unregister-ShareTarget.ps1` 套用 Register 的 `Logs\Install` 日志模式（含卸载包列表、Run 值决策、FAILED 记录） |
 | T16 | ✅ 已修 | `InboxHandoff.cpp` 重名后缀改递增计数 ` (2)/(3)/…`，与 C# `MakeUniqueFileName` 语义一致 |
 | T17 | ✅ 已修 | `TransferTargetWatcher` 析构与 `Start()` 都加「self-thread 则 detach、否则 join」；`Start()` 复位 `m_stopping` 并处理上个未退出 worker（否则 `std::thread` 赋值 joinable 对象 = terminate） |
@@ -145,7 +145,7 @@ T1 → T2 → T3 → T4（一个发版周期内，全部 P0 都是小改动但�
 | T20 | ✅ 已修 | `InboxReader.TryResolveItemPath`（公开静态）：`GetFullPath` 前缀断言；`InboxReader.Batch` 与 ShareTarget `TryWriteClipboard` 共用——逃逸项跳过不进 ReadyItem |
 | T21 | ✅ 已修 | keeper 管道双重加固：① `GetNamedPipeClientProcessId` + 客户端 exe 路径必须等于自身二进制（同用户伪造/远程客户端全拒）；② `ActivationGate` 移到 payload 读取之后，payload 走 `BoundedLineReader`（Core 新文件，15s 超时 + 256KB 上限） |
 | T22 | ✅ 已修 | `KillOtherHelpers` 加同目录路径判定（仅杀本安装目录同名进程，顺带补 Process dispose）；`OpenInObsidian` 拒绝 `..` 起头相对路径 |
-| T5 | ✅ 已修（待真机） | `CertificateTrust.wxs` 新增 `UntrustSigningCertificate` 卸载 CA（`Before=RemoveFiles`，条件 `REMOVE AND NOT UPGRADINGPRODUCTCODE`——升级沿用 T1 同款保护）；`Register-ShareTarget.ps1` 新增 `-RemoveCertificateOnly` 模式：只按构建钉扎的指纹精确删除，`Return="ignore"` 保证卸载永不因此失败 |
+| T5 | ✅ 已修+真机验证 | `CertificateTrust.wxs` 新增 `UntrustSigningCertificate` 卸载 CA（`Before=RemoveFiles`，条件 `REMOVE AND NOT UPGRADINGPRODUCTCODE`）；`Register-ShareTarget.ps1` 新增 `-RemoveCertificateOnly`（钉扎指纹精确删除 + **多用户守卫**：`Get-AppxPackage -AllUsers` 仍有其他用户注册时跳过删证书）；`Bundle.wxs` 摘掉 trust MSI 的 `Permanent="yes"`（原来永不卸载 = CA 永远触发不了，2026-10-08 矩阵暴露）；trust MSI 附带 `fingerprints.json`；扫描扩展到双 store 以清历史遗留 |
 | T6 | ✅ 已修 | `build-installer.ps1` 在 `certs\` 落 `fingerprints.json`（leaf/root 指纹）；`Register-ShareTarget.ps1` 导入/删除前一律经 `Open-PinnedCertificate` 比对，不匹配即抛错拒绝 |
 | T7 | ✅ 已修 | `WixExtensionDirectory` 默认改为 `env:WECHATBRIDGE_WIXEXT`，缺失时抛错并给出 `wix extension add --global` 获取指引 |
 | T12 | ◐ 部分 | Bundle.wxs 头部的 "framework-dependent" 过期注释已按实际双模式重写；MaxVersionTested 26300 抬高不做（未实机测试的版本号不是诚实声明）；ThirdPartyNotices 汇总仍待 |
@@ -157,15 +157,24 @@ T1 → T2 → T3 → T4（一个发版周期内，全部 P0 都是小改动但�
 - `package-compat.ps1 -Version 1.0.1` 重打包成功（顺带修脚本：midlrt 走 stderr 导致 EAP=Stop 下 NativeCommandError，`cmd /c "build.cmd 2>&1"` 内合并解决）；zip 7 文件结构验证通过
 - 全部改动 .ps1 PSParser 零错误；`CertificateTrust.wxs` 与 `Package.wxs` 用本地 WiX 冒烟编译出真实 MSI（dummy payload）
 
+### 真机验证：本机装→升→卸矩阵（2026-10-08，WIN-GIGEGUGB6JU\woniu，build 26200）
+
+产物 1.1.2 / 1.1.3 / 1.1.4 均经完整 `build-installer.ps1` 产出并签名。
+
+- **T2** ✓ Setup.exe / 主 MSI / CertificateTrust MSI / MSIX 全部 `Status=Valid` + `Timestamper` 证书存在（RFC3161 countersignature 生效）。
+- **T1** ✓ 1.1.2→1.1.3 升级：旧产品移除 pass 中 `UnregisterShareTarget` 日志实证 `Skipping action (condition is false)`（`UPGRADINGPRODUCTCODE` 置位）；升级后包 `1.1.3.0 Status=Ok`，无注销/注册空窗。
+- **T4** ◐ CA 以 impersonated 用户身份跑，同用户进程（含提权启动的 `WeChatBridge.Windows`）被实际终止；**注意**：CA 返回 1603 被 `Return="ignore"` 吞掉——杀进程功能正常但退出码不干净，排期查 WixQuietExec64/PowerShell 退出码语义（记入 T8 CI 轮顺带排查）。跨用户隔离为代码级结论。
+- **T3** ✓ 双向：Run 指向 dev4 开发副本时卸载**保留**（负例）；Run 指向安装目录时卸载**删除**（正例）。测试结束后已把 Run 恢复为 dev4 原值。
+- **T5** ✓（修了两轮）：第一轮发现 `Permanent="yes"` 让 trust MSI 从不被卸载 → 摘掉 Permanent + 脚本加 `-AllUsers` 多用户守卫；第二轮 1.1.4 实测：卸载后 `Appx REMOVED`、`Root/TrustedPeople` 钉扎证书按指纹删除（脚本日志：`removed 40ED85.. TrustedPeople / 2A728B.. Root`，user=S-1-5-18）、`C:\Program Files\WeChatBridge` 与 App 目录全清。
+  - 遗留观察：本机 `TrustedPeople` 里有一张 root 指纹的历史遗留（上一代流程放错 store，非现行安装器产物）——脚本现已改为对 leaf/root 都扫描两个 store，该残留会在下次卸载时顺带清掉。
+- **T7** ✓ `env:WECHATBRIDGE_WIXEXT` 生效，三轮完整构建通过。
+
 ### 待真机/外部条件
 
 - **T10**（22631 闭环）✅ **2026-10-08 已于 192.168.3.18 跑通**：从「IFEO 指向旧 `C:\TTShim\WeiLaunch.exe` + 无 install-state.json」的遗留态出发——① 安装迁移：白名单识别旧自家钩子，备份记 `null`，IFEO 指向新安装目录 ✓；② 重装幂等 ✓；③ 卸载：IFEO 删除（**未还原**悬空旧值，正中加固点）、注册表类清除、`WinMetadata`/注册表 ACL owner 回 TrustedInstaller、安装目录与 `C:\TTShim` 全清 ✓；④ 再装后 `Start-Process Weixin.exe` 走通 IFEO→WeiLaunch→PEB patched（`weilaunch.log` 实证 pid=47536 build=26100）✓。
   - 附带发现并已清理：远端残留一个**上一代部署**遗留的裸 `Windows.ApplicationModel.DataTransfer.winmd`（同尺寸异哈希，现行 shim 只装/卸 5 个 per-class winmd，不产生该文件）——防污染起见已删。教训：不要在 `C:\TTShim` 内放测试暂存（卸载会连带清空），本轮起远端暂存固定在 `C:\CompatTest`。
   - 未覆盖：GUI 分享全流程（含 T16 同名 3+ 文件实测）需要图形会话；发现路径代码未变，历史上同机已验证。
 - **T11**（健康检查弹窗）：单测覆盖分支（8 例），真机弹窗仍需 ≥26100 设备。
-- **T1/T3/T4/T5 主安装链接力验证**：需真实 装→升→卸 序列（T5 额外验证：装→卸后 `certutil -store Root` / `TrustedPeople` 无 WeChatBridge 残留；升级不重复导入）
-- **T2 时间戳**：下次 build-installer 实跑时确认签名带 countersignature（digicert 时间戳服务需要出网）。
-  注意：本机跑 build-installer 现在需要先 `setx WECHATBRIDGE_WIXEXT D:\WeChatB-Hub\_scratch\tools\wixext`（或带参）。
-- **T8**（CI job）：未做——需要 windows runner 装 WiX dotnet tool + 扩展，属于下一轮基建
+- **T8**（CI job）：未做——需要 windows runner 装 WiX dotnet tool + 扩展，属于下一轮基建；顺带排查 KillRunningInstances 的 1603 退出码。
 - **T19**（异步化复盘）：保持规划项未动
 - **T13–T15**（更新策略 / 架构矩阵 / 发布 runbook）：规划项未动
