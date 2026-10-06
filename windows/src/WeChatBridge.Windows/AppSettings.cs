@@ -54,6 +54,13 @@ public sealed class AppSettings
     /// </summary>
     public bool LaunchAtLogin { get; set; } = true;
 
+    /// <summary>
+    /// 不再提醒 for the compat-layer cleanup prompt — see
+    /// <see cref="Services.CompatLayerStatus"/>. The prompt only exists on
+    /// ≥26100 machines where the leftover shims shadow the real OS API.
+    /// </summary>
+    public bool CompatLayerCleanupDismissed { get; set; }
+
     public bool IsEntryEnabled(ShareAction action) =>
         !DisabledEntries.Contains(action.RawValue());
 

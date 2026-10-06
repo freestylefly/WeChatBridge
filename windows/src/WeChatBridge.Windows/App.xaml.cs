@@ -2,6 +2,7 @@ using System.Threading;
 using System.Windows;
 using WeChatBridge.Windows.Core;
 using WeChatBridge.Windows.Onboarding;
+using WeChatBridge.Windows.Services;
 
 namespace WeChatBridge.Windows;
 
@@ -84,6 +85,7 @@ public partial class App : Application
             window.Show();
             if (new OnboardingStateStore().NeedsOnboarding())
                 new OnboardingWindow(model) { Owner = window }.Show();
+            CompatLayerStatus.PromptCleanupIfLeftover(window);
         }
         // MainWindow's inbox load rides the Loaded event — a hidden window
         // never raises it, so a background launch must load explicitly or it
@@ -174,7 +176,10 @@ public partial class App : Application
                     // Only an explicit second launch pulls the window forward —
                     // the share helper's inbox signal just refreshes the list.
                     if (signalled == 1)
+                    {
                         window.BringToFront();
+                        CompatLayerStatus.PromptCleanupIfLeftover(window);
+                    }
                 });
             }
             catch (OperationCanceledException) { return; }
