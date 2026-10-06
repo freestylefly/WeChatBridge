@@ -100,6 +100,7 @@ foreach ($file in @($msix, $trustMsi, $msi, $engine, $setup)) {
     if ($signature.Status -ne 'Valid') { throw "Signature validation failed: $file ($($signature.Status))" }
 }
 if (Get-ChildItem $payload -Recurse -File | Where-Object Extension -in '.pfx','.p12','.key','.pem') { throw 'Private signing material must never be packaged.' }
+Get-ChildItem $DistDirectory -Filter '*.wixpdb' | Move-Item -Destination $buildDirectory -Force
 $hashes = foreach ($file in @($trustMsi, $msi, $setup)) { (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash + '  ' + [IO.Path]::GetFileName($file) }
 $hashes | Set-Content -LiteralPath (Join-Path $DistDirectory 'SHA256SUMS.txt') -Encoding ascii
 Write-Output "Offline installer: $setup"
