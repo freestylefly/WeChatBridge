@@ -31,6 +31,16 @@ function Get-WixExtension([string[]]$PackageIds, [string]$Assembly) {
     throw "WiX extension $($PackageIds[0]) not found under $WixExtensionDirectory"
 }
 if ([version]$Version -lt [version]'1.0.1') { throw 'Version must be at least 1.0.1: existing Windows application files already use version 1.0.0.' }
+$signtool = (Get-Command signtool -ErrorAction SilentlyContinue).Source
+if (-not $signtool) {
+    # CI runners and minimal dev boxes lack signtool on PATH; it always ships
+    # with the Windows SDK signing tools under Windows Kits.
+    $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+        Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+}
+if (-not $signtool -or -not (Test-Path -LiteralPath $signtool)) {
+    throw 'signtool.exe not found: install the Windows SDK signing tools.'
+}
 $repositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $DistDirectory = [IO.Path]::GetFullPath((Join-Path $DistDirectory "WeChatBridge-$Version"))
 $buildDirectory = Join-Path $repositoryRoot "windows\artifacts\build\WeChatBridge-$Version"
@@ -96,7 +106,7 @@ foreach ($file in @(
     (Join-Path $payload 'WeChatBridge.ShareTarget.exe'),
     $msix
 )) {
-    & signtool sign /fd SHA256 /sha1 $SigningThumbprint /s My /tr http://timestamp.digicert.com /td sha256 $file
+    & $signtool sign /fd SHA256 /sha1 $SigningThumbprint /s My /tr http://timestamp.digicert.com /td sha256 $file
     if ($LASTEXITCODE -ne 0) { throw "Signing failed: $file" }
 }
 $util = Get-WixExtension 'WixToolset.Util.wixext' 'WixToolset.Util.wixext.dll'
@@ -104,12 +114,12 @@ $ui = Get-WixExtension 'WixToolset.UI.wixext' 'WixToolset.UI.wixext.dll'
 $trustMsi = Join-Path $DistDirectory "WeChatBridge-$Version-CertificateTrust.msi"
 & wix build (Join-Path $msiDirectory 'CertificateTrust.wxs') -ext $util -arch x64 -d "MsiVersion=$Version.0" -d "PayloadDir=$payload" -o $trustMsi
 if ($LASTEXITCODE -ne 0) { throw 'Certificate trust prerequisite build failed.' }
-& signtool sign /fd SHA256 /sha1 $SigningThumbprint /s My /tr http://timestamp.digicert.com /td sha256 $trustMsi
+& $signtool sign /fd SHA256 /sha1 $SigningThumbprint /s My /tr http://timestamp.digicert.com /td sha256 $trustMsi
 if ($LASTEXITCODE -ne 0) { throw 'Certificate trust prerequisite signing failed.' }
 $msi = Join-Path $DistDirectory "WeChatBridge-$Version-Windows.msi"
 & wix build (Join-Path $msiDirectory 'Package.wxs') -ext $util -ext $ui -arch x64 -d "MsiVersion=$Version.0" -d "PayloadDir=$payload" -o $msi
 if ($LASTEXITCODE -ne 0) { throw 'MSI build failed.' }
-& signtool sign /fd SHA256 /sha1 $SigningThumbprint /s My /tr http://timestamp.digicert.com /td sha256 $msi
+& $signtool sign /fd SHA256 /sha1 $SigningThumbprint /s My /tr http://timestamp.digicert.com /td sha256 $msi
 if ($LASTEXITCODE -ne 0) { throw 'MSI signing failed.' }
 & (Join-Path $msiDirectory 'build-bundle.ps1') -Arch x64 -Version $Version -DistDir $DistDirectory -PayloadDir (Join-Path $buildDirectory 'payload') -SelfContained -CertificateTrustMsiPath $trustMsi -WixExtensionDirectory $WixExtensionDirectory
 $setup = Join-Path $DistDirectory "WeChatBridge-$Version-Windows-Setup.exe"
@@ -120,12 +130,12 @@ $engine = Join-Path $signingDirectory "WeChatBridge-$Version-engine.exe"
 $reattached = Join-Path $signingDirectory "WeChatBridge-$Version-signed-bundle.exe"
 & wix burn detach $setup -engine $engine
 if ($LASTEXITCODE -ne 0) { throw 'Burn engine extraction failed.' }
-& signtool sign /fd SHA256 /sha1 $SigningThumbprint /s My /tr http://timestamp.digicert.com /td sha256 $engine
+& $signtool sign /fd SHA256 /sha1 $SigningThumbprint /s My /tr http://timestamp.digicert.com /td sha256 $engine
 if ($LASTEXITCODE -ne 0) { throw 'Burn engine signing failed.' }
 & wix burn reattach $setup -engine $engine -o $reattached
 if ($LASTEXITCODE -ne 0) { throw 'Signed Burn engine reattachment failed.' }
 Copy-Item -LiteralPath $reattached -Destination $setup -Force
-& signtool sign /fd SHA256 /sha1 $SigningThumbprint /s My /tr http://timestamp.digicert.com /td sha256 $setup
+& $signtool sign /fd SHA256 /sha1 $SigningThumbprint /s My /tr http://timestamp.digicert.com /td sha256 $setup
 if ($LASTEXITCODE -ne 0) { throw 'Setup signing failed.' }
 foreach ($file in @($msix, $trustMsi, $msi, $engine, $setup)) {
     $signature = Get-AuthenticodeSignature -LiteralPath $file
