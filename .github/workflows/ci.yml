@@ -100,7 +100,9 @@ jobs:
             -CertStoreLocation Cert:\CurrentUser\My -Signer $root `
             -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3','2.5.29.19={text}CA=false') `
             -NotAfter (Get-Date).AddYears(1)
-          $store = [System.Security.Cryptography.X509Certificates.X509Store]::new('Root','CurrentUser')
+          # LocalMachine, not CurrentUser: adding to the user's root store pops a
+          # confirmation dialog that would hang a headless runner forever.
+          $store = [System.Security.Cryptography.X509Certificates.X509Store]::new('Root','LocalMachine')
           $store.Open('ReadWrite'); $store.Add($root); $store.Close()
           "CI_SIGNING_THUMBPRINT=$($leaf.Thumbprint)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
 
