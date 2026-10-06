@@ -18,7 +18,14 @@ namespace winrt::Windows::ApplicationModel::DataTransfer::implementation
         ttshim::TtdLogAlways(L"[pid %lu] watcher dtor", ::GetCurrentProcessId());
         Stop();
         std::lock_guard lock(m_workerLock);
-        if (m_worker.joinable()) m_worker.join();
+        if (m_worker.joinable())
+        {
+            // The worker lambda holds a reference on this watcher: when it is
+            // the last one, this destructor runs on the worker thread itself
+            // and join() on the current thread is undefined behaviour.
+            if (m_worker.get_id() == std::this_thread::get_id()) m_worker.detach();
+            else m_worker.join();
+        }
     }
 
     Windows::ApplicationModel::DataTransfer::TransferTargetWatcher TransferTarget::CreateWatcher(Windows::ApplicationModel::DataTransfer::TransferTargetDiscoveryOptions const& options)
@@ -50,8 +57,18 @@ namespace winrt::Windows::ApplicationModel::DataTransfer::implementation
         ttshim::TtdLogAlways(L"[pid %lu] Start called", ::GetCurrentProcessId());
         bool expected = false;
         if (!m_running.compare_exchange_strong(expected, true)) return;
+        // A stopped watcher may be started again: reset the flag or the new
+        // Run() would exit immediately having emitted nothing.
+        m_stopping = false;
         Windows::ApplicationModel::DataTransfer::TransferTargetWatcher self = *this;
         std::lock_guard lock(m_workerLock);
+        // A previous run may still be unwinding; assigning to a joinable
+        // std::thread is std::terminate.
+        if (m_worker.joinable())
+        {
+            if (m_worker.get_id() == std::this_thread::get_id()) m_worker.detach();
+            else m_worker.join();
+        }
         m_worker = std::thread([self]()
         {
             winrt::init_apartment(winrt::apartment_type::multi_threaded);

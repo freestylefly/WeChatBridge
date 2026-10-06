@@ -11,7 +11,9 @@ if (-not $OutDir) { $OutDir = Join-Path $Here 'dist' }
 
 Push-Location $Here
 try {
-    cmd /c build.cmd
+    # midlrt writes progress to stderr; merging keeps $ErrorActionPreference=Stop
+    # from turning a healthy build log into a NativeCommandError.
+    cmd /c "build.cmd 2>&1"
     if ($LASTEXITCODE -ne 0) { throw "build.cmd failed: $LASTEXITCODE" }
 } finally { Pop-Location }
 

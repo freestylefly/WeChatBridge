@@ -95,8 +95,27 @@ namespace ttshim
     {
         wchar_t buf[1024];
         _vsnwprintf_s(buf, _TRUNCATE, fmt, ap);
-        winrt::file_handle f{ ::CreateFileW(L"C:\\TTShim\\shim.log", FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, 0, nullptr) };
+        winrt::file_handle f{ ::CreateFileW(L"C:\\TTShim\\shim.log", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, 0, nullptr) };
         if (!f) return;
+        // Bound the log: this DLL lives inside WeChat's plugin host for the
+        // lifetime of the install, and an unbounded shim.log would grow per
+        // share-panel open. Past the cap the file is truncated to its tail.
+        LARGE_INTEGER size{};
+        if (::GetFileSizeEx(f.get(), &size) && size.QuadPart > 1024 * 1024)
+        {
+            std::vector<char> tail(256 * 1024);
+            DWORD got = 0;
+            LARGE_INTEGER off{}; off.QuadPart = size.QuadPart - tail.size();
+            ::SetFilePointerEx(f.get(), off, nullptr, FILE_BEGIN);
+            ::ReadFile(f.get(), tail.data(), (DWORD)tail.size(), &got, nullptr);
+            tail.resize(got);
+            ::SetFilePointer(f.get(), 0, nullptr, FILE_BEGIN);
+            ::SetEndOfFile(f.get());
+            DWORD tw = 0;
+            char marker[] = "-- log truncated --\r\n";
+            ::WriteFile(f.get(), marker, sizeof(marker) - 1, &tw, nullptr);
+            ::WriteFile(f.get(), tail.data(), (DWORD)tail.size(), &tw, nullptr);
+        }
         ::SetFilePointer(f.get(), 0, nullptr, FILE_END);
         std::string line;
         int n = ::WideCharToMultiByte(CP_UTF8, 0, buf, -1, nullptr, 0, nullptr, nullptr);

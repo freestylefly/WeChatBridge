@@ -325,11 +325,24 @@ namespace ttshim
                 if (::GetFileAttributesW(path.c_str()) & FILE_ATTRIBUTE_DIRECTORY) continue;
 
                 auto name = SanitizeName(std::wstring(file.Name()));
-                while (std::find(used.begin(), used.end(), name) != used.end())
+                if (std::find(used.begin(), used.end(), name) != used.end())
                 {
+                    // Incrementing suffix — a fixed " (2)" never converges past the
+                    // third same-named file (the candidate keeps colliding with
+                    // itself) and hangs shareSender. Mirrors the app's
+                    // InboxWriter.MakeUniqueFileName.
                     auto dot = name.find_last_of(L'.');
-                    name = (dot == std::wstring::npos ? name : name.substr(0, dot)) + L" (2)" +
-                        (dot == std::wstring::npos ? L"" : name.substr(dot));
+                    auto stem = dot == std::wstring::npos ? name : name.substr(0, dot);
+                    auto ext = dot == std::wstring::npos ? L"" : name.substr(dot);
+                    for (int suffix = 2; ; suffix++)
+                    {
+                        auto candidate = stem + L" (" + std::to_wstring(suffix) + L")" + ext;
+                        if (std::find(used.begin(), used.end(), candidate) == used.end())
+                        {
+                            name = candidate;
+                            break;
+                        }
+                    }
                 }
                 used.push_back(name);
 

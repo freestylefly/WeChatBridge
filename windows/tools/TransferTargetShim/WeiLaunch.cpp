@@ -18,10 +18,19 @@ static void LogA(const char* fmt, ...) {
     va_list ap; va_start(ap, fmt);
     _vsnprintf(buf, sizeof(buf)-1, fmt, ap);
     va_end(ap);
-    HANDLE h = CreateFileA("C:\\TTShim\\weilaunch.log", FILE_APPEND_DATA,
+    HANDLE h = CreateFileA("C:\\TTShim\\weilaunch.log", GENERIC_READ | GENERIC_WRITE,
                            FILE_SHARE_READ|FILE_SHARE_WRITE, NULL, OPEN_ALWAYS,
                            FILE_ATTRIBUTE_NORMAL, NULL);
     if (h != INVALID_HANDLE_VALUE) {
+        // Bound the log: WeiLaunch runs on every hooked process launch for the
+        // lifetime of the install.
+        LARGE_INTEGER size;
+        if (GetFileSizeEx(h, &size) && size.QuadPart > 512 * 1024) {
+            SetFilePointer(h, 0, NULL, FILE_BEGIN);
+            SetEndOfFile(h);
+            DWORD t; WriteFile(h, "-- log truncated --\r\n", 20, &t, NULL);
+        }
+        SetFilePointer(h, 0, NULL, FILE_END);
         DWORD w; WriteFile(h, buf, (DWORD)strlen(buf), &w, NULL);
         WriteFile(h, "\r\n", 2, &w, NULL);
         CloseHandle(h);
