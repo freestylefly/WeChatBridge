@@ -59,6 +59,14 @@ build-installer.ps1
 **F18 兼容层 C++：同名文件去重死循环（真 bug）**
 `InboxHandoff.cpp` 的 `HandoffToWeChatBridge` 重名处理：第三个同名文件永远产出同一个 `名 (2).ext`，`while (find(used, name))` 永不退出 → shareSender 挂起。微信批量导出图同名场景（一堆 `image.jpg`）真实可触发。
 
+### 应用本体审查补充（2026-10-07）
+
+**F22 `manifest.json` 的 `relativePath` 未限制在批次目录内（路径穿越）**
+`InboxReader.Batch` 直接 `Path.Combine(directory, item.RelativePath)`，`..\..\` 可逃逸批次目录。信任模型：Inbox 目录任何同用户进程可写——包括跑在微信插件进程里的 shim（它本来就在写这套协议）。伪造 manifest 的后果链：① 用户在历史里点「删除」→ `Discard(ReadyItem)` → `TrashOrRemove(item.FullPath)` 把任意用户文件送进回收站；② 伪造项被当 payload 写剪贴板/投递。修法：`GetFullPath` 后断言 `StartsWith(batchDir + Path.DirectorySeparatorChar)`，`InboxReader` 与 `Program.cs` 的 `TryWriteClipboard` 两处都加。
+
+**F23 keeper 管道无客户端认证 + gate 持有点过早**
+`SharePipe.cs`/`Program.cs` 的 `NamedPipeServerStream` 用默认 ACL，同用户任意进程可连上推送假分享（弹 picker、往 inbox 塞路径）；更严重的是 `HandleStubShareAsync` 在 `ReadLineAsync` 读 payload **之前**就持有容量 1 的 `ActivationGate`——只连接不发数据的客户端把 gate 永久占住，后续所有分享（含 keeper 自己的激活）全部冻结。修法：读行（限时 + 行长上限）放到拿 gate 之前；`GetNamedPipeClientProcessId` 校验客户端进程归属本安装目录。
+
 ### P2 —— 规划与整洁
 
 **F10** `AppxManifest.xml` `MaxVersionTested="10.0.26100.0"` 落后于 26H2（26300）。
@@ -78,6 +86,9 @@ build-installer.ps1
 
 **F21 兼容层 C++：`TransferToAsync` 同步阻塞调用线程（P2，已知权衡）**
 pipe 等待上限 120s 全部发生在 shareSender 调用线程上（用户在 picker 里决策多久就冻多久）；代码注释说 co_await 曾在协程分发崩溃（0xc0000005）才改同步。shareSender 是插件宿主可接受，但值得排期重查崩溃根因换真异步。
+
+**F24 应用本体杂项硬化（P2，一批做）**
+① `HandleStubShareAsync` 的 `ReadLineAsync` 无行长上限——伪造客户端可发无换行数据撑内存；② `KillOtherHelpers` 按 exe 名杀全量，会误杀同名开发副本，建议至少限定同安装目录路径；③ `OpenInObsidian` 的 `GetRelativePath` 对 vault 外文件产出 `..` 段直接拼进 `obsidian://` URI（当前调用点 notes 均在 vault 内，属防御性补一行 `StartsWith("..")` 检查）。
 
 ## 2. 优化 TODO 清单（含验证方法）
 
@@ -102,6 +113,9 @@ pipe 等待上限 120s 全部发生在 shareSender 调用线程上（用户在 p
 | T17 | P2 | **Watcher 防御**（F19）：析构 `get_id() != this_thread::get_id()` 才 join 否则 detach；`Start()` 复位 `m_stopping` | 代码评审 + 22631 真机反复唤起/关闭分享面板（Start/Stop/dtor 反复）无崩溃无挂起，shim.log 无异常序列 |
 | T18 | P2 | **日志封顶 + 清死代码**（F20）：三处日志写入加体积封顶（如超 1MB 截断保留尾部）或 TTSHIM_DEBUG 关门控默认安静；删除 `VersionLie.cpp`（git 历史可查） | 连续使用一周后日志文件不超上限；构建无 VersionLie 引用；真机功能回归正常 |
 | T19 | P2 | **异步化复盘**（F21，规划项）：定位当年 co_await 0xc0000005 根因（winrt 协程在 MTA 线程/无 DispatcherQueue 宿主的生命周期问题方向），评估恢复真异步消掉 shareSender 冻结 | 复现 demo + 修复后 22631 真机 picker 决策期间 shareSender 不冻结（看门狗/日志时间戳佐证） |
+| T20 | P1 | **relativePath 目录限定**（F22）：`InboxReader.Batch` 与 `TryWriteClipboard` 对 `Path.GetFullPath(Combine(batchDir, RelativePath))` 断言前缀在批次目录内，逃逸项跳过并记录 | 单测：manifest 手填 `..\..\x`、`..\Ready\x`、绝对路径、正斜杠混用 → 全部不进 ReadyItem；正常批次回归 |
+| T21 | P1 | **管道认证 + gate 后移**（F23）：payload 行读取（带 10s 超时 + 行长上限如 64KB）移到 `ActivationGate` 之外；`GetNamedPipeClientProcessId` 校验客户端 exe 位于安装目录内，不符即断开 | 单测/脚本：nc 式连接挂起 30s → 正常分享仍被处理；伪造路径 payload → 拒绝并记日志；keeper 正常分享回归 |
+| T22 | P2 | **杂项硬化批**（F24）：`KillOtherHelpers` 加同目录路径判定；`OpenInObsidian` 拒绝 `..` 起头的相对路径 | 单测覆盖两处判定；开发副本与正式实例并存时不误杀 |
 
 ## 3. 合规立场小结（维持即有判断）
 
@@ -112,4 +126,42 @@ pipe 等待上限 120s 全部发生在 shareSender 调用线程上（用户在 p
 
 ## 4. 建议执行顺序
 
-T1 → T2 → T3 → T4（一个发版周期内，全部 P0 都是小改动但必须带真机验证）→ T5/T6（签名策略切换前完成）→ T7/T8（CI 化，解放发版手工程度）→ T16/T17/T18（兼容层 C++ 修补，T16 是唯一真 bug 优先）→ 重打包 compat zip → T10/T11（22631 真机闭环，把 C++ 改动一起验掉）→ 其余按节奏。
+T1 → T2 → T3 → T4（一个发版周期内，全部 P0 都是小改动但必须带真机验证）→ T5/T6（签名策略切换前完成）→ T7/T8（CI 化，解放发版手工程度）→ T20/T21（应用本体两处真实安全/稳定缺口，均小改 + 单测）→ T16/T17/T18（兼容层 C++ 修补，T16 是唯一真 bug 优先）→ 重打包 compat zip → T10/T11（22631 真机闭环，把 C++ 改动一起验掉）→ T22 及其余按节奏。
+
+## 5. 执行进度（2026-10-07 批次）
+
+### 已落地（代码/脚本已改，本地验证已过）
+
+| # | 状态 | 实际改动 |
+|---|---|---|
+| T1 | ✅ 已修（待真机） | `Package.wxs` UnregisterShareTarget 条件加 `NOT UPGRADINGPRODUCTCODE` |
+| T2 | ✅ 已修 | 6 处 `signtool sign` 全部补 `/tr http://timestamp.digicert.com /td sha256`（build-installer ×5 + register-dev ×1）；顺带修正了 build-installer.ps1 曾被 ANSI 误写的编码（恢复原 LF/无 BOM） |
+| T3 | ✅ 已修（待真机） | `Unregister-ShareTarget.ps1` 卸载时清理 `HKCU\...\Run\WeChatBridge.Windows`，仅当值仍指向本安装目录 |
+| T4 | ✅ 已修（待真机） | `KillRunningInstances` 两个架构分支都改 `Impersonate="yes"`——deferred CA 回到安装用户上下文，够不着其他用户的进程 |
+| T9 | ✅ 已修 | `Unregister-ShareTarget.ps1` 套用 Register 的 `Logs\Install` 日志模式（含卸载包列表、Run 值决策、FAILED 记录） |
+| T16 | ✅ 已修 | `InboxHandoff.cpp` 重名后缀改递增计数 ` (2)/(3)/…`，与 C# `MakeUniqueFileName` 语义一致 |
+| T17 | ✅ 已修 | `TransferTargetWatcher` 析构与 `Start()` 都加「self-thread 则 detach、否则 join」；`Start()` 复位 `m_stopping` 并处理上个未退出 worker（否则 `std::thread` 赋值 joinable 对象 = terminate） |
+| T18 | ✅ 已修 | `shim.log`/`weilaunch.log` 加体积封顶（1MB/512KB，超限截断留尾部）；`VersionLie.cpp` 已删除（死代码确认） |
+| T20 | ✅ 已修 | `InboxReader.TryResolveItemPath`（公开静态）：`GetFullPath` 前缀断言；`InboxReader.Batch` 与 ShareTarget `TryWriteClipboard` 共用——逃逸项跳过不进 ReadyItem |
+| T21 | ✅ 已修 | keeper 管道双重加固：① `GetNamedPipeClientProcessId` + 客户端 exe 路径必须等于自身二进制（同用户伪造/远程客户端全拒）；② `ActivationGate` 移到 payload 读取之后，payload 走 `BoundedLineReader`（Core 新文件，15s 超时 + 256KB 上限） |
+| T22 | ✅ 已修 | `KillOtherHelpers` 加同目录路径判定（仅杀本安装目录同名进程，顺带补 Process dispose）；`OpenInObsidian` 拒绝 `..` 起头相对路径 |
+| T5 | ✅ 已修（待真机） | `CertificateTrust.wxs` 新增 `UntrustSigningCertificate` 卸载 CA（`Before=RemoveFiles`，条件 `REMOVE AND NOT UPGRADINGPRODUCTCODE`——升级沿用 T1 同款保护）；`Register-ShareTarget.ps1` 新增 `-RemoveCertificateOnly` 模式：只按构建钉扎的指纹精确删除，`Return="ignore"` 保证卸载永不因此失败 |
+| T6 | ✅ 已修 | `build-installer.ps1` 在 `certs\` 落 `fingerprints.json`（leaf/root 指纹）；`Register-ShareTarget.ps1` 导入/删除前一律经 `Open-PinnedCertificate` 比对，不匹配即抛错拒绝 |
+| T7 | ✅ 已修 | `WixExtensionDirectory` 默认改为 `env:WECHATBRIDGE_WIXEXT`，缺失时抛错并给出 `wix extension add --global` 获取指引 |
+| T12 | ◐ 部分 | Bundle.wxs 头部的 "framework-dependent" 过期注释已按实际双模式重写；MaxVersionTested 26300 抬高不做（未实机测试的版本号不是诚实声明）；ThirdPartyNotices 汇总仍待 |
+
+### 验证已跑
+
+- `dotnet build windows/WeChatBridge.Windows.sln -c Release`：0 警告 0 错误（TreatWarningsAsErrors 开着）
+- `dotnet test`：328 通过 / 0 失败（新增 `InboxConfinementTests` 3 类 10 例 + `BoundedLineReaderTests` 7 例）
+- `package-compat.ps1 -Version 1.0.1` 重打包成功（顺带修脚本：midlrt 走 stderr 导致 EAP=Stop 下 NativeCommandError，`cmd /c "build.cmd 2>&1"` 内合并解决）；zip 7 文件结构验证通过
+- 全部改动 .ps1 PSParser 零错误；`CertificateTrust.wxs` 与 `Package.wxs` 用本地 WiX 冒烟编译出真实 MSI（dummy payload）
+
+### 待真机/外部条件
+
+- **T10/T11**（22631 闭环 + 健康检查）：现在可以一次验掉本轮全部改动——新 zip 已含 C++ 修复；升级矩阵 T1/T3/T4/T5 需要真实 装→升→卸 序列（T5 额外验证：装→卸后 `certutil -store Root` / `TrustedPeople` 无 WeChatBridge 残留；升级不重复导入）
+- **T2 时间戳**：下次 build-installer 实跑时确认签名带 countersignature（digicert 时间戳服务需要出网）。
+  注意：本机跑 build-installer 现在需要先 `setx WECHATBRIDGE_WIXEXT D:\WeChatB-Hub\_scratch\tools\wixext`（或带参）。
+- **T8**（CI job）：未做——需要 windows runner 装 WiX dotnet tool + 扩展，属于下一轮基建
+- **T19**（异步化复盘）：保持规划项未动
+- **T13–T15**（更新策略 / 架构矩阵 / 发布 runbook）：规划项未动
