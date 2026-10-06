@@ -14,7 +14,8 @@ param(
   [switch]$SelfContained,
   [string]$CertificateTrustMsiPath,
   [string]$WixExtensionDirectory = 'D:\WeChatB-Hub\_scratch\tools\wixext',
-  [string]$DistDir = (Join-Path $PSScriptRoot '..\..\artifacts\dist')
+  [string]$DistDir = (Join-Path $PSScriptRoot '..\..\artifacts\dist'),
+  [string]$PayloadDir = (Join-Path $DistDir 'payload')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -52,7 +53,7 @@ if ($Arch -eq 'x64') {
   $msi = Join-Path $DistDir "WeChatBridge-$Version-Windows-arm64.msi"
   $out = Join-Path $DistDir "WeChatBridge-$Version-Windows-arm64-Setup.exe"
 }
-$icon = Join-Path $DistDir "payload\$Arch\Assets\AppIcon.ico"
+$icon = Join-Path $PayloadDir "$Arch\Assets\AppIcon.ico"
 if (-not $CertificateTrustMsiPath) {
   $CertificateTrustMsiPath = Join-Path $DistDir "WeChatBridge-$Version-CertificateTrust.msi"
 }
@@ -68,7 +69,7 @@ wix build (Join-Path $PSScriptRoot 'Bundle.wxs') `
   -d "RuntimePlatform=$Arch" `
   -d "BundleVersion=$Version.0" `
   -d "IconFile=$icon" `
-  -d "LogoFile=$(Join-Path $DistDir "payload\$Arch\Assets\Square150x150Logo.png")" `
+  -d "LogoFile=$(Join-Path $PayloadDir "$Arch\Assets\Square150x150Logo.png")" `
   -d "ThemeFile=$(Join-Path $PSScriptRoot 'InstallerTheme.xml')" `
   -d "LocalizationFile=$(Join-Path $PSScriptRoot 'Installer.zh-CN.wxl')" `
   -d "MsiPath=$msi" `

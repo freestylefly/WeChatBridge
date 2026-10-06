@@ -11,14 +11,15 @@ if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Version must have three numer
 if ([version]$Version -lt [version]'1.0.1') { throw 'Version must be at least 1.0.1: existing Windows application files already use version 1.0.0.' }
 $repositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $DistDirectory = [IO.Path]::GetFullPath((Join-Path $DistDirectory "WeChatBridge-$Version"))
-$payload = Join-Path $DistDirectory 'payload\x64'
+$buildDirectory = Join-Path $repositoryRoot "windows\artifacts\build\WeChatBridge-$Version"
+$payload = Join-Path $buildDirectory 'payload\x64'
 $msiDirectory = Join-Path $repositoryRoot 'windows\packaging\msi'
 New-Item -ItemType Directory -Path $payload -Force | Out-Null
 $certificate = Get-Item "Cert:\CurrentUser\My\$SigningThumbprint"
 if (-not $certificate.HasPrivateKey -or $certificate.NotAfter -le (Get-Date)) { throw 'A valid signing certificate with a private key is required.' }
 [xml]$helperManifest = Get-Content -LiteralPath (Join-Path $repositoryRoot 'windows\share-target.manifest') -Raw -Encoding UTF8
 $helperManifest.assembly.msix.publisher = $certificate.Subject
-$helperManifestPath = Join-Path $DistDirectory 'share-target-build.manifest'
+$helperManifestPath = Join-Path $buildDirectory 'share-target-build.manifest'
 $helperManifest.Save($helperManifestPath)
 if (-not $SkipPublish) {
     & dotnet publish (Join-Path $repositoryRoot 'windows\src\WeChatBridge.Windows\WeChatBridge.Windows.csproj') -c Release -r win-x64 --self-contained true "-p:Version=$Version" -o $payload --nologo
@@ -78,10 +79,10 @@ $msi = Join-Path $DistDirectory "WeChatBridge-$Version-Windows.msi"
 if ($LASTEXITCODE -ne 0) { throw 'MSI build failed.' }
 & signtool sign /fd SHA256 /sha1 $SigningThumbprint /s My $msi
 if ($LASTEXITCODE -ne 0) { throw 'MSI signing failed.' }
-& (Join-Path $msiDirectory 'build-bundle.ps1') -Arch x64 -Version $Version -DistDir $DistDirectory -SelfContained -CertificateTrustMsiPath $trustMsi -WixExtensionDirectory $WixExtensionDirectory
+& (Join-Path $msiDirectory 'build-bundle.ps1') -Arch x64 -Version $Version -DistDir $DistDirectory -PayloadDir (Join-Path $buildDirectory 'payload') -SelfContained -CertificateTrustMsiPath $trustMsi -WixExtensionDirectory $WixExtensionDirectory
 $setup = Join-Path $DistDirectory "WeChatBridge-$Version-Windows-Setup.exe"
 # Burn needs both its cached engine and the full self-contained bundle signed.
-$signingDirectory = Join-Path $DistDirectory 'signing'
+$signingDirectory = Join-Path $buildDirectory 'signing'
 New-Item -ItemType Directory -Path $signingDirectory -Force | Out-Null
 $engine = Join-Path $signingDirectory "WeChatBridge-$Version-engine.exe"
 $reattached = Join-Path $signingDirectory "WeChatBridge-$Version-signed-bundle.exe"
