@@ -128,6 +128,9 @@ namespace ttshim
         {
             std::wstring base = local;
             ::CoTaskMemFree(local);
+            found.push_back(base + L"\\WeChatBridge\\App\\WeChatBridge.ShareTarget.exe");
+            // Installs predating the single-directory layout kept the helper
+            // under share-target\ — probe that too.
             found.push_back(base + L"\\WeChatBridge\\App\\share-target\\WeChatBridge.ShareTarget.exe");
         }
         constexpr const wchar_t* apps = L"C:\\Program Files\\WindowsApps\\WeChatBridge.Windows.ShareTarget_*";
@@ -138,7 +141,11 @@ namespace ttshim
             do
             {
                 if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
-                    found.push_back(std::wstring(L"C:\\Program Files\\WindowsApps\\") + fd.cFileName + L"\\share-target\\WeChatBridge.ShareTarget.exe");
+                {
+                    auto packageRoot = std::wstring(L"C:\\Program Files\\WindowsApps\\") + fd.cFileName;
+                    found.push_back(packageRoot + L"\\WeChatBridge.ShareTarget.exe");
+                    found.push_back(packageRoot + L"\\share-target\\WeChatBridge.ShareTarget.exe");
+                }
             } while (::FindNextFileW(f.get(), &fd));
         }
         return found;
