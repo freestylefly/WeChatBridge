@@ -70,18 +70,18 @@
 
   <Fragment>
     <?if $(sys.BUILDARCH) = arm64 ?>
-    <CustomAction Id="KillRunningInstances"    BinaryRef="Wix4UtilCA_A64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no"  Return="ignore" />
+    <CustomAction Id="KillRunningInstances"    BinaryRef="Wix4UtilCA_A64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="yes" Return="ignore" />
     <CustomAction Id="RegisterShareTarget"     BinaryRef="Wix4UtilCA_A64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="yes" Return="check"  />
     <CustomAction Id="UnregisterShareTarget"   BinaryRef="Wix4UtilCA_A64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="yes" Return="ignore" />
     <?else?>
-    <CustomAction Id="KillRunningInstances"    BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no"  Return="ignore" />
+    <CustomAction Id="KillRunningInstances"    BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="yes" Return="ignore" />
     <CustomAction Id="RegisterShareTarget"     BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="yes" Return="check"  />
     <CustomAction Id="UnregisterShareTarget"   BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="yes" Return="ignore" />
     <?endif?>
     <InstallExecuteSequence>
       <!-- keep the keeper mutex free and drop file locks before we touch files -->
       <Custom Action="KillRunningInstances" After="InstallInitialize" />
-      <Custom Action="UnregisterShareTarget" Before="RemoveFiles" Condition="Installed AND REMOVE" />
+      <Custom Action="UnregisterShareTarget" Before="RemoveFiles" Condition="Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="RegisterShareTarget" After="InstallFiles" Condition="NOT REMOVE" />
     </InstallExecuteSequence>
   </Fragment>

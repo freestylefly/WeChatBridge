@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Burn bootstrapper for the framework-dependent build: checks for a .NET desktop
-  runtime under %ProgramFiles%\dotnet\shared (works for both installer- and
-  SDK-installed runtimes, unlike the registry keys), downloads .NET 10 desktop
-  runtime on demand via RemotePayload, then runs the embedded MSI which registers
-  the sparse package. Elevates only when the runtime actually needs installing.
+  Burn bootstrapper. Two build flavours via $(var.SelfContained):
+  - yes (what we ship): the payload embeds the .NET runtime, so the runtime
+    check/RemotePayload below are compiled out and the bundle just runs the MSIs.
+  - no: checks for a .NET desktop runtime under %ProgramFiles%\dotnet\shared
+    (works for both installer- and SDK-installed runtimes, unlike the registry
+    keys), downloads .NET 10 desktop runtime on demand via RemotePayload, then
+    runs the embedded MSI which registers the sparse package.
+  Elevates only when the runtime or certificate trust actually needs installing.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal"

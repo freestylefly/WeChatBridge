@@ -13,13 +13,16 @@ param(
   [string]$Version = '1.0.9',
   [switch]$SelfContained,
   [string]$CertificateTrustMsiPath,
-  [string]$WixExtensionDirectory = 'D:\WeChatB-Hub\_scratch\tools\wixext',
+  [string]$WixExtensionDirectory = $env:WECHATBRIDGE_WIXEXT,
   [string]$DistDir = (Join-Path $PSScriptRoot '..\..\artifacts\dist'),
   [string]$PayloadDir = (Join-Path $DistDir 'payload')
 )
 
 $ErrorActionPreference = 'Stop'
 
+if (-not $WixExtensionDirectory -or -not (Test-Path -LiteralPath $WixExtensionDirectory)) {
+  throw "WiX extension directory not found: pass -WixExtensionDirectory or set env:WECHATBRIDGE_WIXEXT (global install: 'wix extension add --global WixToolset.Util.wixext WixToolset.BootstrapperApplications.wixext WixToolset.Netfx.wixext')."
+}
 $extDir = $WixExtensionDirectory
 $exts = @(
   "$extDir\wixtoolset.util.wixext\wixext6\WixToolset.Util.wixext.dll",

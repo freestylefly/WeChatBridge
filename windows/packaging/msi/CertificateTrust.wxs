@@ -32,15 +32,24 @@
     </Feature>
     <SetProperty Id="TrustSigningCertificate" Sequence="execute" Before="TrustSigningCertificate"
         Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[TrustInstallFolder]Register-ShareTarget.ps1&quot; -InstallRoot &quot;[TrustInstallFolder].&quot; -TrustCertificateOnly" />
+    <SetProperty Id="UntrustSigningCertificate" Sequence="execute" Before="UntrustSigningCertificate"
+        Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[TrustInstallFolder]Register-ShareTarget.ps1&quot; -InstallRoot &quot;[TrustInstallFolder].&quot; -RemoveCertificateOnly" />
     <?if $(sys.BUILDARCH) = arm64 ?>
     <CustomAction Id="TrustSigningCertificate" BinaryRef="Wix4UtilCA_A64" DllEntry="WixQuietExec64"
                   Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="UntrustSigningCertificate" BinaryRef="Wix4UtilCA_A64" DllEntry="WixQuietExec64"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
     <?else?>
     <CustomAction Id="TrustSigningCertificate" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64"
                   Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="UntrustSigningCertificate" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
     <?endif?>
     <InstallExecuteSequence>
       <Custom Action="TrustSigningCertificate" After="InstallFiles" Condition="NOT REMOVE" />
+      <!-- Runs while the .cer payloads still exist; skipped during upgrades so the
+           new package's freshly imported trust is not torn down by the old one. -->
+      <Custom Action="UntrustSigningCertificate" Before="RemoveFiles" Condition="REMOVE AND NOT UPGRADINGPRODUCTCODE" />
     </InstallExecuteSequence>
   </Package>
 </Wix>

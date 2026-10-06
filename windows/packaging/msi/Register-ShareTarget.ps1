@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$InstallRoot, [switch]$TrustCertificateOnly, [switch]$CertificateTrustPrepared)
+param([string]$InstallRoot, [switch]$TrustCertificateOnly, [switch]$CertificateTrustPrepared, [switch]$RemoveCertificateOnly)
 
 $ErrorActionPreference = 'Stop'
 if (-not $InstallRoot) {
@@ -27,12 +27,57 @@ try {
 
     $leafCer = Join-Path $certDir 'WeChatBridge.Windows.Dev.cer'
     $rootCer = Join-Path $certDir 'WeChatBridge.Windows.Dev.Root.cer'
+
+    # The build pins the expected thumbprints next to the .cer payloads. When the
+    # pin file exists, a payload that does not match it is refuse-to-touch —
+    # certificate trust must never be established for bytes the build did not attest.
+    $expectedThumbprints = @{}
+    $pin = Join-Path $certDir 'fingerprints.json'
+    if (Test-Path -LiteralPath $pin) {
+        $pins = Get-Content -LiteralPath $pin -Raw | ConvertFrom-Json
+        if ($pins.leaf) { $expectedThumbprints['leaf'] = "$($pins.leaf)".ToUpperInvariant() }
+        if ($pins.root) { $expectedThumbprints['root'] = "$($pins.root)".ToUpperInvariant() }
+    }
+    function Open-PinnedCertificate([string]$file, [string]$slot) {
+        $cert = [Security.Cryptography.X509Certificates.X509Certificate2]::new($file)
+        if ($expectedThumbprints.ContainsKey($slot) -and
+            $cert.Thumbprint -ne $expectedThumbprints[$slot]) {
+            $cert.Dispose()
+            throw "Certificate payload does not match the build-attested fingerprint: $file"
+        }
+        return $cert
+    }
+
     if ($TrustCertificateOnly) {
         if (-not (Test-IsAdmin)) { throw 'Certificate trust requires administrator privileges.' }
         if (-not (Test-Path -LiteralPath $leafCer)) { throw 'The public signing certificate is missing.' }
-        Import-Certificate -FilePath $leafCer -CertStoreLocation Cert:\LocalMachine\TrustedPeople -Confirm:$false | Out-Null
+        $leaf = Open-PinnedCertificate $leafCer 'leaf'
+        try { Import-Certificate -FilePath $leafCer -CertStoreLocation Cert:\LocalMachine\TrustedPeople -Confirm:$false | Out-Null }
+        finally { $leaf.Dispose() }
         if (Test-Path -LiteralPath $rootCer) {
-            Import-Certificate -FilePath $rootCer -CertStoreLocation Cert:\LocalMachine\Root -Confirm:$false | Out-Null
+            $root = Open-PinnedCertificate $rootCer 'root'
+            try { Import-Certificate -FilePath $rootCer -CertStoreLocation Cert:\LocalMachine\Root -Confirm:$false | Out-Null }
+            finally { $root.Dispose() }
+        }
+        exit 0
+    }
+
+    if ($RemoveCertificateOnly) {
+        if (-not (Test-IsAdmin)) { throw 'Certificate removal requires administrator privileges.' }
+        # Delete by exact build-attested thumbprint only — never by subject name,
+        # which other software could share or spoof.
+        foreach ($pair in @(
+            @{ File = $leafCer; Store = 'Cert:\LocalMachine\TrustedPeople'; Slot = 'leaf' },
+            @{ File = $rootCer; Store = 'Cert:\LocalMachine\Root'; Slot = 'root' }
+        )) {
+            if (-not (Test-Path -LiteralPath $pair.File)) { Log "skip removal, payload missing: $($pair.File)"; continue }
+            $cert = Open-PinnedCertificate $pair.File $pair.Slot
+            try {
+                foreach ($hit in (Get-ChildItem $pair.Store | Where-Object Thumbprint -eq $cert.Thumbprint)) {
+                    Remove-Item -LiteralPath $hit.PSPath -Confirm:$false
+                    Log "removed $($cert.Thumbprint) from $($pair.Store)"
+                }
+            } finally { $cert.Dispose() }
         }
         exit 0
     }
@@ -41,11 +86,11 @@ try {
     # under the original user; a standard user must not install into the admin account.
     $trustNeeded = $false
     foreach ($check in @(
-        @{ File = $leafCer; Store = 'Cert:\LocalMachine\TrustedPeople' },
-        @{ File = $rootCer; Store = 'Cert:\LocalMachine\Root' }
+        @{ File = $leafCer; Store = 'Cert:\LocalMachine\TrustedPeople'; Slot = 'leaf' },
+        @{ File = $rootCer; Store = 'Cert:\LocalMachine\Root'; Slot = 'root' }
     )) {
         if (Test-Path -LiteralPath $check.File) {
-            $cert = [Security.Cryptography.X509Certificates.X509Certificate2]::new($check.File)
+            $cert = Open-PinnedCertificate $check.File $check.Slot
             try {
                 if (-not (Get-ChildItem $check.Store | Where-Object Thumbprint -eq $cert.Thumbprint)) { $trustNeeded = $true }
             } finally { $cert.Dispose() }

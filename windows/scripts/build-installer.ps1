@@ -2,12 +2,15 @@
 param(
     [string]$Version = '1.0.9',
     [string]$DistDirectory = (Join-Path $PSScriptRoot '..\artifacts\dist'),
-    [string]$WixExtensionDirectory = 'D:\WeChatB-Hub\_scratch\tools\wixext',
+    [string]$WixExtensionDirectory = $env:WECHATBRIDGE_WIXEXT,
     [string]$SigningThumbprint = '40ED85A6287A88A950D0FEE9EA3C9DBC032358CD',
     [switch]$SkipPublish
 )
 $ErrorActionPreference = 'Stop'
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Version must have three numeric components.' }
+if (-not $WixExtensionDirectory -or -not (Test-Path -LiteralPath $WixExtensionDirectory)) {
+    throw "WiX extension directory not found: pass -WixExtensionDirectory or set env:WECHATBRIDGE_WIXEXT (global install: 'wix extension add --global WixToolset.Util.wixext WixToolset.UI.wixext WixToolset.BootstrapperApplications.wixext WixToolset.Netfx.wixext')."
+}
 if ([version]$Version -lt [version]'1.0.1') { throw 'Version must be at least 1.0.1: existing Windows application files already use version 1.0.0.' }
 $repositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $DistDirectory = [IO.Path]::GetFullPath((Join-Path $DistDirectory "WeChatBridge-$Version"))
@@ -54,6 +57,11 @@ Export-Certificate -Cert $certificate -FilePath (Join-Path $certDirectory 'WeCha
 $issuer = Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq $certificate.Issuer | Sort-Object NotAfter -Descending | Select-Object -First 1
 if (-not $issuer) { throw 'The public issuing certificate was not found.' }
 Export-Certificate -Cert $issuer -FilePath (Join-Path $certDirectory 'WeChatBridge.Windows.Dev.Root.cer') -Force | Out-Null
+# Pin what the build attested: Register-ShareTarget.ps1 refuses any payload
+# certificate whose thumbprint does not match this file.
+[IO.File]::WriteAllText(
+    (Join-Path $certDirectory 'fingerprints.json'),
+    ([ordered]@{ leaf = $certificate.Thumbprint; root = $issuer.Thumbprint } | ConvertTo-Json))
 Copy-Item -LiteralPath (Join-Path $msiDirectory 'Register-ShareTarget.ps1'), (Join-Path $msiDirectory 'Unregister-ShareTarget.ps1') -Destination $payload -Force
 Copy-Item -LiteralPath (Join-Path $repositoryRoot 'LICENSE') -Destination (Join-Path $payload 'LICENSE.txt') -Force
 $license = [IO.File]::ReadAllText((Join-Path $repositoryRoot 'LICENSE')).Replace('\','\\').Replace('{','\{').Replace('}','\}').Replace("`r",'').Replace("`n",'\par ')
@@ -69,7 +77,7 @@ foreach ($file in @(
     (Join-Path $payload 'WeChatBridge.ShareTarget.exe'),
     $msix
 )) {
-    & signtool sign /fd SHA256 /sha1 $SigningThumbprint /s My $file
+    & signtool sign /fd SHA256 /sha1 $SigningThumbprint /s My /tr http://timestamp.digicert.com /td sha256 $file
     if ($LASTEXITCODE -ne 0) { throw "Signing failed: $file" }
 }
 $util = Join-Path $WixExtensionDirectory 'wixtoolset.util.wixext\wixext6\WixToolset.Util.wixext.dll'
@@ -77,12 +85,12 @@ $ui = Join-Path $WixExtensionDirectory 'wixtoolset.ui.wixext\wixext6\WixToolset.
 $trustMsi = Join-Path $DistDirectory "WeChatBridge-$Version-CertificateTrust.msi"
 & wix build (Join-Path $msiDirectory 'CertificateTrust.wxs') -ext $util -arch x64 -d "MsiVersion=$Version.0" -d "PayloadDir=$payload" -o $trustMsi
 if ($LASTEXITCODE -ne 0) { throw 'Certificate trust prerequisite build failed.' }
-& signtool sign /fd SHA256 /sha1 $SigningThumbprint /s My $trustMsi
+& signtool sign /fd SHA256 /sha1 $SigningThumbprint /s My /tr http://timestamp.digicert.com /td sha256 $trustMsi
 if ($LASTEXITCODE -ne 0) { throw 'Certificate trust prerequisite signing failed.' }
 $msi = Join-Path $DistDirectory "WeChatBridge-$Version-Windows.msi"
 & wix build (Join-Path $msiDirectory 'Package.wxs') -ext $util -ext $ui -arch x64 -d "MsiVersion=$Version.0" -d "PayloadDir=$payload" -o $msi
 if ($LASTEXITCODE -ne 0) { throw 'MSI build failed.' }
-& signtool sign /fd SHA256 /sha1 $SigningThumbprint /s My $msi
+& signtool sign /fd SHA256 /sha1 $SigningThumbprint /s My /tr http://timestamp.digicert.com /td sha256 $msi
 if ($LASTEXITCODE -ne 0) { throw 'MSI signing failed.' }
 & (Join-Path $msiDirectory 'build-bundle.ps1') -Arch x64 -Version $Version -DistDir $DistDirectory -PayloadDir (Join-Path $buildDirectory 'payload') -SelfContained -CertificateTrustMsiPath $trustMsi -WixExtensionDirectory $WixExtensionDirectory
 $setup = Join-Path $DistDirectory "WeChatBridge-$Version-Windows-Setup.exe"
@@ -93,12 +101,12 @@ $engine = Join-Path $signingDirectory "WeChatBridge-$Version-engine.exe"
 $reattached = Join-Path $signingDirectory "WeChatBridge-$Version-signed-bundle.exe"
 & wix burn detach $setup -engine $engine
 if ($LASTEXITCODE -ne 0) { throw 'Burn engine extraction failed.' }
-& signtool sign /fd SHA256 /sha1 $SigningThumbprint /s My $engine
+& signtool sign /fd SHA256 /sha1 $SigningThumbprint /s My /tr http://timestamp.digicert.com /td sha256 $engine
 if ($LASTEXITCODE -ne 0) { throw 'Burn engine signing failed.' }
 & wix burn reattach $setup -engine $engine -o $reattached
 if ($LASTEXITCODE -ne 0) { throw 'Signed Burn engine reattachment failed.' }
 Copy-Item -LiteralPath $reattached -Destination $setup -Force
-& signtool sign /fd SHA256 /sha1 $SigningThumbprint /s My $setup
+& signtool sign /fd SHA256 /sha1 $SigningThumbprint /s My /tr http://timestamp.digicert.com /td sha256 $setup
 if ($LASTEXITCODE -ne 0) { throw 'Setup signing failed.' }
 foreach ($file in @($msix, $trustMsi, $msi, $engine, $setup)) {
     $signature = Get-AuthenticodeSignature -LiteralPath $file

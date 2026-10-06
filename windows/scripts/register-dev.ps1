@@ -64,7 +64,7 @@ if (-not $signTool) {
 }
 if (-not $signTool) { throw 'signtool.exe was not found. Install the Windows SDK or add it to PATH.' }
 $signToolPath = if ($signTool.FullName) { $signTool.FullName } else { $signTool.Source }
-& $signToolPath sign /fd SHA256 /sha1 $CertificateThumbprint $packagePath
+& $signToolPath sign /fd SHA256 /sha1 $CertificateThumbprint /tr http://timestamp.digicert.com /td sha256 $packagePath
 if ($LASTEXITCODE -ne 0) { throw "SignTool failed with exit code $LASTEXITCODE." }
 
 $signature = Get-AuthenticodeSignature -FilePath $packagePath
