@@ -29,6 +29,7 @@ public static class TrayMenu
         OpenInbox,
         Collections,
         Settings,
+        CheckForUpdates,
         About,
         Quit,
     }
@@ -43,8 +44,8 @@ public static class TrayMenu
     /// <summary>
     /// The whole menu, top to bottom. The window toggle leads because a tray
     /// app's first job is to reach the window; the rest follows the macOS menu
-    /// (最近记录 ▸, actions, 退出). macOS keeps 检查更新… here; Windows has no
-    /// updater yet, so the slot is simply absent.
+    /// (最近记录 ▸, actions, 退出). 检查更新… sits beside 关于 like macOS — it
+    /// runs the GitHub Releases check and reports through the toast/balloon.
     /// </summary>
     public static IReadOnlyList<Entry> Build(
         IReadOnlyList<ReadyBatch> batches,
@@ -60,6 +61,7 @@ public static class TrayMenu
             new Entry(null),
             new Entry(L10n.Text("打开 Inbox"), Action: Command.OpenInbox),
             new Entry(L10n.Text("设置…"), Action: Command.Settings),
+            new Entry(L10n.Text("检查更新…"), Action: Command.CheckForUpdates),
             new Entry(L10n.Text("关于微信流…"), Action: Command.About),
             new Entry(null),
             new Entry(L10n.Text("退出微信流"), Action: Command.Quit),
@@ -288,6 +290,7 @@ public sealed class TrayIconService : IDisposable
             case TrayMenu.Command.Collections: _model.ShowCollection(); break;
             case TrayMenu.Command.OpenInbox: _model.RevealInbox(); break;
             case TrayMenu.Command.Settings: OpenTab(AppTab.General); break;
+            case TrayMenu.Command.CheckForUpdates: _ = _model.CheckForUpdatesAsync(manual: true); break;
             case TrayMenu.Command.About: OpenTab(AppTab.About); break;
             case TrayMenu.Command.Quit: _quit(); break;
         }

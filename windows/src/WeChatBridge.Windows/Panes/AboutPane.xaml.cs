@@ -49,4 +49,18 @@ public partial class AboutPane : UserControl
 
     private void OpenIssues_Click(object sender, RoutedEventArgs e) =>
         Open("https://github.com/freestylefly/WeChatBridge/issues/new");
+
+    private async void CheckUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainViewModel model)
+            return;
+        UpdateStatus.Text = L10n.Text("正在检查更新…");
+        var outcome = await model.CheckForUpdatesAsync(manual: true);
+        UpdateStatus.Text = outcome switch
+        {
+            UpdateCheckOutcome.Newer => L10n.Text("发现新版本，点击通知中的按钮前往下载。"),
+            UpdateCheckOutcome.UpToDate => L10n.Text("已是最新版本"),
+            _ => L10n.Text("检查更新失败，请稍后重试"),
+        };
+    }
 }

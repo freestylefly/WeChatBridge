@@ -61,6 +61,15 @@ public sealed class AppSettings
     /// </summary>
     public bool CompatLayerCleanupDismissed { get; set; }
 
+    /// <summary>
+    /// The daily GitHub Releases probe (audit T13). Manual checks in 关于…
+    /// stay available either way — this only gates the automatic one.
+    /// </summary>
+    public bool AutoCheckUpdates { get; set; } = true;
+
+    /// <summary>When the automatic probe last ran; throttles it to once a day.</summary>
+    public DateTimeOffset? LastUpdateCheckUtc { get; set; }
+
     public bool IsEntryEnabled(ShareAction action) =>
         !DisabledEntries.Contains(action.RawValue());
 

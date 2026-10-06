@@ -167,6 +167,22 @@
                     <ComboBoxItem><ComboBoxItem.Content><loc:Loc Key="保留 30 天"/></ComboBoxItem.Content></ComboBoxItem>
                 </ComboBox>
             </Grid>
+            <Grid Margin="0,16,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock FontSize="13.5" Foreground="{StaticResource InkColor}"
+                               Text="{loc:Loc Key='自动检查更新'}" />
+                    <TextBlock Margin="0,3,0,0" FontSize="12"
+                               Foreground="{StaticResource InkSecondaryColor}" TextWrapping="Wrap"
+                               Text="{loc:Loc Key='每天检查一次安全更新。'}" />
+                </StackPanel>
+                <CheckBox Grid.Column="1" VerticalAlignment="Center" Margin="16,0,0,0"
+                          Style="{StaticResource MacToggle}"
+                          IsChecked="{Binding AutoUpdateCheckEnabled, Mode=TwoWay}" />
+            </Grid>
         </StackPanel>
 
         <DockPanel Margin="0,20,0,0">

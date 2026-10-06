@@ -321,6 +321,23 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         }
     }
 
+    /// <summary>
+    /// 自动检查更新 — the daily GitHub Releases probe (audit T13). The manual
+    /// check in 关于…/tray stays available either way.
+    /// </summary>
+    public bool AutoUpdateCheckEnabled
+    {
+        get => _settings.AutoCheckUpdates;
+        set
+        {
+            if (value == _settings.AutoCheckUpdates)
+                return;
+            _settings.AutoCheckUpdates = value;
+            SaveSettings();
+            OnPropertyChanged(nameof(AutoUpdateCheckEnabled));
+        }
+    }
+
     public string? ObsidianVaultPath
     {
         get => _settings.ObsidianVaultPath;
@@ -1187,6 +1204,60 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             or "hyper" or "alacritty" or "wezterm" or "mintty" or "Tabby";
     }
 
+    /// <summary>
+    /// T13's update check, from the GitHub Releases channel. The automatic path
+    /// (<paramref name="manual"/> = false) is throttled to one request a day
+    /// and stays quiet when the build is current or offline; the manual path —
+    /// AboutPane's button and the tray's 检查更新… — always runs and reports
+    /// every outcome. A newer release surfaces as a toast whose button opens
+    /// the release page in the browser: the app never downloads or installs
+    /// on its own, per the audit's transparency rule.
+    /// </summary>
+    public async Task<UpdateCheckOutcome> CheckForUpdatesAsync(bool manual)
+    {
+        if (!manual)
+        {
+            if (!_settings.AutoCheckUpdates
+                || (_settings.LastUpdateCheckUtc is { } last
+                    && DateTimeOffset.UtcNow - last < TimeSpan.FromHours(24)))
+                return UpdateCheckOutcome.Skipped;
+            _settings.LastUpdateCheckUtc = DateTimeOffset.UtcNow;
+            SaveSettings();
+        }
+        var release = await Services.UpdateChecker.CheckLatestAsync();
+        if (release is null)
+        {
+            if (manual)
+                ToastRequested?.Invoke(L10n.Text("检查更新失败，请稍后重试"), null, null, true);
+            return UpdateCheckOutcome.Failed;
+        }
+        if (Services.UpdateChecker.IsNewer(release))
+        {
+            var url = release.Url;
+            ToastRequested?.Invoke(
+                L10n.Format($"发现新版本 {release.Tag}"),
+                L10n.Text("下载更新"),
+                () => OpenUrl(url),
+                false);
+            return UpdateCheckOutcome.Newer;
+        }
+        if (manual)
+            ToastRequested?.Invoke(L10n.Text("已是最新版本"), null, null, false);
+        return UpdateCheckOutcome.UpToDate;
+    }
+
+    private static void OpenUrl(string url)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+        }
+        catch
+        {
+            // No browser is not worth an error over — the version news stays in the toast.
+        }
+    }
+
     private void SaveSettings() => _settingsStore.Save(_settings);
 
     public void Navigate(AppTab tab) => NavigationRequested?.Invoke(tab);
@@ -1207,4 +1278,16 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(name);
         return true;
     }
+}
+
+/// <summary>The result of <see cref="MainViewModel.CheckForUpdatesAsync"/>.</summary>
+public enum UpdateCheckOutcome
+{
+    /// <summary>Automatic check opted out or already ran within a day.</summary>
+    Skipped,
+    /// <summary>A newer release exists; the toast carries the download link.</summary>
+    Newer,
+    UpToDate,
+    /// <summary>Offline, API failure or malformed release metadata.</summary>
+    Failed,
 }
