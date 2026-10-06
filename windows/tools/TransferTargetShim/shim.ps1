@@ -26,7 +26,14 @@ function Unlock-MetaDir {
 
 function Lock-MetaDir {
     $acl = Join-Path $Backup 'WinMetadata.acl'
-    Invoke-Native icacls.exe @((Split-Path $MetaDir), '/restore', $acl)
+    if (Test-Path $acl) {
+        Invoke-Native icacls.exe @((Split-Path $MetaDir), '/restore', $acl)
+    } else {
+        # backup gone (e.g. user deleted C:\TTShim) — still undo our grant: drop
+        # explicit ACEs back to inherited defaults rather than leaving a weakened ACL
+        Write-Warning "saved ACL $acl not found — resetting $MetaDir to inherited ACLs"
+        try { Invoke-Native icacls.exe @($MetaDir, '/reset') } catch { Write-Warning "icacls /reset failed: $_" }
+    }
     Invoke-Native icacls.exe @($MetaDir, '/setowner', $TI)
 }
 
@@ -80,18 +87,35 @@ public static bool Enable(string name, out string err) {
 }
 
 function Restore-ClassRoot {
-    $acl = Get-Content (Join-Path $Backup 'ActivatableClassId.sddl') -Raw
+    $sddlFile = Join-Path $Backup 'ActivatableClassId.sddl'
     $k = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SOFTWARE\Microsoft\WindowsRuntime\ActivatableClassId',
         [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree,
-        [System.Security.AccessControl.RegistryRights]'ChangePermissions, TakeOwnership')
-    $sec = New-Object System.Security.AccessControl.RegistrySecurity
-    $sec.SetSecurityDescriptorSddlForm($acl.Trim())
-    $k.SetAccessControl($sec); $k.Close()
+        [System.Security.AccessControl.RegistryRights]'ReadPermissions, ChangePermissions, TakeOwnership')
+    if (-not $k) { Write-Warning 'cannot reopen ActivatableClassId — ACL restore skipped'; return }
+    try {
+        if (Test-Path $sddlFile) {
+            $sec = New-Object System.Security.AccessControl.RegistrySecurity
+            $sec.SetSecurityDescriptorSddlForm((Get-Content $sddlFile -Raw).Trim())
+            $k.SetAccessControl($sec)
+        } else {
+            # backup gone — best effort: hand ownership back to TrustedInstaller.
+            # The admin grant ACE stays behind; warn loudly instead of guessing a DACL.
+            Write-Warning "saved SDDL $sddlFile not found — restoring owner to $TI only; review ACLs on HKLM\SOFTWARE\Microsoft\WindowsRuntime\ActivatableClassId manually"
+            try {
+                $sec = $k.GetAccessControl()
+                $sec.SetOwner((New-Object System.Security.Principal.NTAccount $TI))
+                $k.SetAccessControl($sec)
+            } catch { Write-Warning "owner restore failed: $_" }
+        }
+    } finally { $k.Close() }
 }
 
 switch ($Action) {
     'backup' {
         New-Item -ItemType Directory -Force $Backup | Out-Null
+        # backup sits under world-writable C:\TTShim — lock it down, else any user
+        # could swap the saved ACL/SDDL and have SYSTEM restore an attacker ACL
+        Invoke-Native icacls.exe @($Backup, '/inheritance:r', '/grant', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F')
         $acl = Join-Path $Backup 'WinMetadata.acl'
         if (-not (Test-Path $acl)) { Invoke-Native icacls.exe @($MetaDir, '/save', $acl) }
         Get-ChildItem $MetaDir | Select-Object Name, Length, LastWriteTime | Export-Csv (Join-Path $Backup 'WinMetadata.files.csv') -NoTypeInformation -Encoding utf8

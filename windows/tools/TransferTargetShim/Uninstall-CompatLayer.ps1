@@ -13,8 +13,11 @@ $ErrorActionPreference = 'Stop'
 
 $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    Start-Process powershell.exe -Verb RunAs -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',"`"$PSCommandPath`"") -Wait
-    exit $LASTEXITCODE
+    $argList = @('-NoProfile','-ExecutionPolicy','Bypass','-File',"`"$PSCommandPath`"") + ($MyInvocation.BoundParameters.GetEnumerator() | ForEach-Object {
+        if ($_.Value -is [switch]) { "-$($_.Key)" } else { "-$($_.Key)", "`"$($_.Value)`"" }
+    })
+    $p = Start-Process powershell.exe -Verb RunAs -ArgumentList $argList -Wait -PassThru
+    exit $p.ExitCode
 }
 
 $Here = Split-Path -Parent $PSCommandPath
@@ -33,10 +36,13 @@ foreach ($t in $Targets) {
     $k = Join-Path $Ifeo $t
     if (-not (Test-Path $k)) { continue }
     $prior = $backup.$t
-    if ($prior) {
+    # never restore a Debugger whose target no longer exists — that would brick Weixin too
+    $priorExe = if ($prior -match '^"([^"]+)"') { $Matches[1] } elseif ($prior -match '^(\S+)') { $Matches[1] } else { $null }
+    if ($prior -and $priorExe -and (Test-Path ([Environment]::ExpandEnvironmentVariables($priorExe)))) {
         Set-ItemProperty $k -Name Debugger -Value $prior
         "IFEO $t : restored pre-existing Debugger"
     } else {
+        if ($prior) { Write-Warning "IFEO $t : backed-up Debugger target '$priorExe' is gone — removing instead of restoring" }
         Remove-ItemProperty $k -Name Debugger -ErrorAction SilentlyContinue
         "IFEO $t : Debugger removed"
     }

@@ -17,8 +17,7 @@
 #>
 param(
     [switch]$Force,
-    [string]$InstallDir = 'C:\Program Files\TransferTargetShim',
-    [string]$WorkDir = 'C:\TTShim'
+    [string]$InstallDir = 'C:\Program Files\TransferTargetShim'
 )
 $ErrorActionPreference = 'Stop'
 
@@ -28,8 +27,8 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
     $argList = @('-NoProfile','-ExecutionPolicy','Bypass','-File',"`"$PSCommandPath`"") + ($MyInvocation.BoundParameters.GetEnumerator() | ForEach-Object {
         if ($_.Value -is [switch]) { "-$($_.Key)" } else { "-$($_.Key)", "`"$($_.Value)`"" }
     })
-    Start-Process powershell.exe -Verb RunAs -ArgumentList $argList -Wait
-    exit $LASTEXITCODE
+    $p = Start-Process powershell.exe -Verb RunAs -ArgumentList $argList -Wait -PassThru
+    exit $p.ExitCode
 }
 
 $Here = Split-Path -Parent $PSCommandPath
@@ -44,15 +43,24 @@ if ($build -ge 26100 -and -not $Force) {
     throw "OS build $build >= 26100 — the real TransferTargetWatcher exists; compat layer not needed (use -Force to override)."
 }
 
-# pre-existing IFEO Debugger on our targets that isn't ours -> abort unless we own it
+# pre-existing IFEO Debugger on our targets that isn't ours -> abort unless we own it.
+# "Ours" = exact match against the two known WeiLaunch locations (the .exe path
+# token of the Debugger command line) — never a substring match, so a third-party
+# hook whose path happens to contain 'WeiLaunch' is not silently adopted.
+# Our own value (reinstall/migration) is NOT backed up — restoring it after
+# uninstall would leave a Debugger pointing at a deleted file and brick Weixin.
+$ours = @("$InstallDir\WeiLaunch.exe", 'C:\TTShim\WeiLaunch.exe')   # install dir + legacy manual-deploy path
 $state = [ordered]@{ installedAt = (Get-Date).ToString('o'); build = $build; ifeoBackup = @{} }
 foreach ($t in $Targets) {
     $k = Join-Path $Ifeo $t
     $existing = (Get-ItemProperty $k -Name Debugger -ErrorAction SilentlyContinue).Debugger
-    if ($existing -and $existing -notlike '*WeiLaunch*') {
-        throw "$t already has an IFEO Debugger ('$existing') — refusing to overwrite. Remove it first."
+    if ($existing) {
+        $exe = if ($existing -match '^"([^"]+)"') { $Matches[1] } elseif ($existing -match '^(\S+)') { $Matches[1] } else { '' }
+        if ($ours -notcontains $exe) {
+            throw "$t already has an IFEO Debugger ('$existing') — refusing to overwrite. Remove it first."
+        }
     }
-    $state.ifeoBackup[$t] = $existing
+    $state.ifeoBackup[$t] = $null
 }
 
 # -- deploy --------------------------------------------------------------------
@@ -64,23 +72,29 @@ foreach ($f in 'TransferTargetShim.dll','WeiLaunch.exe',"$Ns.winmd",'shim.ps1') 
 Get-Process shareSender -ErrorAction SilentlyContinue | Stop-Process -Force
 
 # shared work dir: shim logging lives here, must be writable by every user
-New-Item -ItemType Directory -Force $WorkDir | Out-Null
-& icacls.exe $WorkDir /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null   # Users: modify
+# (C:\TTShim is hardcoded in TransferTargetShim.dll / WeiLaunch.exe — keep in sync)
+New-Item -ItemType Directory -Force 'C:\TTShim' | Out-Null
+& icacls.exe 'C:\TTShim' /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null   # Users: modify
 
 New-Item -ItemType Directory -Force $InstallDir | Out-Null
 Copy-Item (Join-Path $Here 'WeiLaunch.exe') $InstallDir -Force
+# keep the uninstaller + primitives with the install — the box can then clean
+# itself up even after the user deleted the zip (WeChatBridge's cleanup prompt
+# points at this copy)
+Copy-Item (Join-Path $Here 'Uninstall-CompatLayer.ps1'), (Join-Path $Here 'shim.ps1') $InstallDir -Force
 
 & $Shim -Action backup
 & $Shim -Action install-metadata -Stage $Here
 & $Shim -Action install-class -Stage $Here -InstallDir $InstallDir
+
+# persist state BEFORE touching IFEO so a mid-install failure never loses the backup
+$state | ConvertTo-Json | Set-Content (Join-Path $InstallDir 'install-state.json') -Encoding UTF8
 
 foreach ($t in $Targets) {
     $k = Join-Path $Ifeo $t
     New-Item $k -Force | Out-Null
     New-ItemProperty $k -Name Debugger -Value "`"$InstallDir\WeiLaunch.exe`"" -PropertyType String -Force | Out-Null
 }
-
-$state | ConvertTo-Json | Set-Content (Join-Path $InstallDir 'install-state.json') -Encoding UTF8
 
 # -- verify --------------------------------------------------------------------
 $ok = $true
