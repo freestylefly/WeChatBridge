@@ -95,7 +95,19 @@ namespace ttshim
     {
         wchar_t buf[1024];
         _vsnwprintf_s(buf, _TRUNCATE, fmt, ap);
-        winrt::file_handle f{ ::CreateFileW(L"C:\\TTShim\\shim.log", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, 0, nullptr) };
+        // WCB_TTSHIM_DIR overrides the work dir; when it (or C:\TTShim) can't
+        // be opened — e.g. dir deleted or no C: drive — fall back to %TEMP%
+        // rather than losing diagnostics entirely.
+        wchar_t path[MAX_PATH]{};
+        DWORD envLen = ::GetEnvironmentVariableW(L"WCB_TTSHIM_DIR", path, MAX_PATH);
+        std::wstring file = (envLen && envLen < MAX_PATH) ? std::wstring(path) + L"\\shim.log" : std::wstring(L"C:\\TTShim\\shim.log");
+        winrt::file_handle f{ ::CreateFileW(file.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, 0, nullptr) };
+        if (!f)
+        {
+            ::GetTempPathW(MAX_PATH, path);
+            file = std::wstring(path) + L"shim.log";
+            f.attach(::CreateFileW(file.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, 0, nullptr));
+        }
         if (!f) return;
         // Bound the log: this DLL lives inside WeChat's plugin host for the
         // lifetime of the install, and an unbounded shim.log would grow per

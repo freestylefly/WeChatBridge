@@ -11,6 +11,9 @@
     2. Metadata   -> C:\Windows\System32\WinMetadata\Windows.ApplicationModel.DataTransfer.*.winmd
     3. Registry   -> HKLM\...\WindowsRuntime\ActivatableClassId\Windows.ApplicationModel.DataTransfer.{...}
     4. IFEO hooks -> HKLM\...\IFEO\{Weixin.exe, shareSender.exe}\Debugger -> WeiLaunch.exe
+    5. Watchdog   -> scheduled task WeChatBridge-CompatGuard (boot, SYSTEM):
+       removes everything once the OS reaches build 26100, and strips dangling
+       IFEO hooks if the binaries are ever deleted out from under us
 
 .PARAMETER Force
   Install even when the OS build is >= 26100 (normally refused — the real API exists).
@@ -41,6 +44,12 @@ $Targets = 'Weixin.exe', 'shareSender.exe'
 $build = [int](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').CurrentBuild
 if ($build -ge 26100 -and -not $Force) {
     throw "OS build $build >= 26100 — the real TransferTargetWatcher exists; compat layer not needed (use -Force to override)."
+}
+# x64 binaries only. On ARM64 Windows an x64 WeiLaunch could not debug a native
+# ARM64 Weixin — installing anyway would break Weixin's launch chain outright.
+$osArch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+if ($osArch -ne 'AMD64' -and -not $Force) {
+    throw "OS architecture '$osArch' is not supported — compat layer ships x64 binaries only (use -Force to override)."
 }
 
 # pre-existing IFEO Debugger on our targets that isn't ours -> abort unless we own it.
@@ -96,6 +105,17 @@ foreach ($t in $Targets) {
     New-ItemProperty $k -Name Debugger -Value "`"$InstallDir\WeiLaunch.exe`"" -PropertyType String -Force | Out-Null
 }
 
+# watchdog: runs as SYSTEM at every boot. Two duties — self-remove the whole
+# layer once the OS grows the real API (build >= 26100), and strip dangling
+# IFEO hooks if our binaries were ever deleted without uninstalling first
+# (a Debugger pointing at a missing file would brick Weixin's launch chain).
+$guard = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$InstallDir\shim.ps1`" -Action guard -InstallDir `"$InstallDir`""
+Register-ScheduledTask -TaskName 'WeChatBridge-CompatGuard' -Action $guard `
+    -Trigger (New-ScheduledTaskTrigger -AtStartup) `
+    -Principal (New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest) `
+    -Description 'WeChatBridge compat-layer watchdog: self-removes on OS >=26100 or when binaries are missing.' `
+    -Force | Out-Null
+
 # -- verify --------------------------------------------------------------------
 $ok = $true
 foreach ($c in 'TransferTarget','TransferTargetWatcher','TransferTargetDiscoveryOptions') {
@@ -107,6 +127,7 @@ foreach ($t in $Targets) {
     if (-not $d) { $ok = $false; Write-Warning "IFEO missing for $t" }
 }
 if (-not (Test-Path "$env:WINDIR\System32\WinMetadata\$Ns.TransferTargetWatcher.winmd")) { $ok = $false; Write-Warning 'winmd missing' }
+if (-not (Get-ScheduledTask -TaskName 'WeChatBridge-CompatGuard' -ErrorAction SilentlyContinue)) { $ok = $false; Write-Warning 'watchdog task missing' }
 
 Write-Host ''
 if ($ok) { Write-Host 'Compat layer installed. Restart Weixin to activate.' -ForegroundColor Green }

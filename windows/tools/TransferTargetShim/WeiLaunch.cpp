@@ -12,15 +12,29 @@ typedef struct _PBI {
     ULONG_PTR InheritedFromUniqueProcessId;
 } PBI;
 typedef NTSTATUS (NTAPI *tNtQIP)(HANDLE, ULONG, PVOID, ULONG, PULONG);
+typedef NTSTATUS (NTAPI *tRtlGetVersion)(PRTL_OSVERSIONINFOW);
 
 static void LogA(const char* fmt, ...) {
     char buf[512];
     va_list ap; va_start(ap, fmt);
     _vsnprintf(buf, sizeof(buf)-1, fmt, ap);
     va_end(ap);
-    HANDLE h = CreateFileA("C:\\TTShim\\weilaunch.log", GENERIC_READ | GENERIC_WRITE,
+    // WCB_TTSHIM_DIR overrides the work dir; fall back to %TEMP% when neither
+    // location can be opened (e.g. no C: drive / dir deleted by cleanup).
+    char path[MAX_PATH];
+    const char* dir = getenv("WCB_TTSHIM_DIR");
+    if (!dir || !*dir) dir = "C:\\TTShim";
+    _snprintf(path, sizeof(path), "%s\\weilaunch.log", dir);
+    HANDLE h = CreateFileA(path, GENERIC_READ | GENERIC_WRITE,
                            FILE_SHARE_READ|FILE_SHARE_WRITE, NULL, OPEN_ALWAYS,
                            FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE) {
+        GetTempPathA(sizeof(path), path);
+        strcat_s(path, "weilaunch.log");
+        h = CreateFileA(path, GENERIC_READ | GENERIC_WRITE,
+                        FILE_SHARE_READ|FILE_SHARE_WRITE, NULL, OPEN_ALWAYS,
+                        FILE_ATTRIBUTE_NORMAL, NULL);
+    }
     if (h != INVALID_HANDLE_VALUE) {
         // Bound the log: WeiLaunch runs on every hooked process launch for the
         // lifetime of the install.
@@ -60,9 +74,20 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         return 0;
     }
     LogA("created pid=%lu cmd=%ls", pi.dwProcessId, cmd);
+    // Only lie when the real OS is actually older than 26100. If IFEO survives
+    // an OS upgrade (user forgot to uninstall), we degrade to a plain launch —
+    // patching the PEB of a genuine 26100+ system would shadow real behaviour
+    // for no gain. Failing the version query also means no patch: never lie
+    // when unsure.
+    RTL_OSVERSIONINFOW vi = { sizeof(vi) };
+    auto RtlVer = (tRtlGetVersion)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion");
+    bool patch = RtlVer && RtlVer(&vi) == 0 && vi.dwBuildNumber < 26100;
+    if (!patch) {
+        LogA("passthrough: real build=%lu (no peb patch)", vi.dwBuildNumber);
+    }
     auto NtQIP = (tNtQIP)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationProcess");
     PBI pbi = {};
-    NTSTATUS nst = NtQIP ? NtQIP(pi.hProcess, 0, &pbi, sizeof(pbi), NULL) : (NTSTATUS)-1;
+    NTSTATUS nst = patch ? (NtQIP ? NtQIP(pi.hProcess, 0, &pbi, sizeof(pbi), NULL) : (NTSTATUS)-1) : (NTSTATUS)-1;
     if (nst == 0 && pbi.PebBaseAddress) {
         // PEB x64: OSMajorVersion=0x118 OSMinorVersion=0x11C OSBuildNumber=0x120
         ULONG build = 26100, major = 10, minor = 0;
@@ -71,7 +96,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         WriteProcessMemory(pi.hProcess, (BYTE*)pbi.PebBaseAddress + 0x118, &major, 4, &w);
         WriteProcessMemory(pi.hProcess, (BYTE*)pbi.PebBaseAddress + 0x11c, &minor, 4, &w);
         LogA("peb %p patched build=26100", pbi.PebBaseAddress);
-    } else {
+    } else if (patch) {
         LogA("NtQueryInformationProcess failed st=0x%lx", (ULONG)nst);
     }
     DebugActiveProcessStop(pi.dwProcessId);

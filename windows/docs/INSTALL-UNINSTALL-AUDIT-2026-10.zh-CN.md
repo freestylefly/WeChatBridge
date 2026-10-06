@@ -185,3 +185,20 @@ T1 → T2 → T3 → T4（一个发版周期内，全部 P0 都是小改动但�
 - **T19**（异步化）✅ **已修并 22631 实测**（见总表行）：根因=协程挂起期访问已释放 watcher 的 `m_options`；修法=`get_strong()` + `resume_background` + 引用参数提前拷贝。`TransferToAsync` 从 ~90s 冻结降到 15ms 返回，后台交接正常完成、去重无回归。剩余未覆盖面：微信真实 GUI 链路的肉眼确认。
 - **T14**（架构矩阵）✅ **x64-only 声明已落地**：两处 README + `build-installer.ps1` 钉死注释；arm64 启用条件清单见总表行。
 - **T15**（发布 runbook）✅ 已落地 `RELEASE-RUNBOOK.zh-CN.md`；其中揭示一个真问题——`UpdateChecker` 固定查 `freestylefly/WeChatBridge`，若 Windows 版改在 `xiangmingAI/WeChatBridge` 发布需先改端点再发版（runbook §1 已列为发版前检查项）。
+
+### 兼容层安全加固批次（2026-10-09 全面风险复查后）
+
+针对兼容层做完整风险盘点（安全/权限扩散/法律合规）后落地的修复，全部已部署到远端 22631（compat 1.0.3）并实测：
+
+| 发现 | 修法 | 验证 |
+|---|---|---|
+| zip 内二进制全部未签名（IFEO+无签名 exe = 教科书式持久化特征） | `package-compat.ps1` 复用安装器 dev 证书对 `TransferTargetShim.dll`/`WeiLaunch.exe` 签名（证书缺失时警告不失败）；1.0.3 两者 `Status=Valid` | ✅ 签名+时间戳实证 |
+| 系统升 ≥26100 后残留注册会**遮蔽微软真实现**（原只靠 README 叮嘱卸载） | 双保险：① 新增开机守卫任务 `WeChatBridge-CompatGuard`（SYSTEM），检测到 build≥26100 时自动摘除 IFEO/类注册/winmd/文件并自删；② `WeiLaunch` 内 `RtlGetVersion` 检查——真实 build≥26100 时**拒绝打 PEB 补丁**，降级为普通启动 | ✅ 守卫任务远端注册 Ready，`guard` 动作实测 |
+| 二进制被杀软删除但 IFEO 残留 → **微信彻底无法启动**（Debugger 指向缺失文件） | 同一守卫任务检测 `WeiLaunch.exe` 缺失时清除悬空 IFEO 钩子（只删自家的，绝不碰第三方） | ✅ 远端实测：改名 WeiLaunch.exe → guard 自动清掉两个钩子 → 恢复后重装复原 |
+| ARM64 Windows 上 x64 WeiLaunch 无法调试原生 ARM64 微信 → 装了直接坏启动链 | `Install-CompatLayer.ps1` 加架构检查（`PROCESSOR_ARCHITEW6432` 优先），非 AMD64 拒绝安装 | 代码级（本机/远端均 x64） |
+| 管道认证放宽后的残口：任意进程 LoadLibrary shim DLL 即可获得客户端身份 | keeper 加宿主映像白名单——客户端 exe 必须是 `shareSender.exe`/`Weixin.exe`（IFEO 实际钩住的两个进程）之一，且加载了 Program Files 下的 shim DLL | ✅ 探针实测：probe.exe 被白名单拒绝 → 自动走 C++ inbox 回退成功（`TransferToAsync` 31ms 返回，hr=0） |
+| `C:\TTShim` 硬编码进二进制（无 C: 或目录被删则日志全丢） | `WCB_TTSHIM_DIR` 环境变量可覆盖；两处 `LogA`/`TtdLogRaw` 均加 `%TEMP%` 回退 | 随 1.0.3 部署 |
+| 第三方软件协议/账号风险披露不够直白 | `README-CompatLayer.md` 新增明示条款：IFEO+PEB 修改超微信许可协议范围、账号风控风险自负 | 文档级 |
+| PEB 偏移硬编码无防御 | 维持现状并已记录在案（偏移是 x64 ABI 固定布局，Windows 未改过；`RtlGetVersion` 门控已限制生效范围） | 接受 |
+
+仍开放（外部依赖/决策项）：SignPath 落地后 zip 二进制换正式签名；微信真实 GUI 链路下白名单的端到端确认（shareSender 在白名单内，代码层已覆盖）。

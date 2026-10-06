@@ -1,5 +1,5 @@
 param(
-    [Parameter(Mandatory)][ValidateSet('backup', 'install-metadata', 'install-class', 'uninstall', 'status')]
+    [Parameter(Mandatory)][ValidateSet('backup', 'install-metadata', 'install-class', 'uninstall', 'status', 'guard')]
     [string]$Action,
     [string]$Stage = 'C:\TTShim\stage',
     [string]$Backup = 'C:\TTShim\backup',
@@ -110,6 +110,38 @@ function Restore-ClassRoot {
     } finally { $k.Close() }
 }
 
+$IfeoRoot = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options'
+$IfeoTargets = 'Weixin.exe', 'shareSender.exe'
+
+function Remove-OursIfeo {
+    # Strip our Debugger values only — never adopt/remove a foreign hook.
+    foreach ($t in $IfeoTargets) {
+        $k = Join-Path $IfeoRoot $t
+        $d = (Get-ItemProperty $k -Name Debugger -ErrorAction SilentlyContinue).Debugger
+        if (-not $d) { continue }
+        $exe = if ($d -match '^"([^"]+)"') { $Matches[1] } elseif ($d -match '^(\S+)') { $Matches[1] } else { '' }
+        if ($exe -in @("$InstallDir\WeiLaunch.exe", 'C:\TTShim\WeiLaunch.exe')) {
+            Remove-ItemProperty $k -Name Debugger -Force
+            "guard: IFEO $t Debugger removed"
+        }
+    }
+}
+
+function Remove-CompatInstall {
+    # winmd -> class registrations -> files, in that order.
+    Unlock-MetaDir
+    try {
+        foreach ($t in $Types) { Remove-Item (Join-Path $MetaDir "$Ns.$t.winmd") -Force -ErrorAction SilentlyContinue }
+    } finally { Lock-MetaDir }
+    if ($Activatable | Where-Object { Test-Path (Join-Path $ClassRoot "$Ns.$_") }) {
+        Grant-ClassRoot
+        try {
+            foreach ($c in $Activatable) { Remove-Item (Join-Path $ClassRoot "$Ns.$c") -Recurse -Force -ErrorAction SilentlyContinue }
+        } finally { Restore-ClassRoot }
+    }
+    Remove-Item $InstallDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 switch ($Action) {
     'backup' {
         New-Item -ItemType Directory -Force $Backup | Out-Null
@@ -152,18 +184,29 @@ switch ($Action) {
         "class registration ok -> $dll"
     }
     'uninstall' {
-        Unlock-MetaDir
-        try {
-            foreach ($t in $Types) { Remove-Item (Join-Path $MetaDir "$Ns.$t.winmd") -Force -ErrorAction SilentlyContinue }
-        } finally { Lock-MetaDir }
-        if ($Activatable | Where-Object { Test-Path (Join-Path $ClassRoot "$Ns.$_") }) {
-            Grant-ClassRoot
-            try {
-                foreach ($c in $Activatable) { Remove-Item (Join-Path $ClassRoot "$Ns.$c") -Recurse -Force -ErrorAction SilentlyContinue }
-            } finally { Restore-ClassRoot }
-        }
-        Remove-Item $InstallDir -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-CompatInstall
         'uninstalled'
+    }
+    'guard' {
+        # Boot-time watchdog (scheduled task, SYSTEM). Two self-disable paths:
+        #  - OS upgraded to >=26100: the real API exists -> full removal so our
+        #    registrations can never shadow it (WeiLaunch also stops patching)
+        #  - binaries deleted out from under us: a dangling IFEO Debugger would
+        #    brick Weixin's launch chain -> strip just the hooks
+        $build = [int](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').CurrentBuild
+        if ($build -ge 26100) {
+            "guard: OS build $build >= 26100 — removing compat layer"
+            Remove-OursIfeo
+            Remove-CompatInstall
+            Unregister-ScheduledTask -TaskName 'WeChatBridge-CompatGuard' -Confirm:$false -ErrorAction SilentlyContinue
+            Remove-Item 'C:\TTShim' -Recurse -Force -ErrorAction SilentlyContinue
+            'guard: removed (IFEO, classes, metadata, files, task)'
+        } elseif (-not (Test-Path (Join-Path $InstallDir 'WeiLaunch.exe'))) {
+            Write-Warning "guard: WeiLaunch.exe missing under $InstallDir — removing dangling IFEO hooks"
+            Remove-OursIfeo
+        } else {
+            'guard: healthy'
+        }
     }
     'status' {
         '--- metadata ---'
@@ -177,5 +220,7 @@ switch ($Action) {
         }
         '--- ActivatableClassId owner ---'
         (Get-Acl $ClassRoot).Owner
+        '--- watchdog task ---'
+        (Get-ScheduledTask -TaskName 'WeChatBridge-CompatGuard' -ErrorAction SilentlyContinue).State
     }
 }

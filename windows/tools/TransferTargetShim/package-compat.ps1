@@ -3,7 +3,8 @@
 [CmdletBinding()]
 param(
     [string]$Version = '1.0.0',
-    [string]$OutDir = ''
+    [string]$OutDir = '',
+    [string]$SigningThumbprint = '40ED85A6287A88A950D0FEE9EA3C9DBC032358CD'
 )
 $ErrorActionPreference = 'Stop'
 $Here = $PSScriptRoot
@@ -33,6 +34,26 @@ foreach ($f in $payload) { if (-not (Test-Path $f)) { throw "missing payload: $f
 Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $stage | Out-Null
 Copy-Item $payload $stage
+
+# Sign the native payloads — an unsigned exe on an IFEO Debugger hook is a
+# textbook persistence pattern and AVs treat it accordingly. Same dev
+# certificate the installer uses; missing cert -> warn, don't fail, so a
+# cert-less box can still package for local testing.
+$signtool = (Get-Command signtool -ErrorAction SilentlyContinue).Source
+if (-not $signtool) {
+    $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+        Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+}
+$cert = Get-Item "Cert:\CurrentUser\My\$SigningThumbprint" -ErrorAction SilentlyContinue
+if ($signtool -and $cert) {
+    foreach ($f in "$stage\TransferTargetShim.dll", "$stage\WeiLaunch.exe") {
+        & $signtool sign /fd SHA256 /sha1 $SigningThumbprint /s My /tr http://timestamp.digicert.com /td sha256 $f
+        if ($LASTEXITCODE -ne 0) { throw "signtool failed for $f" }
+    }
+    Write-Host "Signed TransferTargetShim.dll + WeiLaunch.exe"
+} else {
+    Write-Warning "skipping signing (signtool/cert '$SigningThumbprint' not found) — zip will contain UNSIGNED binaries"
+}
 
 $zip = "$stage.zip"
 Remove-Item $zip -Force -ErrorAction SilentlyContinue

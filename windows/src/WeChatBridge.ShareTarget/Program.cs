@@ -216,8 +216,22 @@ internal static class Program
     }
 
     /// <summary>
+    /// Image names the compat layer is ever hosted by — the two processes the
+    /// IFEO hook launches (WeiLaunch injects the shim via the share panel's
+    /// own activation path). Anything else that happens to have the DLL
+    /// loaded is not a legitimate client: the module check proves "our code
+    /// runs there", the image whitelist proves "it should be running there".
+    /// </summary>
+    private static readonly HashSet<string> ShimHostImages = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "shareSender.exe",
+        "Weixin.exe",
+    };
+
+    /// <summary>
     /// True when the client process has the compat-layer shim loaded from an
-    /// administrator-protected install dir (Program Files). Module
+    /// administrator-protected install dir (Program Files) AND its image is a
+    /// process WeChat actually runs the share path through. Module
     /// enumeration needs only same-user read access; on failure the safe
     /// answer is false and the shim falls back to a direct Inbox write.
     /// </summary>
@@ -225,6 +239,9 @@ internal static class Program
     {
         try
         {
+            var exeName = Path.GetFileName(client.MainModule?.FileName);
+            if (exeName is null || !ShimHostImages.Contains(exeName))
+                return false;
             var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
             foreach (ProcessModule module in client.Modules)
             {

@@ -25,6 +25,9 @@ $Shim = Join-Path $Here 'shim.ps1'
 $Ifeo = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options'
 $Targets = 'Weixin.exe', 'shareSender.exe'
 
+# 0) watchdog task first — it must not resurrect hooks after we've removed them
+Unregister-ScheduledTask -TaskName 'WeChatBridge-CompatGuard' -Confirm:$false -ErrorAction SilentlyContinue
+
 # 1) IFEO first — restore any pre-existing Debugger backed up at install time,
 #    otherwise delete ours. A dead Debugger value bricks Weixin's launch chain.
 $stateFile = Join-Path $InstallDir 'install-state.json'

@@ -5,7 +5,8 @@
 > → 选择电脑中的应用」能枚举到微信流及其它系统分享目标。
 >
 > Windows 11 24H2（≥ 26100.7015）**不需要也不要安装**本补丁——系统自带
-> `TransferTargetWatcher`，安装脚本会拒绝。
+> `TransferTargetWatcher`，安装脚本会拒绝。**仅限 x64 Windows**——
+> ARM64 上 x64 的 WeiLaunch 无法调试原生 ARM64 微信，安装脚本同样会拒绝。
 >
 > **生命周期**：Windows 11 23H2 消费版已于 2025-11 停止支持，企业/教育版
 > 2026-11-10 到期。本补丁随 23H2 一起归档——到期后不再维护、不推荐新装。
@@ -19,6 +20,7 @@
 | API 元数据 | `C:\Windows\System32\WinMetadata\Windows.ApplicationModel.DataTransfer.*.winmd` |
 | 激活类注册 | `HKLM\SOFTWARE\Microsoft\WindowsRuntime\ActivatableClassId\Windows.ApplicationModel.DataTransfer.*` |
 | **IFEO 调试器钩子** | `HKLM\...\Image File Execution Options\{Weixin.exe, shareSender.exe}\Debugger` → `WeiLaunch.exe` |
+| 开机守卫任务 | 计划任务 `WeChatBridge-CompatGuard`（SYSTEM，开机触发）：系统升到 ≥26100 时自动整体摘除；二进制被删时清除悬空 IFEO |
 
 机制说明：微信插件硬性要求系统 build ≥ 26100。兼容层在系统侧补齐该 API，
 并通过 IFEO 让微信进程自认是 26100（PEB 版本欺骗）。**它会钩住微信的启动链**
@@ -42,6 +44,14 @@
 卸载顺序保证安全：先删 IFEO 钩子，再删文件——微信永远不会因
 Debugger 指向不存在的文件而启动失败。
 
+两道自愈兜底（开机守卫任务 `WeChatBridge-CompatGuard`）：
+
+- **系统升级到 ≥26100** → 守卫自动摘除全部钩子/注册/元数据并自删，
+  不会遮蔽系统真实现（WeiLaunch 里也有第二道防线：检测到真实
+  build ≥26100 时不再做 PEB 补丁，仅原样启动）。
+- **二进制被杀软/手工删除但 IFEO 残留** → 守卫清除悬空 Debugger，
+  微信恢复可启动。
+
 **微信突然打不开的应急处理**（不用脚本，手动十秒）：
 管理员 PowerShell 执行——
 
@@ -63,6 +73,11 @@ Remove-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image Fi
   重新运行安装脚本即可。
 - 本补丁不修改微信任何文件、不读取聊天数据，但属于对第三方软件
   运行环境的干预——**请自行评估贵司合规要求后使用**。
+- **第三方软件协议与账号风险（明示）**：对微信进程做 IFEO 调试器
+  注入和 PEB 内存修改，技术上属于对软件运行环境的篡改，几乎必然
+  超出《微信软件许可协议》允许的范围。腾讯侧可能据此对账号采取
+  风控措施（功能限制甚至封禁），且微信若带完整性自检可能主动检测
+  到本补丁。**使用即表示自行承担账号侧风险。**
 
 ## 文件清单
 
