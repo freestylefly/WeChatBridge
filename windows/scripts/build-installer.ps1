@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Version must have three numeric components.' }
 if ([version]$Version -lt [version]'1.0.1') { throw 'Version must be at least 1.0.1: existing Windows application files already use version 1.0.0.' }
 $repositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
-$DistDirectory = [IO.Path]::GetFullPath($DistDirectory)
+$DistDirectory = [IO.Path]::GetFullPath((Join-Path $DistDirectory "WeChatBridge-$Version"))
 $payload = Join-Path $DistDirectory 'payload\x64'
 $msiDirectory = Join-Path $repositoryRoot 'windows\packaging\msi'
 New-Item -ItemType Directory -Path $payload -Force | Out-Null
