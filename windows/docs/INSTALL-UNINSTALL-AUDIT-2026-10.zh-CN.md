@@ -108,7 +108,7 @@ pipe 等待上限 120s 全部发生在 shareSender 调用线程上（用户在 p
 | T12 | P2 | 杂项打包（可一批做）：`MaxVersionTested` 抬到 26300；Bundle 注释修正或删除 framework-dependent 分支；payload 加 `ThirdPartyNotices`（`dotnet build` 生成或手动汇总 runtime license）；Register CA 失败前置友好提示 | 重新打包后 `Test-SharePackage` 全过；CI 的 makeappx 校验过 |
 | T13 | P2 | **更新策略** ✅ 已定：**GitHub Releases + 应用内检查**。`UpdateChecker` 查 `releases/latest`（API 侧已排除 draft/prerelease），新版本以 toast/托盘气球通知 + 「下载更新」按钮打开 release 页；**应用自身绝不下载或安装**——更新始终是用户可见、可审计的手动步骤。自动检查每天一次（`AutoCheckUpdates`/`LastUpdateCheckUtc` 持久化，通用页开关），手动入口在关于页「检查更新…」和托盘菜单；网络失败静默降级。未选 Burn feed（要维护额外更新清单）和 winget（发版依赖外部审核节奏，且当前是私有 fork 发布） | `UpdateCheckerTests` 9 例覆盖 tag/url 解析、畸形负载、版本比较；实网验证在首次发版时顺带完成 |
 | T14 | P2 | **架构矩阵** ✅ 已定：**x64-only**。已写入 `windows/docs/README.zh-CN.md` 与 `packaging/README.md`；`build-installer.ps1` 的 `-r win-x64` 加注释钉死。arm64 启用条件（将来有设备时）：`build-installer -Arch` 参数化 + TransferTargetShim/WeiLaunch ARM64 编译（微信 4.x ARM64 原生 → 注入 DLL 必须 ARM64）+ MSIX `ProcessorArchitecture` + 真 ARM64 机跑 IFEO/winmd/激活/分享全矩阵 | 文档定稿即完成；arm64 路线无硬件无法验证，故声明式关闭 |
-| T15 | P2 | **发布 runbook**：版本号节奏（Directory.Build.props ↔ build-installer -Version ↔ compat zip 三套版本）、证书替换操作、SignPath 两套 workflow 触发步骤、SHA256SUMS 发布位置 | 按 runbook 由非作者视角走一次彩排发版（可 dry-run） |
+| T15 | P2 | **发布 runbook** ✅ 已写：`windows/docs/RELEASE-RUNBOOK.zh-CN.md`——三套版本对齐规则、构建/签名/zip/gh release 命令、tag 数字约定（UpdateChecker 硬约束）、发布仓库指针检查、发布后验证清单、证书轮换 | 待办仅剩 §8 的首次 dry-run 彩排记录 |
 | T16 | P1 | **修同名死循环**（F18）：重名后缀递增 `名 (2)/(3)/(4)…ext`，循环保证收敛 | 单元/集成：构造 4 个同名 StorageFile 走 `HandoffToWeChatBridge`，staging 得到 4 个不冲突文件且逻辑退出；22631 真机分享 3+ 同名图验证 |
 | T17 | P2 | **Watcher 防御**（F19）：析构 `get_id() != this_thread::get_id()` 才 join 否则 detach；`Start()` 复位 `m_stopping` | 代码评审 + 22631 真机反复唤起/关闭分享面板（Start/Stop/dtor 反复）无崩溃无挂起，shim.log 无异常序列 |
 | T18 | P2 | **日志封顶 + 清死代码**（F20）：三处日志写入加体积封顶（如超 1MB 截断保留尾部）或 TTSHIM_DEBUG 关门控默认安静；删除 `VersionLie.cpp`（git 历史可查） | 连续使用一周后日志文件不超上限；构建无 VersionLie 引用；真机功能回归正常 |
@@ -184,4 +184,4 @@ T1 → T2 → T3 → T4（一个发版周期内，全部 P0 都是小改动但�
 - **T13**（更新策略）✅ **已实现**（见总表行）：GitHub Releases 通道 + `UpdateChecker` + 通用页开关 + 关于页/托盘手动入口 + 每日节流；9 个单测。待办只剩首次真实发版时的端到端验证。
 - **T19**（异步化）✅ **已修并 22631 实测**（见总表行）：根因=协程挂起期访问已释放 watcher 的 `m_options`；修法=`get_strong()` + `resume_background` + 引用参数提前拷贝。`TransferToAsync` 从 ~90s 冻结降到 15ms 返回，后台交接正常完成、去重无回归。剩余未覆盖面：微信真实 GUI 链路的肉眼确认。
 - **T14**（架构矩阵）✅ **x64-only 声明已落地**：两处 README + `build-installer.ps1` 钉死注释；arm64 启用条件清单见总表行。
-- **T15**（发布 runbook）：规划项未动
+- **T15**（发布 runbook）✅ 已落地 `RELEASE-RUNBOOK.zh-CN.md`；其中揭示一个真问题——`UpdateChecker` 固定查 `freestylefly/WeChatBridge`，若 Windows 版改在 `xiangmingAI/WeChatBridge` 发布需先改端点再发版（runbook §1 已列为发版前检查项）。
