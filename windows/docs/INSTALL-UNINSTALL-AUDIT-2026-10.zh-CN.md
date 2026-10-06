@@ -164,7 +164,7 @@ T1 → T2 → T3 → T4（一个发版周期内，全部 P0 都是小改动但�
 
 - **T2** ✓ Setup.exe / 主 MSI / CertificateTrust MSI / MSIX 全部 `Status=Valid` + `Timestamper` 证书存在（RFC3161 countersignature 生效）。
 - **T1** ✓ 1.1.2→1.1.3 升级：旧产品移除 pass 中 `UnregisterShareTarget` 日志实证 `Skipping action (condition is false)`（`UPGRADINGPRODUCTCODE` 置位）；升级后包 `1.1.3.0 Status=Ok`，无注销/注册空窗。
-- **T4** ◐ CA 以 impersonated 用户身份跑，同用户进程（含提权启动的 `WeChatBridge.Windows`）被实际终止；**注意**：CA 返回 1603 被 `Return="ignore"` 吞掉——杀进程功能正常但退出码不干净，排期查 WixQuietExec64/PowerShell 退出码语义（记入 T8 CI 轮顺带排查）。跨用户隔离为代码级结论。
+- **T4** ✓ CA 以 impersonated 用户身份跑，同用户进程（含提权启动的 `WeChatBridge.Windows`）被实际终止；跨用户隔离为代码级结论。**1603 已查明并修复**（2026-10-09）：`powershell -Command` 把 `$?` 当退出码——`Get-Process` 找不到进程时即便 `SilentlyContinue` 抑制显示也会留下错误记录使 `$?` 为 false → 退出码 1 → QuietExec 记 1603。即"没进程可杀"的正常场景反而报失败。修法：命令尾加 `exit 0`（该 CA 本就 `Return="ignore"` 尽力而为）。1.1.5 重打包实测：安装日志 `KillRunningInstances. Return value 1`，全日志无 1603。
 - **T3** ✓ 双向：Run 指向 dev4 开发副本时卸载**保留**（负例）；Run 指向安装目录时卸载**删除**（正例）。测试结束后已把 Run 恢复为 dev4 原值。
 - **T5** ✓（修了两轮）：第一轮发现 `Permanent="yes"` 让 trust MSI 从不被卸载 → 摘掉 Permanent + 脚本加 `-AllUsers` 多用户守卫；第二轮 1.1.4 实测：卸载后 `Appx REMOVED`、`Root/TrustedPeople` 钉扎证书按指纹删除（脚本日志：`removed 40ED85.. TrustedPeople / 2A728B.. Root`，user=S-1-5-18）、`C:\Program Files\WeChatBridge` 与 App 目录全清。
   - 遗留观察：本机 `TrustedPeople` 里有一张 root 指纹的历史遗留（上一代流程放错 store，非现行安装器产物）——脚本现已改为对 leaf/root 都扫描两个 store，该残留会在下次卸载时顺带清掉。
@@ -180,7 +180,7 @@ T1 → T2 → T3 → T4（一个发版周期内，全部 P0 都是小改动但�
   - zip 路径：keeper 管道 `{"ok":true}` → 同样收敛出 `probe-chat.zip`/`(2)`/`(3)`/`(4)` ✓
   - 附带观察：TransferToAsync 同步阻塞实测 ~90s（picker 在无 GUI 会话下吃满 keeper 预算），印证 T19 异步化的价值；远端 keeper 是旧版（只收 ZIP），不影响结论。
 - **T11**（健康检查弹窗）✅ **2026-10-08 本机（build 26200）实测**：舞台化残留（`Program Files\TransferTargetShim` + 卸载脚本）→ 交互启动 dev5 构建 → 「兼容层需要清理」对话框弹出 → 点「是」→ UAC 提权运行目录内 `Uninstall-CompatLayer.ps1` → InstallDir 与 `C:\TTShim` 全清、IFEO 无残留、应用存活。检测仅认安装目录/WeiLaunch 钩子/shim DllPath 三种独有证据，不碰系统自带 winmd。
-- **T8**（CI job）✅ **2026-10-08 首跑通过**（run 37495866408，`windows-installer` success）：WiX 6.0.2 + 扩展 6.0.2 钉版、临时证书链、全流程签名（含 digicert 时间戳）、签名校验、产物上传。迭代中修了两个首跑缺陷：① CurrentUser\Root 信任弹窗会挂死无头 runner → 改 LocalMachine\Root；② runner PATH 无 signtool → build-installer 加 Windows Kits 回退解析。KillRunningInstances 的 1603 退出码仍属待排查项。
+- **T8**（CI job）✅ **2026-10-08 首跑通过**（run 37495866408，`windows-installer` success）：WiX 6.0.2 + 扩展 6.0.2 钉版、临时证书链、全流程签名（含 digicert 时间戳）、签名校验、产物上传。迭代中修了两个首跑缺陷：① CurrentUser\Root 信任弹窗会挂死无头 runner → 改 LocalMachine\Root；② runner PATH 无 signtool → build-installer 加 Windows Kits 回退解析。（1603 后续已查明修复，见 T4 行。）
 - **T13**（更新策略）✅ **已实现**（见总表行）：GitHub Releases 通道 + `UpdateChecker` + 通用页开关 + 关于页/托盘手动入口 + 每日节流；9 个单测。待办只剩首次真实发版时的端到端验证。
 - **T19**（异步化）✅ **已修并 22631 实测**（见总表行）：根因=协程挂起期访问已释放 watcher 的 `m_options`；修法=`get_strong()` + `resume_background` + 引用参数提前拷贝。`TransferToAsync` 从 ~90s 冻结降到 15ms 返回，后台交接正常完成、去重无回归。剩余未覆盖面：微信真实 GUI 链路的肉眼确认。
 - **T14**（架构矩阵）✅ **x64-only 声明已落地**：两处 README + `build-installer.ps1` 钉死注释；arm64 启用条件清单见总表行。

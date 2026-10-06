@@ -27,7 +27,11 @@
     <!-- Command lines consumed by the deferred QuietExec CAs below. Each property
          is named after its CA so WixQuietExec picks it up from CustomActionData. -->
     <SetProperty Id="KillRunningInstances" Sequence="execute" Before="KillRunningInstances"
-        Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -WindowStyle Hidden -Command &quot;Get-Process -Name 'WeChatBridge.ShareTarget','WeChatBridge.Windows' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue&quot;" />
+        Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -WindowStyle Hidden -Command &quot;Get-Process -Name 'WeChatBridge.ShareTarget','WeChatBridge.Windows' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; exit 0&quot;" />
+    <!-- powershell -Command returns $? as its exit code: 'no process found' is
+         an error record even when suppressed, so the common nothing-to-kill
+         case exited 1 and QuietExec logged a misleading 1603. Explicit exit 0
+         matches the Return="ignore" best-effort intent. -->
     <SetProperty Id="RegisterShareTarget" Sequence="execute" Before="RegisterShareTarget"
         Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLFOLDER]Register-ShareTarget.ps1&quot; -CertificateTrustPrepared" />
     <SetProperty Id="UnregisterShareTarget" Sequence="execute" Before="UnregisterShareTarget"
