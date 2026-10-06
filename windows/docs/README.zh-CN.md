@@ -10,6 +10,8 @@
 
 当前不包含自动粘贴、OCR、Agent 适配、Obsidian、技能管理或正式发布。
 
+系统要求：Windows 10 2004+ / Windows 11，**仅 x64**（Intel/AMD）。ARM64 未验证——兼容层原生组件（TransferTargetShim / WeiLaunch）未编译 ARM64，WiX 中已有 arm64 条件分支但从未走过；有真实 ARM64 设备需求时再启用（决策与启用条件见 `INSTALL-UNINSTALL-AUDIT-2026-10.zh-CN.md` T14）。
+
 ## 本地构建
 
 ```powershell

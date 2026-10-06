@@ -54,6 +54,9 @@ $helperManifest.assembly.msix.publisher = $certificate.Subject
 $helperManifestPath = Join-Path $buildDirectory 'share-target-build.manifest'
 $helperManifest.Save($helperManifestPath)
 if (-not $SkipPublish) {
+    # win-x64 is pinned deliberately (audit T14: x64-only support). An arm64
+    # installer additionally needs an ARM64 TransferTargetShim/WeiLaunch build
+    # and real-device validation — do not just parameterize this RID.
     & dotnet publish (Join-Path $repositoryRoot 'windows\src\WeChatBridge.Windows\WeChatBridge.Windows.csproj') -c Release -r win-x64 --self-contained true "-p:Version=$Version" -o $payload --nologo
     if ($LASTEXITCODE -ne 0) { throw 'Main publish failed.' }
     # The helper installs next to the main exe so both hosts share a single copy

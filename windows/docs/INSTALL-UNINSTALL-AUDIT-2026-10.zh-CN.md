@@ -107,7 +107,7 @@ pipe 等待上限 120s 全部发生在 shareSender 调用线程上（用户在 p
 | T11 | P2 | **健康检查真机验证**：22631 装兼容层 → 主程序正常（不弹）；换/升到 ≥26100（或注册表伪造 build 验证逻辑分支）→ 弹窗三选各走一遍：立即卸载（UAC→干净）、稍后、不再提醒（settings.json 持久化且不再弹） | 检查项逐项打钩；FindLeftover 三类证据各命中一次 |
 | T12 | P2 | 杂项打包（可一批做）：`MaxVersionTested` 抬到 26300；Bundle 注释修正或删除 framework-dependent 分支；payload 加 `ThirdPartyNotices`（`dotnet build` 生成或手动汇总 runtime license）；Register CA 失败前置友好提示 | 重新打包后 `Test-SharePackage` 全过；CI 的 makeappx 校验过 |
 | T13 | P2 | **更新策略** ✅ 已定：**GitHub Releases + 应用内检查**。`UpdateChecker` 查 `releases/latest`（API 侧已排除 draft/prerelease），新版本以 toast/托盘气球通知 + 「下载更新」按钮打开 release 页；**应用自身绝不下载或安装**——更新始终是用户可见、可审计的手动步骤。自动检查每天一次（`AutoCheckUpdates`/`LastUpdateCheckUtc` 持久化，通用页开关），手动入口在关于页「检查更新…」和托盘菜单；网络失败静默降级。未选 Burn feed（要维护额外更新清单）和 winget（发版依赖外部审核节奏，且当前是私有 fork 发布） | `UpdateCheckerTests` 9 例覆盖 tag/url 解析、畸形负载、版本比较；实网验证在首次发版时顺带完成 |
-| T14 | P2 | **架构矩阵声明**：README 明确 x64-only（或走通 arm64：payload arch 参数化 + shim arm64 编译 + IFEO 架构子键验证） | 文档定稿；如走通 arm64，需真 arm64 机装一次 |
+| T14 | P2 | **架构矩阵** ✅ 已定：**x64-only**。已写入 `windows/docs/README.zh-CN.md` 与 `packaging/README.md`；`build-installer.ps1` 的 `-r win-x64` 加注释钉死。arm64 启用条件（将来有设备时）：`build-installer -Arch` 参数化 + TransferTargetShim/WeiLaunch ARM64 编译（微信 4.x ARM64 原生 → 注入 DLL 必须 ARM64）+ MSIX `ProcessorArchitecture` + 真 ARM64 机跑 IFEO/winmd/激活/分享全矩阵 | 文档定稿即完成；arm64 路线无硬件无法验证，故声明式关闭 |
 | T15 | P2 | **发布 runbook**：版本号节奏（Directory.Build.props ↔ build-installer -Version ↔ compat zip 三套版本）、证书替换操作、SignPath 两套 workflow 触发步骤、SHA256SUMS 发布位置 | 按 runbook 由非作者视角走一次彩排发版（可 dry-run） |
 | T16 | P1 | **修同名死循环**（F18）：重名后缀递增 `名 (2)/(3)/(4)…ext`，循环保证收敛 | 单元/集成：构造 4 个同名 StorageFile 走 `HandoffToWeChatBridge`，staging 得到 4 个不冲突文件且逻辑退出；22631 真机分享 3+ 同名图验证 |
 | T17 | P2 | **Watcher 防御**（F19）：析构 `get_id() != this_thread::get_id()` 才 join 否则 detach；`Start()` 复位 `m_stopping` | 代码评审 + 22631 真机反复唤起/关闭分享面板（Start/Stop/dtor 反复）无崩溃无挂起，shim.log 无异常序列 |
@@ -183,4 +183,5 @@ T1 → T2 → T3 → T4（一个发版周期内，全部 P0 都是小改动但�
 - **T8**（CI job）✅ **2026-10-08 首跑通过**（run 37495866408，`windows-installer` success）：WiX 6.0.2 + 扩展 6.0.2 钉版、临时证书链、全流程签名（含 digicert 时间戳）、签名校验、产物上传。迭代中修了两个首跑缺陷：① CurrentUser\Root 信任弹窗会挂死无头 runner → 改 LocalMachine\Root；② runner PATH 无 signtool → build-installer 加 Windows Kits 回退解析。KillRunningInstances 的 1603 退出码仍属待排查项。
 - **T13**（更新策略）✅ **已实现**（见总表行）：GitHub Releases 通道 + `UpdateChecker` + 通用页开关 + 关于页/托盘手动入口 + 每日节流；9 个单测。待办只剩首次真实发版时的端到端验证。
 - **T19**（异步化复盘）：保持规划项未动
-- **T14–T15**（架构矩阵 / 发布 runbook）：规划项未动
+- **T14**（架构矩阵）✅ **x64-only 声明已落地**：两处 README + `build-installer.ps1` 钉死注释；arm64 启用条件清单见总表行。
+- **T15**（发布 runbook）：规划项未动
