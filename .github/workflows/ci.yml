@@ -60,3 +60,61 @@ jobs:
           if (-not $makeAppx) { throw 'MakeAppx.exe was not found on the runner.' }
           & $makeAppx.FullName pack /d windows/packaging/SparsePackage /p windows/artifacts/WeChatBridge.ShareTarget.msix /nv
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  windows-installer:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install WiX toolset and extensions
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 6.0.2
+          wix extension add --global `
+            WixToolset.Util.wixext/6.0.2 `
+            WixToolset.UI.wixext/6.0.2 `
+            WixToolset.BootstrapperApplications.wixext/6.0.2 `
+            WixToolset.Netfx.wixext/6.0.2
+
+      - name: Create ephemeral signing certificate chain
+        shell: pwsh
+        run: |
+          # CI-only throwaway chain: a CA root plus a code-signing leaf, both in
+          # CurrentUser\My. The root is also trusted so the build's
+          # Get-AuthenticodeSignature check sees a Valid chain.
+          $root = New-SelfSignedCertificate -Type Custom `
+            -Subject 'CN=WeChatBridge CI Test Root' `
+            -KeyUsage DigitalSignature,CertSign -KeyAlgorithm RSA -KeyLength 2048 `
+            -CertStoreLocation Cert:\CurrentUser\My `
+            -TextExtension @('2.5.29.19={critical}{text}CA=true') `
+            -NotAfter (Get-Date).AddYears(2)
+          $leaf = New-SelfSignedCertificate -Type Custom `
+            -Subject 'CN=WeChatBridge CI Test' `
+            -KeyUsage DigitalSignature -KeyAlgorithm RSA -KeyLength 2048 `
+            -CertStoreLocation Cert:\CurrentUser\My -Signer $root `
+            -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3','2.5.29.19={text}CA=false') `
+            -NotAfter (Get-Date).AddYears(1)
+          $store = [System.Security.Cryptography.X509Certificates.X509Store]::new('Root','CurrentUser')
+          $store.Open('ReadWrite'); $store.Add($root); $store.Close()
+          "CI_SIGNING_THUMBPRINT=$($leaf.Thumbprint)" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Build signed installer
+        shell: pwsh
+        run: |
+          [xml]$props = Get-Content windows/Directory.Build.props -Raw
+          $version = $props.Project.PropertyGroup.Version | Select-Object -First 1
+          & windows/scripts/build-installer.ps1 -Version $version -SigningThumbprint $env:CI_SIGNING_THUMBPRINT
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: WeChatBridge-Windows-Setup-ci
+          path: windows/artifacts/dist/
+          retention-days: 14

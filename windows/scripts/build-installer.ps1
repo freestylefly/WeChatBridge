@@ -8,8 +8,27 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Version must have three numeric components.' }
-if (-not $WixExtensionDirectory -or -not (Test-Path -LiteralPath $WixExtensionDirectory)) {
+if (-not $WixExtensionDirectory) {
+    $WixExtensionDirectory = Join-Path $env:USERPROFILE '.wix\extensions'
+}
+if (-not (Test-Path -LiteralPath $WixExtensionDirectory)) {
     throw "WiX extension directory not found: pass -WixExtensionDirectory or set env:WECHATBRIDGE_WIXEXT (global install: 'wix extension add --global WixToolset.Util.wixext WixToolset.UI.wixext WixToolset.BootstrapperApplications.wixext WixToolset.Netfx.wixext')."
+}
+# Two on-disk layouts: a hand-unpacked nupkg tree (<pkg>\wixext6\<asm>) and the
+# `wix extension add --global` cache (<pkg>\<version>\wixext6\<asm>).
+function Get-WixExtension([string[]]$PackageIds, [string]$Assembly) {
+    foreach ($id in $PackageIds) {
+        $direct = Join-Path $WixExtensionDirectory "$($id.ToLowerInvariant())\wixext6\$Assembly"
+        if (Test-Path -LiteralPath $direct) { return $direct }
+        $hit = Get-ChildItem -LiteralPath (Join-Path $WixExtensionDirectory $id) -Directory -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match '^\d+\.\d+' } |
+            Sort-Object { [version]$_.Name } -Descending |
+            ForEach-Object { Join-Path $_.FullName "wixext6\$Assembly" } |
+            Where-Object { Test-Path -LiteralPath $_ } |
+            Select-Object -First 1
+        if ($hit) { return $hit }
+    }
+    throw "WiX extension $($PackageIds[0]) not found under $WixExtensionDirectory"
 }
 if ([version]$Version -lt [version]'1.0.1') { throw 'Version must be at least 1.0.1: existing Windows application files already use version 1.0.0.' }
 $repositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
@@ -80,8 +99,8 @@ foreach ($file in @(
     & signtool sign /fd SHA256 /sha1 $SigningThumbprint /s My /tr http://timestamp.digicert.com /td sha256 $file
     if ($LASTEXITCODE -ne 0) { throw "Signing failed: $file" }
 }
-$util = Join-Path $WixExtensionDirectory 'wixtoolset.util.wixext\wixext6\WixToolset.Util.wixext.dll'
-$ui = Join-Path $WixExtensionDirectory 'wixtoolset.ui.wixext\wixext6\WixToolset.UI.wixext.dll'
+$util = Get-WixExtension 'WixToolset.Util.wixext' 'WixToolset.Util.wixext.dll'
+$ui = Get-WixExtension 'WixToolset.UI.wixext' 'WixToolset.UI.wixext.dll'
 $trustMsi = Join-Path $DistDirectory "WeChatBridge-$Version-CertificateTrust.msi"
 & wix build (Join-Path $msiDirectory 'CertificateTrust.wxs') -ext $util -arch x64 -d "MsiVersion=$Version.0" -d "PayloadDir=$payload" -o $trustMsi
 if ($LASTEXITCODE -ne 0) { throw 'Certificate trust prerequisite build failed.' }

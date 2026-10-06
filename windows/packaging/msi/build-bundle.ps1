@@ -20,14 +20,35 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-if (-not $WixExtensionDirectory -or -not (Test-Path -LiteralPath $WixExtensionDirectory)) {
+if (-not $WixExtensionDirectory) {
+  $WixExtensionDirectory = Join-Path $env:USERPROFILE '.wix\extensions'
+}
+if (-not (Test-Path -LiteralPath $WixExtensionDirectory)) {
   throw "WiX extension directory not found: pass -WixExtensionDirectory or set env:WECHATBRIDGE_WIXEXT (global install: 'wix extension add --global WixToolset.Util.wixext WixToolset.BootstrapperApplications.wixext WixToolset.Netfx.wixext')."
 }
-$extDir = $WixExtensionDirectory
+# Two on-disk layouts: a hand-unpacked nupkg tree (<pkg>\wixext6\<asm>) and the
+# `wix extension add --global` cache (<pkg>\<version>\wixext6\<asm>).
+# PackageIds lists every folder alias in play: the global cache uses the real
+# package id, a hand-unpacked tree may use the short name (bal vs
+# BootstrapperApplications).
+function Get-WixExtension([string[]]$PackageIds, [string]$Assembly) {
+  foreach ($id in $PackageIds) {
+    $direct = Join-Path $WixExtensionDirectory "$($id.ToLowerInvariant())\wixext6\$Assembly"
+    if (Test-Path -LiteralPath $direct) { return $direct }
+    $hit = Get-ChildItem -LiteralPath (Join-Path $WixExtensionDirectory $id) -Directory -ErrorAction SilentlyContinue |
+      Where-Object { $_.Name -match '^\d+\.\d+' } |
+      Sort-Object { [version]$_.Name } -Descending |
+      ForEach-Object { Join-Path $_.FullName "wixext6\$Assembly" } |
+      Where-Object { Test-Path -LiteralPath $_ } |
+      Select-Object -First 1
+    if ($hit) { return $hit }
+  }
+  throw "WiX extension $($PackageIds[0]) not found under $WixExtensionDirectory"
+}
 $exts = @(
-  "$extDir\wixtoolset.util.wixext\wixext6\WixToolset.Util.wixext.dll",
-  "$extDir\wixtoolset.bal.wixext\wixext6\WixToolset.BootstrapperApplications.wixext.dll",
-  "$extDir\wixtoolset.netfx.wixext\wixext6\WixToolset.Netfx.wixext.dll"
+  (Get-WixExtension 'WixToolset.Util.wixext' 'WixToolset.Util.wixext.dll'),
+  (Get-WixExtension @('WixToolset.BootstrapperApplications.wixext','WixToolset.Bal.wixext') 'WixToolset.BootstrapperApplications.wixext.dll'),
+  (Get-WixExtension 'WixToolset.Netfx.wixext' 'WixToolset.Netfx.wixext.dll')
 )
 
 # Official .NET Desktop Runtime installers, pinned per arch.
