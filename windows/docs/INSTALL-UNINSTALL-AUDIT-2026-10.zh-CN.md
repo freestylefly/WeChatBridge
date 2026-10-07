@@ -201,4 +201,6 @@ T1 → T2 → T3 → T4（一个发版周期内，全部 P0 都是小改动但�
 | 第三方软件协议/账号风险披露不够直白 | `README-CompatLayer.md` 新增明示条款：IFEO+PEB 修改超微信许可协议范围、账号风控风险自负 | 文档级 |
 | PEB 偏移硬编码无防御 | 维持现状并已记录在案（偏移是 x64 ABI 固定布局，Windows 未改过；`RtlGetVersion` 门控已限制生效范围） | 接受 |
 
-仍开放（外部依赖/决策项）：SignPath 落地后 zip 二进制换正式签名；微信真实 GUI 链路下白名单的端到端确认（shareSender 在白名单内，代码层已覆盖）。
+| 22631 用户不知道要去装兼容层（发现路径缺失） | 应用内**非阻断**提示条：History 页顶部在「OS<26100 且无兼容层证据」时显示说明+文档链接（`CompatLayerStatus.NeedsCompatHint` / `DocsUrl`）。合规红线：**只指路不代装**——应用永不替用户下载安装机器级干预补丁 | ✅ 4 个新单测；本机 26200 下不显示 |
+
+仍开放（外部依赖/决策项）：SignPath 落地后 zip 二进制换正式签名；微信真实 GUI 链路下白名单的端到端确认（shareSender 在白名单内，代码层已覆盖）；`CompatLayerStatus.DocsUrl` 与 `UpdateChecker.ReleasesApiUrl` 同受发版仓归属决策约束（runbook §1）。

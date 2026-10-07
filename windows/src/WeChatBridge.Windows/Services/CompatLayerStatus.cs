@@ -52,15 +52,21 @@ public static class CompatLayerStatus
     }
 
     /// <summary>
-    /// Evidence of a leftover compat layer, or null when nothing needs
-    /// attention. WinMetadata winmd files are deliberately NOT checked: on
-    /// ≥26100 the OS legitimately ships that metadata, so only artifacts that
-    /// are uniquely ours (install dir, WeiLaunch hook, shim DllPath) count.
+    /// Public docs for the compat layer — the same repo the update checker
+    /// watches. The link goes live once the Windows port lands on that repo;
+    /// until then the runbook tracks it alongside the release-endpoint decision.
     /// </summary>
-    public static string? FindLeftover()
+    public const string DocsUrl =
+        "https://github.com/freestylefly/WeChatBridge/tree/main/windows/tools/TransferTargetShim";
+
+    /// <summary>
+    /// Evidence of a compat-layer presence, or null when nothing is found.
+    /// WinMetadata winmd files are deliberately NOT checked: on ≥26100 the OS
+    /// legitimately ships that metadata, so only artifacts that are uniquely
+    /// ours (install dir, WeiLaunch hook, shim DllPath) count.
+    /// </summary>
+    public static string? FindCompatEvidence()
     {
-        if (!OsProvidesRealApi(Environment.OSVersion.Version.Build))
-            return null;
         if (Directory.Exists(InstallDir))
             return InstallDir;
         try
@@ -84,6 +90,23 @@ public static class CompatLayerStatus
         }
         return null;
     }
+
+    /// <summary>Leftover evidence — only meaningful once the OS provides the real API.</summary>
+    public static string? FindLeftover() =>
+        OsProvidesRealApi(Environment.OSVersion.Version.Build) ? FindCompatEvidence() : null;
+
+    /// <summary>
+    /// The advisory banner condition: the OS can't enumerate us in the share
+    /// panel (no real TransferTargetWatcher below 26100) AND no compat-layer
+    /// evidence exists. We only point at the docs — the app never downloads or
+    /// installs the machine-wide layer on the user's behalf.
+    /// </summary>
+    public static bool NeedsCompatHint(int build, bool layerPresent) =>
+        !OsProvidesRealApi(build) && !layerPresent;
+
+    /// <summary>Live-machine probe of <see cref="NeedsCompatHint(int, bool)"/>.</summary>
+    public static bool NeedsCompatHint() =>
+        NeedsCompatHint(Environment.OSVersion.Version.Build, FindCompatEvidence() is not null);
 
     /// <summary>
     /// Interactive-launch prompt: offers 立即卸载 (UAC into the layer's own

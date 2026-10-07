@@ -243,6 +243,20 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public ObservableCollection<ForwardTargetRow> TargetRows { get; } = [];
     public ObservableCollection<EntryRow> Entries { get; } = [];
 
+    /// <summary>
+    /// Advisory banner on History for pre-26100 machines without the compat
+    /// layer: the share panel cannot enumerate us there. We only point at the
+    /// docs — the machine-wide layer is never downloaded or installed on the
+    /// user's behalf (distribution policy, compat-hardening batch).
+    /// </summary>
+    public bool ShowCompatHint { get; } = Services.CompatLayerStatus.NeedsCompatHint();
+
+    public void OpenCompatLayerDocs()
+    {
+        try { Process.Start(new ProcessStartInfo { FileName = Services.CompatLayerStatus.DocsUrl, UseShellExecute = true }); }
+        catch { /* no browser is not an error */ }
+    }
+
     public IReadOnlyList<ReadyBatch> Batches => _batches;
     public string? InboxFailure { get => _inboxFailure; private set => Set(ref _inboxFailure, value); }
     public string InboxRoot => _paths.Root;

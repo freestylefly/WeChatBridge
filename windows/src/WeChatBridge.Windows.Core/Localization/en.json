@@ -221,6 +221,8 @@
   "下载更新": "Download update",
   "已是最新版本": "You're up to date",
   "检查更新失败，请稍后重试": "Couldn't check for updates. Please try again later.",
+  "当前系统版本低于 24H2，微信的「选择电脑中的应用」面板看不到微信流；可选兼容层见说明（含风险披露）。": "Your Windows build predates 24H2, so WeChat's \"choose an app on this PC\" panel can't list WeChatBridge. An optional compat layer exists — see the docs (risk disclosure included).",
+  "查看兼容层说明": "Compat layer docs",
   "当前版本": "Current version",
   "保存未完成，部分文件可能已留在目标文件夹：%@": "Save incomplete. Some files may remain in the destination folder: %@",
   "保存未完成，部分文件可能已留在目标文件夹：{0}": "Save incomplete. Some files may remain in the destination folder: {0}",

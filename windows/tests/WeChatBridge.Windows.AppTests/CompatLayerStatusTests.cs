@@ -26,6 +26,14 @@ public sealed class CompatLayerStatusTests
         Assert.Equal(expected, CompatLayerStatus.IsCompatLayerDebugger(debugger));
 
     [Theory]
+    [InlineData(22631, false, true)]   // below 26100, no layer -> hint
+    [InlineData(22631, true, false)]   // below 26100, layer present -> no hint
+    [InlineData(26100, false, false)]  // real API exists -> never hint
+    [InlineData(26100, true, false)]   // layer present on new OS -> leftover prompt, not this hint
+    public void CompatHintOnlyBelow26100WithoutLayer(int build, bool layerPresent, bool expected) =>
+        Assert.Equal(expected, CompatLayerStatus.NeedsCompatHint(build, layerPresent));
+
+    [Theory]
     [InlineData("C:\\Program Files\\TransferTargetShim\\TransferTargetShim.dll", true)]
     [InlineData("C:\\Windows\\System32\\TransferTargets.dll", false)] // the real Microsoft implementation
     [InlineData(null, false)]
