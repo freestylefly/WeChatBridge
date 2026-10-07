@@ -89,3 +89,26 @@ release notes 必含：变更摘要、支持架构（x64 only）、自签名/Sma
 ## 8. 彩排记录
 
 - [ ] 首次按本文档完整 dry-run 一次（T15 验收项）：____年__月__日，执行人：____，问题记录：____
+
+## 9. 远程测试机部署（SSH 无人值守）
+
+**坑**：`ssh host "Setup.exe /quiet"` 会**静默失败**——Burn 要为 per-machine 的 CertificateTrustMsi 起 elevated engine，而 SSH 是 session-0 无桌面，UAC consent 无处可弹，进程零报错退出（日志只到"Creating a system restore point"或更早）。卸载同样如此。**不要再用 ssh 直接跑 Setup**。
+
+**正确姿势**：把安装/卸载命令写进一个 `.cmd`（避免 schtasks 的引号地狱），用 `/rl HIGHEST` 计划任务跑——任务令牌自带提升，绕过 consent：
+
+```powershell
+# 远端执行（已实测于 192.168.3.18，22631）
+$jobDir = 'C:\CompatTest\_jobs'; New-Item $jobDir -ItemType Directory -Force | Out-Null
+$cmdFile = "$jobDir\install.cmd"
+Set-Content $cmdFile -Encoding ASCII -Value '"C:\CompatTest\WeChatBridge-X.Y.Z-Windows-Setup.exe" /quiet /norestart /log "C:\CompatTest\_jobs\install.log"'
+schtasks /create /tn WCB-Install /sc once /st 00:00 /rl HIGHEST /ru Administrator /f /tr "cmd /c $cmdFile"
+schtasks /run /tn WCB-Install
+# 轮询 schtasks /query 直到 Status=Ready，再删除任务
+```
+
+注意：`/st 00:00` 会提示"时间已过"但任务照样能手动 `/run`，无碍。验证 `Get-AppxPackage *WeChatBridge*` 的版本和 `Status=Ok`。
+
+其它 SSH 运维细节：
+
+- 远端默认 shell 是 PowerShell，stdin 管道喂脚本（`$s | ssh host 'powershell -Command -'`）在脚本里再嵌套 `powershell -File` 时会互相抢 stdin、输出截断——**复杂的活一律写成 .ps1 传上去再 `-File` 执行**
+- 远端脚本文件必须是**纯 ASCII**：PS 5.1 按 ANSI 读无 BOM 的 .ps1，中文字符串会被打散成解析错误
