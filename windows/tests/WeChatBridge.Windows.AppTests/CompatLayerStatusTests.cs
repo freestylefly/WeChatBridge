@@ -25,13 +25,18 @@ public sealed class CompatLayerStatusTests
     public void DebuggerClassification(string? debugger, bool expected) =>
         Assert.Equal(expected, CompatLayerStatus.IsCompatLayerDebugger(debugger));
 
-    [Theory]
-    [InlineData(22631, false, true)]   // below 26100, no layer -> hint
-    [InlineData(22631, true, false)]   // below 26100, layer present -> no hint
-    [InlineData(26100, false, false)]  // real API exists -> never hint
-    [InlineData(26100, true, false)]   // layer present on new OS -> leftover prompt, not this hint
-    public void CompatHintOnlyBelow26100WithoutLayer(int build, bool layerPresent, bool expected) =>
-        Assert.Equal(expected, CompatLayerStatus.NeedsCompatHint(build, layerPresent));
+    // The hint condition itself is now a live RoGetActivationFactory probe —
+    // not unit-testable without faking WinRT, so the pure helpers stay the
+    // testable surface.
+    [Fact]
+    public void ActivationProbeMatchesHostOs()
+    {
+        // This machine's build decides the expected answer: a real capability
+        // check, not a version assumption.
+        var expected = CompatLayerStatus.OsProvidesRealApi(Environment.OSVersion.Version.Build)
+            || CompatLayerStatus.FindCompatEvidence() is not null;
+        Assert.Equal(expected, CompatLayerStatus.CanActivateWatcher());
+    }
 
     [Theory]
     [InlineData("C:\\Program Files\\TransferTargetShim\\TransferTargetShim.dll", true)]

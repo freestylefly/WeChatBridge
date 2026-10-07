@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using Microsoft.Win32;
 using WeChatBridge.Windows.Core;
@@ -96,17 +97,55 @@ public static class CompatLayerStatus
         OsProvidesRealApi(Environment.OSVersion.Version.Build) ? FindCompatEvidence() : null;
 
     /// <summary>
-    /// The advisory banner condition: the OS can't enumerate us in the share
-    /// panel (no real TransferTargetWatcher below 26100) AND no compat-layer
-    /// evidence exists. We only point at the docs — the app never downloads or
-    /// installs the machine-wide layer on the user's behalf.
+    /// The advisory banner condition, probed by capability rather than version
+    /// sniffing: show the hint exactly when the OS cannot activate
+    /// TransferTargetWatcher. That single probe covers every case that matters —
+    /// no API below 26100 (no layer) -> fails; compat layer installed -> its
+    /// ActivatableClassId registration makes it succeed; a future backported
+    /// build -> succeeds without us having to know the build number.
     /// </summary>
-    public static bool NeedsCompatHint(int build, bool layerPresent) =>
-        !OsProvidesRealApi(build) && !layerPresent;
+    public static bool NeedsCompatHint() => !CanActivateWatcher();
 
-    /// <summary>Live-machine probe of <see cref="NeedsCompatHint(int, bool)"/>.</summary>
-    public static bool NeedsCompatHint() =>
-        NeedsCompatHint(Environment.OSVersion.Version.Build, FindCompatEvidence() is not null);
+    /// <summary>
+    /// Whether WinRT can activate TransferTargetWatcher right now — the same
+    /// question WeChat's share path asks. Probed on an MTA thread because
+    /// activation is apartment-flavored; failures of every kind mean "no".
+    /// </summary>
+    public static bool CanActivateWatcher()
+    {
+        // Task.Run: thread-pool threads are MTA, matching how WinRT components
+        // are actually activated. Keeps a slow/shimmy load off the UI thread too.
+        try { return Task.Run(ProbeWatcherActivation).GetAwaiter().GetResult(); }
+        catch { return false; }
+    }
+
+    private static bool ProbeWatcherActivation()
+    {
+        const string className = "Windows.ApplicationModel.DataTransfer.TransferTargetWatcher";
+        IntPtr hstr = IntPtr.Zero, factory = IntPtr.Zero;
+        try
+        {
+            if (WindowsCreateString(className, className.Length, out hstr) != 0 || hstr == IntPtr.Zero)
+                return false;
+            var iid = IActivationFactoryIid;
+            return RoGetActivationFactory(hstr, ref iid, out factory) == 0 && factory != IntPtr.Zero;
+        }
+        catch { return false; }
+        finally
+        {
+            if (factory != IntPtr.Zero) Marshal.Release(factory);
+            if (hstr != IntPtr.Zero) WindowsDeleteString(hstr);
+        }
+    }
+
+    private static readonly Guid IActivationFactoryIid = new("00000035-0000-0000-C000-000000000046");
+
+    [DllImport("combase.dll")]
+    private static extern int WindowsCreateString([MarshalAs(UnmanagedType.LPWStr)] string sourceString, int length, out IntPtr hstring);
+    [DllImport("combase.dll")]
+    private static extern int WindowsDeleteString(IntPtr hstring);
+    [DllImport("combase.dll")]
+    private static extern int RoGetActivationFactory(IntPtr activatableClassId, ref Guid iid, out IntPtr factory);
 
     /// <summary>
     /// Interactive-launch prompt: offers 立即卸载 (UAC into the layer's own
