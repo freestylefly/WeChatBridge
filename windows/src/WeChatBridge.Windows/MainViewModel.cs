@@ -244,12 +244,19 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public ObservableCollection<EntryRow> Entries { get; } = [];
 
     /// <summary>
-    /// Advisory banner on History for pre-26100 machines without the compat
-    /// layer: the share panel cannot enumerate us there. We only point at the
-    /// docs — the machine-wide layer is never downloaded or installed on the
-    /// user's behalf (distribution policy, compat-hardening batch).
+    /// Advisory banner for machines where WinRT cannot activate
+    /// TransferTargetWatcher: the share panel cannot enumerate us there. We
+    /// only point at the docs — the machine-wide layer is never downloaded or
+    /// installed on the user's behalf (distribution policy).
     /// </summary>
-    public bool ShowCompatHint { get; } = Services.CompatLayerStatus.NeedsCompatHint();
+    public bool ShowCompatHint { get => _showCompatHint; private set => Set(ref _showCompatHint, value); }
+    private bool _showCompatHint = Services.CompatLayerStatus.NeedsCompatHint();
+
+    /// <summary>
+    /// Re-probe on window activation: a user who installs the compat layer
+    /// while the app is open sees the banner clear without an app restart.
+    /// </summary>
+    public void RefreshCompatHint() => ShowCompatHint = Services.CompatLayerStatus.NeedsCompatHint();
 
     public void OpenCompatLayerDocs()
     {

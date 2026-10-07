@@ -66,6 +66,9 @@ public partial class MainWindow : Window
         };
 
         DataContext = _model;
+        // Re-probe share-panel capability on activation so installing the
+        // compat layer mid-session clears the banner without an app restart.
+        Activated += (_, _) => _model.RefreshCompatHint();
         PaneHost.Content = _panes[AppTab.History].Pane;
         PaneCaption.Text = _panes[AppTab.History].Caption;
         NavList.SelectedItem = NavList.Items.OfType<ListBoxItem>()
