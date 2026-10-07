@@ -62,7 +62,11 @@
 <StackPanel Grid.Column="1">
 <TextBlock x:Name="RegistrationTitle" FontSize="15" FontWeight="SemiBold"/>
 <TextBlock x:Name="RegistrationDetail" Style="{StaticResource Body}" Margin="0,6,0,12"/>
+<StackPanel Orientation="Horizontal">
 <Button x:Name="RefreshButton" Content="{loc:Loc Key='重新检测'}" Style="{StaticResource WizardButton}" Click="OnRefreshClicked" HorizontalAlignment="Left"/>
+<Button x:Name="CompatDocsButton" Content="{loc:Loc Key='查看兼容层说明'}" Style="{StaticResource WizardButton}"
+        Margin="10,0,0,0" Visibility="Collapsed" Click="OnCompatDocsClicked" HorizontalAlignment="Left"/>
+</StackPanel>
 </StackPanel></Grid></Border>
 </StackPanel>
 <StackPanel x:Name="StepEntries" Visibility="Collapsed">

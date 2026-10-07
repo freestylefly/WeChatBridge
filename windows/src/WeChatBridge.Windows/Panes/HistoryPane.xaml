@@ -291,35 +291,12 @@
                     Click="HeaderMore_Click" ToolTip="{loc:Loc Key='更多操作'}" />
         </Grid>
 
-        <StackPanel Grid.Row="1">
-            <Border Margin="0,10,0,0" Padding="12,10" CornerRadius="10"
-                    Background="{StaticResource WarnFillColor}"
-                    Visibility="{Binding InboxFailure, Converter={StaticResource StringToVisibility}}">
-                <TextBlock FontSize="12" Foreground="{StaticResource WarnInkColor}"
-                           Text="{Binding InboxFailure}" TextWrapping="Wrap" />
-            </Border>
-
-            <!-- Pre-26100 heads-up: the OS has no TransferTargetWatcher so the
-                 share panel can't enumerate us. Informational only — the link
-                 opens the compat-layer docs; we never push the machine-wide
-                 install from inside the app. -->
-            <Border Margin="0,10,0,0" Padding="12,10" CornerRadius="10"
-                    Background="{StaticResource SunkenColor}"
-                    Visibility="{Binding ShowCompatHint, Converter={StaticResource BoolToVisibility}}">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock FontSize="12" VerticalAlignment="Center"
-                               Foreground="{StaticResource InkSecondaryColor}"
-                               Text="{loc:Loc Key='当前系统版本低于 24H2，微信的「选择电脑中的应用」面板看不到微信流；可选兼容层见说明（含风险披露）。'}" />
-                    <Button Margin="8,0,0,0" Padding="0" VerticalAlignment="Center"
-                            Cursor="Hand" Background="Transparent" BorderThickness="0"
-                            Click="CompatDocs_Click">
-                        <TextBlock FontSize="12" Foreground="{StaticResource InkColor}"
-                                   TextDecorations="Underline"
-                                   Text="{loc:Loc Key='查看兼容层说明'}" />
-                    </Button>
-                </StackPanel>
-            </Border>
-        </StackPanel>
+        <Border Grid.Row="1" Margin="0,10,0,0" Padding="12,10" CornerRadius="10"
+                Background="{StaticResource WarnFillColor}"
+                Visibility="{Binding InboxFailure, Converter={StaticResource StringToVisibility}}">
+            <TextBlock FontSize="12" Foreground="{StaticResource WarnInkColor}"
+                       Text="{Binding InboxFailure}" TextWrapping="Wrap" />
+        </Border>
 
         <Grid Grid.Row="2" Margin="0,16,0,0">
             <!-- Empty states, macOS style: a tertiary glyph, one strong line, one quiet line. -->

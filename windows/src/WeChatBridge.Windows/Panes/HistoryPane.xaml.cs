@@ -48,8 +48,6 @@ public partial class HistoryPane : UserControl
 
     private void OnGroupsChanged(object? sender, NotifyCollectionChangedEventArgs e) => UpdateEmptyState();
 
-    private void CompatDocs_Click(object sender, RoutedEventArgs e) => Model?.OpenCompatLayerDocs();
-
     private void OnModelChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(MainViewModel.HasHistory) or nameof(MainViewModel.SummaryText) or nameof(MainViewModel.CollectionRows))

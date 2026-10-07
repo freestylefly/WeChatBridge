@@ -257,6 +257,8 @@ public partial class MainWindow : Window
         ResumeToastTimer();
     }
 
+    private void CompatDocs_Click(object sender, RoutedEventArgs e) => _model.OpenCompatLayerDocs();
+
     private void ToastAction_Click(object sender, RoutedEventArgs e)
     {
         var action = _toastAction;

@@ -15,6 +15,7 @@ public partial class OnboardingWindow : Window
     private int _step;
     private bool _registered;
     private bool _checking;
+    private bool _compatMissing;
     public int CurrentStep => _step;
     public OnboardingWindow(MainViewModel model, OnboardingStateStore? store = null, Func<Task<bool>>? registrationProbe = null)
     {
@@ -53,11 +54,30 @@ public partial class OnboardingWindow : Window
         RegistrationTitle.Text = L10n.Text("正在检查分享入口…");
         try { _registered = await _registrationProbe(); } catch { _registered = false; }
         finally { _checking = false; RefreshButton.IsEnabled = true; }
-        RegistrationTitle.Text = L10n.Text(_registered ? "Windows 分享入口已注册" : "未检测到 Windows 分享入口");
-        RegistrationDetail.Text = L10n.Text(_registered ? "请重启微信，在「转发到其他应用」里确认「微信流」。"
-            : "请使用完整安装包重新安装并允许管理员授权，也可以先完成目标配置。");
-        RegistrationMark.Text = _registered ? "✓" : "!";
-        RegistrationMark.Foreground = (System.Windows.Media.Brush)FindResource(_registered ? "BrandColor" : "WarnInkColor");
+
+        // On pre-26100 machines the share panel can't enumerate us at all
+        // unless the compat layer is installed — that condition outweighs the
+        // registration result, so it claims the card. Docs-only: we point,
+        // we never push the machine-wide install from inside the wizard.
+        _compatMissing = Services.CompatLayerStatus.NeedsCompatHint();
+        CompatDocsButton.Visibility = _compatMissing ? Visibility.Visible : Visibility.Collapsed;
+        if (_compatMissing)
+        {
+            RegistrationTitle.Text = L10n.Text("当前系统版本不支持分享面板枚举");
+            RegistrationDetail.Text = L10n.Text(_registered
+                ? "分享入口已注册，但本系统低于 24H2，微信的「选择电脑中的应用」面板看不到微信流。可选兼容层见说明（含风险披露）。"
+                : "分享入口未注册；且本系统低于 24H2，即便注册微信面板也无法枚举到微信流。可选兼容层见说明（含风险披露）。");
+            RegistrationMark.Text = "!";
+            RegistrationMark.Foreground = (System.Windows.Media.Brush)FindResource("WarnInkColor");
+        }
+        else
+        {
+            RegistrationTitle.Text = L10n.Text(_registered ? "Windows 分享入口已注册" : "未检测到 Windows 分享入口");
+            RegistrationDetail.Text = L10n.Text(_registered ? "请重启微信，在「转发到其他应用」里确认「微信流」。"
+                : "请使用完整安装包重新安装并允许管理员授权，也可以先完成目标配置。");
+            RegistrationMark.Text = _registered ? "✓" : "!";
+            RegistrationMark.Foreground = (System.Windows.Media.Brush)FindResource(_registered ? "BrandColor" : "WarnInkColor");
+        }
         RefreshSummary();
     }
     private void RefreshSummary()
@@ -66,10 +86,13 @@ public partial class OnboardingWindow : Window
         var enabled = _entries.Where(row => row.Enabled).Select(row => row.Title).ToArray();
         SelectedSummary.Text = enabled.Length > 0 ? string.Join("、", enabled) : L10n.Text("尚未开启目标，可稍后在「入口」页设置。");
         SummaryStartup.Text = L10n.Text(_model.AutoStartEnabled ? "登录后在后台运行" : "需要时再启动");
-        SummaryRegistration.Text = L10n.Text(_registered ? "已注册到 Windows，下一步请在微信中确认。" : "分享入口待检查；目标配置仍会保存。");
+        SummaryRegistration.Text = L10n.Text(_compatMissing
+            ? "本系统低于 24H2，面板无法枚举——可选兼容层见说明。"
+            : _registered ? "已注册到 Windows，下一步请在微信中确认。" : "分享入口待检查；目标配置仍会保存。");
         SelectionCount.Text = L10n.Format($"已开启 {_entries.Count(row => row.Enabled)} 个目标");
     }
     private async void OnRefreshClicked(object sender, RoutedEventArgs e) => await CheckRegistrationAsync();
+    private void OnCompatDocsClicked(object sender, RoutedEventArgs e) => _model.OpenCompatLayerDocs();
     private void OnCloseClicked(object sender, RoutedEventArgs e) => Close();
     private void OnBackClicked(object sender, RoutedEventArgs e) => ShowStep(_step - 1);
     private void OnDragMove(object sender, MouseButtonEventArgs e) { if (e.LeftButton == MouseButtonState.Pressed) DragMove(); }

@@ -10,6 +10,33 @@
         FontFamily="Microsoft YaHei UI, Segoe UI" UseLayoutRounding="True" SnapsToDevicePixels="True"
         TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="ClearType">
     <Grid>
+        <Grid.RowDefinitions>
+            <!-- Compat-layer heads-up bar: red, full width, above everything.
+                 Shown only on pre-26100 machines with no layer installed; it
+                 links to the docs and never pushes the machine-wide install. -->
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Padding="14,8" BorderThickness="0,0,0,1"
+                Background="{StaticResource WarnFillColor}"
+                BorderBrush="{StaticResource StrokeColor}"
+                Visibility="{Binding ShowCompatHint, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                <TextBlock FontSize="12" VerticalAlignment="Center"
+                           Foreground="{StaticResource WarnInkColor}"
+                           Text="{loc:Loc Key='当前系统版本低于 24H2，微信的「选择电脑中的应用」面板看不到微信流；可选兼容层见说明（含风险披露）。'}" />
+                <Button Margin="10,0,0,0" Padding="0" VerticalAlignment="Center"
+                        Cursor="Hand" Background="Transparent" BorderThickness="0"
+                        Click="CompatDocs_Click">
+                    <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource WarnInkColor}"
+                               TextDecorations="Underline"
+                               Text="{loc:Loc Key='查看兼容层说明'}" />
+                </Button>
+            </StackPanel>
+        </Border>
+
+        <Grid Grid.Row="1">
         <Grid.ColumnDefinitions>
             <!-- The navigation column runs the full height of the window, like the macOS settings window. -->
             <ColumnDefinition Width="176" />
@@ -169,6 +196,7 @@
                             BorderThickness="0" Cursor="Hand" Click="ToastAction_Click" />
                 </StackPanel>
             </Border>
+        </Grid>
         </Grid>
     </Grid>
 </Window>
