@@ -202,5 +202,7 @@ T1 → T2 → T3 → T4（一个发版周期内，全部 P0 都是小改动但�
 | PEB 偏移硬编码无防御 | 维持现状并已记录在案（偏移是 x64 ABI 固定布局，Windows 未改过；`RtlGetVersion` 门控已限制生效范围） | 接受 |
 
 | 22631 用户不知道要去装兼容层（发现路径缺失） | 应用内**非阻断**提示条：History 页顶部在「OS<26100 且无兼容层证据」时显示说明+文档链接（`CompatLayerStatus.NeedsCompatHint` / `DocsUrl`）。合规红线：**只指路不代装**——应用永不替用户下载安装机器级干预补丁 | ✅ 4 个新单测；本机 26200 下不显示 |
+| 提示条位置/向导联动（用户反馈修订） | 横幅从记录页上移到**窗口顶部全宽红条**（WarnFill）；向导第 1 步注册检测卡整合兼容层判定——层缺失时卡片转警告态"当前系统版本不支持分享面板枚举"并出「查看兼容层说明」按钮，第 4 步摘要同步 | 待远端 GUI 实测 |
+| `Lock-MetaDir` 交互式会话下 `/setowner` 失败（err 5）：`/restore` 先还原了 DACL，管理员失去改 owner 权限；SSH 会话碰巧能过掩盖了问题 | `shim.ps1`：抽 `Ensure-PrivType`（`Add-Type` 幂等守卫），新增 `Restore-MetaOwner`——还原 ACL **之前**在进程内启用 `SeRestorePrivilege` 用 .NET `SetAccessControl` 把 owner 设回 TI，不再依赖 icacls 的特权启用时机 | ✅ 远端实测：半路失败的安装重跑通过，owner=`NT SERVICE\TrustedInstaller` |
 
 仍开放（外部依赖/决策项）：SignPath 落地后 zip 二进制换正式签名；微信真实 GUI 链路下白名单的端到端确认（shareSender 在白名单内，代码层已覆盖）；`CompatLayerStatus.DocsUrl` 与 `UpdateChecker.ReleasesApiUrl` 同受发版仓归属决策约束（runbook §1）。

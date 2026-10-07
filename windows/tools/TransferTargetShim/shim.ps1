@@ -25,6 +25,17 @@ function Unlock-MetaDir {
 }
 
 function Lock-MetaDir {
+    # Owner goes back to TrustedInstaller BEFORE /restore: the restored DACL
+    # may no longer grant admins the rights needed to change ownership, and
+    # icacls /setowner proved unreliable about enabling SeRestorePrivilege in
+    # interactive tokens (saw err 5 on a clean reinstall via console).
+    Ensure-PrivType
+    $e = ''
+    if (-not [TTShim.Priv]::Enable('SeRestorePrivilege', [ref]$e)) { throw "privilege: $e" }
+    $dir = Get-Item $MetaDir
+    $sec = $dir.GetAccessControl()
+    $sec.SetOwner([Security.Principal.NTAccount]$TI)
+    $dir.SetAccessControl($sec)
     $acl = Join-Path $Backup 'WinMetadata.acl'
     if (Test-Path $acl) {
         Invoke-Native icacls.exe @((Split-Path $MetaDir), '/restore', $acl)
@@ -34,12 +45,12 @@ function Lock-MetaDir {
         Write-Warning "saved ACL $acl not found — resetting $MetaDir to inherited ACLs"
         try { Invoke-Native icacls.exe @($MetaDir, '/reset') } catch { Write-Warning "icacls /reset failed: $_" }
     }
-    Invoke-Native icacls.exe @($MetaDir, '/setowner', $TI)
 }
 
 function Get-RegKeyPath([string]$class) { "SOFTWARE\Microsoft\WindowsRuntime\ActivatableClassId\$Ns.$class" }
 
-function Grant-ClassRoot {
+function Ensure-PrivType {
+    if ('TTShim.Priv' -as [type]) { return }
     # ActivatableClassId is owned by TrustedInstaller; take ownership of the parent key just long enough to add subkeys.
     Add-Type -Namespace TTShim -Name Priv -MemberDefinition @'
 [DllImport("advapi32.dll", SetLastError=true)] public static extern bool OpenProcessToken(IntPtr h, uint acc, out IntPtr tok);
@@ -59,6 +70,10 @@ public static bool Enable(string name, out string err) {
   return true;
 }
 '@ -ErrorAction Stop
+}
+
+function Grant-ClassRoot {
+    Ensure-PrivType
     $e = ''
     if (-not [TTShim.Priv]::Enable('SeTakeOwnershipPrivilege', [ref]$e)) { throw "privilege: $e" }
     if (-not [TTShim.Priv]::Enable('SeRestorePrivilege', [ref]$e)) { throw "privilege: $e" }
