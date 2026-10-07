@@ -29,16 +29,16 @@
 ## 安装
 
 ```
-解压 zip → 右键 PowerShell「以管理员身份运行」：
-    pwsh -ExecutionPolicy Bypass -File .\Install-CompatLayer.ps1
+解压 zip → 双击 Install-CompatLayer.cmd（弹 UAC 点是即可）。
 
+等价命令行：pwsh -ExecutionPolicy Bypass -File .\Install-CompatLayer.ps1
 装完重启微信生效。
 ```
 
 ## 卸载 / 紧急回滚
 
 ```
-    pwsh -ExecutionPolicy Bypass -File .\Uninstall-CompatLayer.ps1
+双击 Uninstall-CompatLayer.cmd（或 pwsh -ExecutionPolicy Bypass -File .\Uninstall-CompatLayer.ps1）
 ```
 
 卸载顺序保证安全：先删 IFEO 钩子，再删文件——微信永远不会因
@@ -87,7 +87,8 @@ Remove-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image Fi
 | `WeiLaunch.exe` | IFEO 启动器（调试上下文拉起真身 + PEB build 改写） |
 | `Windows.ApplicationModel.DataTransfer.winmd` | API 元数据 |
 | `shim.ps1` | 底层安装原语（备份/元数据/注册表/卸载/状态） |
-| `Install-CompatLayer.ps1` / `Uninstall-CompatLayer.ps1` | 安装/卸载入口 |
+| `Install-CompatLayer.ps1` / `Uninstall-CompatLayer.ps1` | 安装/卸载入口（PowerShell） |
+| `Install-CompatLayer.cmd` / `Uninstall-CompatLayer.cmd` | 双击入口（自带 UAC 提升，无需开终端） |
 
 ## 源码与完整文档
 

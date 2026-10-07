@@ -27,6 +27,8 @@ $payload = @(
     "$Here\shim.ps1",
     "$Here\Install-CompatLayer.ps1",
     "$Here\Uninstall-CompatLayer.ps1",
+    "$Here\Install-CompatLayer.cmd",
+    "$Here\Uninstall-CompatLayer.cmd",
     "$Here\README-CompatLayer.md"
 )
 foreach ($f in $payload) { if (-not (Test-Path $f)) { throw "missing payload: $f" } }
