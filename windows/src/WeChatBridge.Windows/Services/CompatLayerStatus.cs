@@ -53,12 +53,12 @@ public static class CompatLayerStatus
     }
 
     /// <summary>
-    /// Public docs for the compat layer — the same repo the update checker
-    /// watches. The link goes live once the Windows port lands on that repo;
-    /// until then the runbook tracks it alongside the release-endpoint decision.
+    /// Public docs for the compat layer — its own distribution repo, where the
+    /// README is the disclosure surface. Deliberately separate from the app
+    /// repo so the layer's releases can't pollute the app's releases/latest.
     /// </summary>
     public const string DocsUrl =
-        "https://github.com/freestylefly/WeChatBridge/tree/main/windows/tools/TransferTargetShim";
+        "https://github.com/xiangmingAI/WeChatBridge-WeixinCompat";
 
     /// <summary>
     /// Evidence of a compat-layer presence, or null when nothing is found.
