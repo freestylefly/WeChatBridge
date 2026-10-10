@@ -79,8 +79,7 @@
 
 ## 相关项目
 
-- **[WeChatBridge / 微信流](https://github.com/freestylefly/WeChatBridge)**（上游原作，作者 qzz0518）——微信聊天记录一键转发到 AI Agent 与 Obsidian 的原生 macOS 工具，本 Windows 移植与兼容层的功能源头。[项目主页](https://render.qmuse.pub/p/muse/2413870555736078/index.html)
-- **[WeChatBridge Windows 移植版](https://github.com/xiangmingAI/WeChatBridge)**——本兼容层所服务的 Windows 版微信流主程序，独立分发、不需要管理员权限，也不会替你安装本补丁
+- **[WeChatBridge / 微信流](https://github.com/freestylefly/WeChatBridge)**——微信聊天记录一键转发到 AI Agent 与 Obsidian 的原生 macOS 工具，本 Windows 移植与兼容层的功能源头。[项目主页](https://render.qmuse.pub/p/muse/2413870555736078/index.html)
 
 ## 开发仓库
 
