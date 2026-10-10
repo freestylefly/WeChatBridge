@@ -87,6 +87,21 @@
 兼容性补丁的开发在 Windows 移植版仓库的 `windows/tools/TransferTargetShim/`
 目录进行，本仓库通过 subtree 同步源码。
 
+## 关于我们
+
+关注项目动态、使用交流与后续更新，可通过微信搜索“向明”或“苍何”联系我们。
+
+<table>
+  <tr>
+    <th align="center">向明</th>
+    <th align="center">苍何</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="assets/wechat-xiangming.jpg" width="300" alt="向明微信二维码" /></td>
+    <td align="center"><img src="assets/wechat-canghe.jpg" width="300" alt="苍何微信二维码" /></td>
+  </tr>
+</table>
+
 ## License
 
 [MIT](LICENSE) — 按现状提供，不承担任何担保。使用本补丁即表示你理解并接受上述全部风险。
