@@ -10,7 +10,7 @@
 装好的应用注册了也枚举不到。
 
 本兼容层为旧系统补上这块缺失的能力。装上之后，微信的分享面板就能正常列出
-[微信流](https://github.com/xiangmingAI/WeChatBridge) 等系统分享目标，选中即可转发——
+[微信流](https://github.com/freestylefly/WeChatBridge) 等系统分享目标，选中即可转发——
 和在新系统上的体验一致。
 
 如果这个补丁帮你省下了升级系统的麻烦，欢迎点个 ⭐ Star 支持一下～

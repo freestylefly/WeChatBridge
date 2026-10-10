@@ -53,12 +53,12 @@ public static class CompatLayerStatus
     }
 
     /// <summary>
-    /// Public docs for the compat layer — its own distribution repo, where the
-    /// README is the disclosure surface. Deliberately separate from the app
-    /// repo so the layer's releases can't pollute the app's releases/latest.
+    /// Docs for the pre-26100 limitation and the optional compat layer — a page
+    /// inside this repo, deliberately separate from wherever the layer itself
+    /// is distributed so this URL never depends on another account's hosting.
     /// </summary>
     public const string DocsUrl =
-        "https://github.com/xiangmingAI/WeChatBridge-WeixinCompat";
+        "https://github.com/freestylefly/WeChatBridge/blob/main/windows/docs/COMPAT-LAYER.zh-CN.md";
 
     /// <summary>
     /// Evidence of a compat-layer presence, or null when nothing is found.
