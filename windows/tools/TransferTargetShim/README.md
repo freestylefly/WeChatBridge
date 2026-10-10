@@ -13,6 +13,8 @@
 [微信流](https://github.com/xiangmingAI/WeChatBridge) 等系统分享目标，选中即可转发——
 和在新系统上的体验一致。
 
+如果这个补丁帮你省下了升级系统的麻烦，欢迎点个 ⭐ Star 支持一下～
+
 ## 谁需要它
 
 | 环境 | 是否需要 |
@@ -80,6 +82,16 @@
 ## 相关项目
 
 - **[WeChatBridge / 微信流](https://github.com/freestylefly/WeChatBridge)**——微信聊天记录一键转发到 AI Agent 与 Obsidian 的原生 macOS 工具，本 Windows 移植与兼容层的功能源头。[项目主页](https://render.qmuse.pub/p/muse/2413870555736078/index.html)
+
+## 交流群
+
+欢迎加入 WeChatBridge 交流群，与开发者和社区用户交流使用经验、反馈问题与分享工作流。
+
+<div align="center">
+  <img src="assets/wechat-community-group.png" width="280" alt="WeChatBridge 微信交流群二维码" />
+  <br />
+  <sub>使用微信扫码加入交流群</sub>
+</div>
 
 ## 关于我们
 
