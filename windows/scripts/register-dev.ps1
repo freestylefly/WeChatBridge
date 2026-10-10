@@ -69,7 +69,7 @@ if ($LASTEXITCODE -ne 0) { throw "SignTool failed with exit code $LASTEXITCODE."
 
 $signature = Get-AuthenticodeSignature -FilePath $packagePath
 if ($signature.Status -ne 'Valid') {
-    throw "The MSIX signature is not trusted ($($signature.Status): $($signature.StatusMessage)). Trust the development certificate in Cert:\CurrentUser\Root and retry."
+    throw "The MSIX signature is not trusted ($($signature.Status): $($signature.StatusMessage)). Import the leaf .cer into Cert:\LocalMachine\TrustedPeople (elevated) and retry."
 }
 
 Get-AppxPackage -ErrorAction SilentlyContinue |

@@ -87,6 +87,7 @@ Section 'Current user ShareTarget registration' {
 Section 'Public certificate trust' {
     foreach($check in @(
         @{ File='WeChatBridge.Windows.Dev.cer'; Store='Cert:\LocalMachine\TrustedPeople' },
+        # Legacy residue probe only — current installers never write the Root store.
         @{ File='WeChatBridge.Windows.Dev.Root.cer'; Store='Cert:\LocalMachine\Root' }
     )) {
         $path=Join-Path $appRoot ('certs\'+$check.File)

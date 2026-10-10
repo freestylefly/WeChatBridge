@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <!-- Burn obtains consent before executing this machine-wide prerequisite.
+       Trust is leaf-only: the signing certificate lands in
+       LocalMachine\TrustedPeople and the Root store is never written —
+       a private CA in the machine root store would widen trust far beyond
+       this package and is what endpoint protection flags hardest.
        The application's MSI and Appx registration stay in the original user. -->
   <Package Name="微信流分享入口证书" Language="2052" Codepage="936" Version="$(var.MsiVersion)"
            Manufacturer="微信流" UpgradeCode="{B40B0E74-562A-47D1-A1E4-06E52E687C18}"

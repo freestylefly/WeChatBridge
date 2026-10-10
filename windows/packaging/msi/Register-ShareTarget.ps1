@@ -48,17 +48,32 @@ try {
         return $cert
     }
 
+    # Leaf-only trust: Appx deployment accepts a leaf placed directly in
+    # LocalMachine\TrustedPeople regardless of its chain root (verified on
+    # 26100 — both Get-AuthenticodeSignature and Add-AppxPackage honour it).
+    # The machine Root store is never touched: importing our own CA there
+    # would widen code-signing trust for everything that CA ever signs, and
+    # root-store writes are exactly what endpoint protection flags hardest.
+    function Test-ChainTrusted([Security.Cryptography.X509Certificates.X509Certificate2]$cert) {
+        $chain = New-Object Security.Cryptography.X509Certificates.X509Chain
+        $chain.ChainPolicy.RevocationMode = 'NoCheck'
+        try { return $chain.Build($cert) } finally { $chain.Dispose() }
+    }
+
     if ($TrustCertificateOnly) {
         if (-not (Test-IsAdmin)) { throw 'Certificate trust requires administrator privileges.' }
         if (-not (Test-Path -LiteralPath $leafCer)) { throw 'The public signing certificate is missing.' }
         $leaf = Open-PinnedCertificate $leafCer 'leaf'
-        try { Import-Certificate -FilePath $leafCer -CertStoreLocation Cert:\LocalMachine\TrustedPeople -Confirm:$false | Out-Null }
-        finally { $leaf.Dispose() }
-        if (Test-Path -LiteralPath $rootCer) {
-            $root = Open-PinnedCertificate $rootCer 'root'
-            try { Import-Certificate -FilePath $rootCer -CertStoreLocation Cert:\LocalMachine\Root -Confirm:$false | Out-Null }
-            finally { $root.Dispose() }
+        try {
+            # A publicly-chained signer (e.g. SignPath) needs no store write at all.
+            if (-not (Test-ChainTrusted $leaf)) {
+                Import-Certificate -FilePath $leafCer -CertStoreLocation Cert:\LocalMachine\TrustedPeople -Confirm:$false | Out-Null
+                Log "trusted leaf $($leaf.Thumbprint) in LocalMachine\TrustedPeople"
+            } else {
+                Log "leaf $($leaf.Thumbprint) already chains to a trusted root — no import"
+            }
         }
+        finally { $leaf.Dispose() }
         exit 0
     }
 
@@ -74,9 +89,9 @@ try {
         }
         # Delete by exact build-attested thumbprint only — never by subject name,
         # which other software could share or spoof. Each payload cert is swept
-        # from both stores it could plausibly sit in: older flows placed the root
-        # in TrustedPeople, and leftover trust from any earlier generation is
-        # just as much residue to clean.
+        # from every store any generation could have used: current installs put
+        # the leaf in TrustedPeople; the oldest flow placed the root there too,
+        # and the 1.0.x–1.1.x installers imported the root into LocalMachine\Root.
         foreach ($pair in @(
             @{ File = $leafCer; Stores = @('Cert:\LocalMachine\TrustedPeople', 'Cert:\LocalMachine\Root'); Slot = 'leaf' },
             @{ File = $rootCer; Stores = @('Cert:\LocalMachine\Root', 'Cert:\LocalMachine\TrustedPeople'); Slot = 'root' }
@@ -97,17 +112,16 @@ try {
 
     # Appx trust is machine-wide. Elevate only certificate import, then register
     # under the original user; a standard user must not install into the admin account.
+    # The leaf alone in LocalMachine\TrustedPeople satisfies deployment; a signer
+    # whose chain already reaches a public root (SignPath releases) needs no trust.
     $trustNeeded = $false
-    foreach ($check in @(
-        @{ File = $leafCer; Store = 'Cert:\LocalMachine\TrustedPeople'; Slot = 'leaf' },
-        @{ File = $rootCer; Store = 'Cert:\LocalMachine\Root'; Slot = 'root' }
-    )) {
-        if (Test-Path -LiteralPath $check.File) {
-            $cert = Open-PinnedCertificate $check.File $check.Slot
-            try {
-                if (-not (Get-ChildItem $check.Store | Where-Object Thumbprint -eq $cert.Thumbprint)) { $trustNeeded = $true }
-            } finally { $cert.Dispose() }
-        }
+    if (Test-Path -LiteralPath $leafCer) {
+        $leaf = Open-PinnedCertificate $leafCer 'leaf'
+        try {
+            $inStore = [bool](Get-ChildItem Cert:\LocalMachine\TrustedPeople -ErrorAction SilentlyContinue |
+                Where-Object Thumbprint -eq $leaf.Thumbprint)
+            if (-not $inStore -and -not (Test-ChainTrusted $leaf)) { $trustNeeded = $true }
+        } finally { $leaf.Dispose() }
     }
     if ($trustNeeded) {
         if ($CertificateTrustPrepared) {

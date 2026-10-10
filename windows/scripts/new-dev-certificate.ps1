@@ -39,19 +39,12 @@ $cer = Join-Path $env:TEMP 'WeChatBridge.Windows.Dev.cer'
 $rootCer = Join-Path $env:TEMP 'WeChatBridge.Windows.Dev.Root.cer'
 Export-Certificate -Cert $certificate -FilePath $cer -Force | Out-Null
 Export-Certificate -Cert $root -FilePath $rootCer -Force | Out-Null
-$trusted = Get-ChildItem Cert:\CurrentUser\TrustedPeople -ErrorAction SilentlyContinue |
+# The leaf alone in LocalMachine\TrustedPeople is enough for Appx deployment
+# and Authenticode — the root CA never needs trusting anywhere.
+$trusted = Get-ChildItem Cert:\LocalMachine\TrustedPeople -ErrorAction SilentlyContinue |
     Where-Object Thumbprint -eq $certificate.Thumbprint
 if (-not $trusted) {
-    Import-Certificate -FilePath $cer -CertStoreLocation Cert:\CurrentUser\TrustedPeople -Confirm:$false | Out-Null
-}
-$rootTrusted = Get-ChildItem Cert:\CurrentUser\Root -ErrorAction SilentlyContinue |
-    Where-Object Thumbprint -eq $root.Thumbprint
-if (-not $rootTrusted) {
-    $rootTrusted = Get-ChildItem Cert:\LocalMachine\Root, Cert:\LocalMachine\TrustedPeople -ErrorAction SilentlyContinue |
-        Where-Object Thumbprint -eq $root.Thumbprint
-}
-if (-not $rootTrusted) {
-    Write-Warning "Root CA is not trusted. Import $rootCer into the Local Computer Root or Trusted People store before registering the MSIX."
+    Write-Warning "Leaf certificate is not machine-trusted. From an elevated shell run: Import-Certificate -FilePath '$cer' -CertStoreLocation Cert:\LocalMachine\TrustedPeople"
 }
 
 Write-Output "Subject: $($certificate.Subject)"
@@ -60,4 +53,4 @@ Write-Output "Thumbprint: $($certificate.Thumbprint)"
 Write-Output "Certificate store: Cert:\CurrentUser\My"
 Write-Output "Exported public certificate: $cer"
 Write-Output "Exported root certificate: $rootCer"
-Write-Output "Before registration, import the leaf .cer into Local Computer > Trusted People and the root .cer into Local Computer > Root or Trusted People, then rerun register-dev.ps1."
+Write-Output "Before registration, import the leaf .cer into Local Computer > Trusted People (elevated), then rerun register-dev.ps1. The root .cer needs no trust."
