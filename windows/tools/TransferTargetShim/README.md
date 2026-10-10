@@ -81,11 +81,6 @@
 
 - **[WeChatBridge / 微信流](https://github.com/freestylefly/WeChatBridge)**——微信聊天记录一键转发到 AI Agent 与 Obsidian 的原生 macOS 工具，本 Windows 移植与兼容层的功能源头。[项目主页](https://render.qmuse.pub/p/muse/2413870555736078/index.html)
 
-## 开发仓库
-
-兼容性补丁的开发在 Windows 移植版仓库的 `windows/tools/TransferTargetShim/`
-目录进行，本仓库通过 subtree 同步源码。
-
 ## 关于我们
 
 关注项目动态、使用交流与后续更新，可通过微信搜索“向明”或“苍何”联系我们。
