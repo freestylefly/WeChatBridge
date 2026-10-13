@@ -53,12 +53,13 @@ public static class CompatLayerStatus
     }
 
     /// <summary>
-    /// Docs for the pre-26100 limitation and the optional compat layer — a page
-    /// inside this repo, deliberately separate from wherever the layer itself
-    /// is distributed so this URL never depends on another account's hosting.
+    /// Docs for the pre-26100 limitation and the optional compat layer — a public
+    /// Feishu doc that hosts both the disclosure and the zip download. It is
+    /// deliberately separate from wherever the layer itself is built so this URL
+    /// never depends on a suspended or unavailable account.
     /// </summary>
     public const string DocsUrl =
-        "https://github.com/freestylefly/WeChatBridge/blob/main/windows/docs/COMPAT-LAYER.zh-CN.md";
+        "https://my.feishu.cn/docx/O8Dmd5fU2o0PWCxOTDycrx4fn9f";
 
     /// <summary>
     /// Evidence of a compat-layer presence, or null when nothing is found.
