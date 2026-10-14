@@ -11,11 +11,14 @@ namespace WeChatBridge.Windows.Services;
 /// <summary>
 /// Advisory health check for the standalone Weixin compat layer
 /// (windows/tools/TransferTargetShim — ships as its own zip, never through our
-/// installer). The layer is only meaningful below build 26100; once Windows
-/// provides a real TransferTargetWatcher the shims must come off, because our
-/// machine-wide class registration shadows Microsoft's implementation. We
-/// only detect and point — the uninstall itself stays with the layer's own
-/// script, so this app never needs admin rights for it.
+/// installer). The layer is only meaningful where x64 WeChat cannot reach a
+/// usable TransferTargetWatcher: x64 Windows below build 26100, and ARM64
+/// Windows of any build (WeChat ships x64-only; the in-box
+/// TransferTargets.dll is pure ARM64, so emulated activation fails with
+/// ERROR_BAD_EXE_FORMAT). On x64 ≥26100 a real implementation exists and the
+/// layer must come off, because our machine-wide class registration shadows
+/// Microsoft's. We only detect and point — the uninstall itself stays with
+/// the layer's own script, so this app never needs admin rights for it.
 /// </summary>
 public static class CompatLayerStatus
 {
@@ -30,6 +33,15 @@ public static class CompatLayerStatus
     private static bool _promptShown;
 
     public static bool OsProvidesRealApi(int build) => build >= 26100;
+
+    /// <summary>
+    /// Whether the OS-native API can actually be used by x64 WeChat — true on
+    /// x64 ≥26100 only. On ARM64 the OS ships a pure-ARM64 TransferTargets.dll:
+    /// emulated x64 processes get ERROR_BAD_EXE_FORMAT on activation, so a
+    /// registered shim is the fix there, not a leftover to purge.
+    /// </summary>
+    public static bool OsProvidesUsableApi(int build) =>
+        OsProvidesRealApi(build) && RuntimeInformation.OSArchitecture == Architecture.X64;
 
     /// <summary>Whether an IFEO Debugger command line points at the layer's launcher.</summary>
     public static bool IsCompatLayerDebugger(string? debugger) =>
@@ -93,9 +105,12 @@ public static class CompatLayerStatus
         return null;
     }
 
-    /// <summary>Leftover evidence — only meaningful once the OS provides the real API.</summary>
+    /// <summary>
+    /// Leftover evidence — only meaningful once the OS provides a real API
+    /// that x64 WeChat can use. On ARM64 the shim is the fix, never leftover.
+    /// </summary>
     public static string? FindLeftover() =>
-        OsProvidesRealApi(Environment.OSVersion.Version.Build) ? FindCompatEvidence() : null;
+        OsProvidesUsableApi(Environment.OSVersion.Version.Build) ? FindCompatEvidence() : null;
 
     /// <summary>
     /// The advisory banner condition, probed by capability rather than version

@@ -1,7 +1,9 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  Install the Weixin share-panel compatibility layer on Windows 11 < 26100.
+  Install the Weixin share-panel compatibility layer:
+    - x64 Windows 11 < 26100   (full layer: IFEO, winmd, classes, watchdog)
+    - ARM64 Windows >= 26100   (class registration only — see notes)
 
   Standalone distribution — NOT part of the WeChatBridge installer. Run
   elevated; it self-elevates via UAC when needed.
@@ -10,13 +12,22 @@
     1. Files      -> C:\Program Files\TransferTargetShim\{TransferTargetShim.dll, WeiLaunch.exe}
     2. Metadata   -> C:\Windows\System32\WinMetadata\Windows.ApplicationModel.DataTransfer.*.winmd
     3. Registry   -> HKLM\...\WindowsRuntime\ActivatableClassId\Windows.ApplicationModel.DataTransfer.{...}
-    4. IFEO hooks -> HKLM\...\IFEO\{Weixin.exe, shareSender.exe}\Debugger -> WeiLaunch.exe
+    4. IFEO hooks -> HKLM\...\IFEO\{Weixin.exe, shareSender.exe}\Debugger -> WeiLaunch.exe  (x64 only)
     5. Watchdog   -> scheduled task WeChatBridge-CompatGuard (boot, SYSTEM):
-       removes everything once the OS reaches build 26100, and strips dangling
-       IFEO hooks if the binaries are ever deleted out from under us
+       x64   -> removes everything once the OS reaches build 26100, and strips
+                dangling IFEO hooks if the binaries are ever deleted
+       ARM64 -> rewrites the class registrations if Windows Update reverts them
+
+  ARM64 mode notes: WeChat ships x64-only, and on ARM64 Windows the in-box
+  TransferTargets.dll is pure ARM64 — x64 WeChat under emulation gets
+  ERROR_BAD_EXE_FORMAT (0x800700C1) on activation. Only the WinRT class
+  registration is repointed at the x64 shim; IFEO, PEB spoofing and winmd
+  staging are unnecessary because the OS already satisfies WeChat's build
+  check and ships the metadata natively. Downside: native ARM64 callers of
+  the API cannot load the x64 shim — no such caller is known today.
 
 .PARAMETER Force
-  Install even when the OS build is >= 26100 (normally refused — the real API exists).
+  On x64: install even when the OS build is >= 26100 (normally refused).
 #>
 param(
     [switch]$Force,
@@ -42,14 +53,18 @@ $Targets = 'Weixin.exe', 'shareSender.exe'
 
 # -- gate ----------------------------------------------------------------------
 $build = [int](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').CurrentBuild
-if ($build -ge 26100 -and -not $Force) {
-    throw "OS build $build >= 26100 — the real TransferTargetWatcher exists; compat layer not needed (use -Force to override)."
+# Detect the real CPU — PROCESSOR_ARCHITEW6432 is only set for 32-bit WOW
+# processes; under x64 PowerShell on ARM64 Windows it is empty, so ask WMI.
+$cpuArch = (Get-CimInstance Win32_Processor).Architecture   # 9=x64, 12=ARM64
+$isArm64 = ($cpuArch -eq 12)
+$mode = if ($isArm64) { 'arm64' } else { 'x64' }
+if ($isArm64) {
+    # ARM64 needs the build check in WeChat to pass on its own — below 26100
+    # WeChat never calls the API, so the shim would never be loaded.
+    if ($build -lt 26100) { throw "ARM64 + OS build $build < 26100 is unsupported — WeChat gates on the OS build before calling the API." }
 }
-# x64 binaries only. On ARM64 Windows an x64 WeiLaunch could not debug a native
-# ARM64 Weixin — installing anyway would break Weixin's launch chain outright.
-$osArch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
-if ($osArch -ne 'AMD64' -and -not $Force) {
-    throw "OS architecture '$osArch' is not supported — compat layer ships x64 binaries only (use -Force to override)."
+elseif ($build -ge 26100 -and -not $Force) {
+    throw "OS build $build >= 26100 — the real TransferTargetWatcher exists; compat layer not needed (use -Force to override)."
 }
 
 # pre-existing IFEO Debugger on our targets that isn't ours -> abort unless we own it.
@@ -58,22 +73,27 @@ if ($osArch -ne 'AMD64' -and -not $Force) {
 # hook whose path happens to contain 'WeiLaunch' is not silently adopted.
 # Our own value (reinstall/migration) is NOT backed up — restoring it after
 # uninstall would leave a Debugger pointing at a deleted file and brick Weixin.
+# ARM64 mode never writes IFEO at all.
 $ours = @("$InstallDir\WeiLaunch.exe", 'C:\TTShim\WeiLaunch.exe')   # install dir + legacy manual-deploy path
-$state = [ordered]@{ installedAt = (Get-Date).ToString('o'); build = $build; ifeoBackup = @{} }
-foreach ($t in $Targets) {
-    $k = Join-Path $Ifeo $t
-    $existing = (Get-ItemProperty $k -Name Debugger -ErrorAction SilentlyContinue).Debugger
-    if ($existing) {
-        $exe = if ($existing -match '^"([^"]+)"') { $Matches[1] } elseif ($existing -match '^(\S+)') { $Matches[1] } else { '' }
-        if ($ours -notcontains $exe) {
-            throw "$t already has an IFEO Debugger ('$existing') — refusing to overwrite. Remove it first."
+$state = [ordered]@{ installedAt = (Get-Date).ToString('o'); build = $build; mode = $mode; ifeoBackup = @{} }
+if (-not $isArm64) {
+    foreach ($t in $Targets) {
+        $k = Join-Path $Ifeo $t
+        $existing = (Get-ItemProperty $k -Name Debugger -ErrorAction SilentlyContinue).Debugger
+        if ($existing) {
+            $exe = if ($existing -match '^"([^"]+)"') { $Matches[1] } elseif ($existing -match '^(\S+)') { $Matches[1] } else { '' }
+            if ($ours -notcontains $exe) {
+                throw "$t already has an IFEO Debugger ('$existing') — refusing to overwrite. Remove it first."
+            }
         }
+        $state.ifeoBackup[$t] = $null
     }
-    $state.ifeoBackup[$t] = $null
 }
 
 # -- deploy --------------------------------------------------------------------
-foreach ($f in 'TransferTargetShim.dll','WeiLaunch.exe',"$Ns.winmd",'shim.ps1') {
+$payload = @('TransferTargetShim.dll','shim.ps1')
+if (-not $isArm64) { $payload += 'WeiLaunch.exe', "$Ns.winmd" }   # ARM64 mode: no launcher, no metadata
+foreach ($f in $payload) {
     if (-not (Test-Path (Join-Path $Here $f))) { throw "payload missing: $f (expected next to this script)" }
 }
 
@@ -86,34 +106,44 @@ New-Item -ItemType Directory -Force 'C:\TTShim' | Out-Null
 & icacls.exe 'C:\TTShim' /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null   # Users: modify
 
 New-Item -ItemType Directory -Force $InstallDir | Out-Null
-Copy-Item (Join-Path $Here 'WeiLaunch.exe') $InstallDir -Force
+if (-not $isArm64) { Copy-Item (Join-Path $Here 'WeiLaunch.exe') $InstallDir -Force }
 # keep the uninstaller + primitives with the install — the box can then clean
 # itself up even after the user deleted the zip (WeChatBridge's cleanup prompt
 # points at this copy)
 Copy-Item (Join-Path $Here 'Uninstall-CompatLayer.ps1'), (Join-Path $Here 'shim.ps1') $InstallDir -Force
 
-& $Shim -Action backup
-& $Shim -Action install-metadata -Stage $Here
-& $Shim -Action install-class -Stage $Here -InstallDir $InstallDir
-
-# persist state BEFORE touching IFEO so a mid-install failure never loses the backup
+# persist state BEFORE touching the registry so a mid-install failure never
+# loses the mode/backup record (install-class reads mode from this file)
 $state | ConvertTo-Json | Set-Content (Join-Path $InstallDir 'install-state.json') -Encoding UTF8
 
-foreach ($t in $Targets) {
-    $k = Join-Path $Ifeo $t
-    New-Item $k -Force | Out-Null
-    New-ItemProperty $k -Name Debugger -Value "`"$InstallDir\WeiLaunch.exe`"" -PropertyType String -Force | Out-Null
+& $Shim -Action backup
+if (-not $isArm64) { & $Shim -Action install-metadata -Stage $Here }
+& $Shim -Action install-class -Stage $Here -InstallDir $InstallDir
+
+if (-not $isArm64) {
+    foreach ($t in $Targets) {
+        $k = Join-Path $Ifeo $t
+        New-Item $k -Force | Out-Null
+        New-ItemProperty $k -Name Debugger -Value "`"$InstallDir\WeiLaunch.exe`"" -PropertyType String -Force | Out-Null
+    }
 }
 
-# watchdog: runs as SYSTEM at every boot. Two duties — self-remove the whole
-# layer once the OS grows the real API (build >= 26100), and strip dangling
-# IFEO hooks if our binaries were ever deleted without uninstalling first
-# (a Debugger pointing at a missing file would brick Weixin's launch chain).
+# watchdog: runs as SYSTEM at every boot.
+#   x64   -> self-removes the whole layer once the OS grows the real API
+#            (build >= 26100), and strips dangling IFEO hooks if our binaries
+#            were deleted without uninstalling (a dead Debugger bricks Weixin).
+#   ARM64 -> heals the class registrations if Windows Update rewrites them,
+#            and cleans up if the binaries are ever deleted.
 $guard = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$InstallDir\shim.ps1`" -Action guard -InstallDir `"$InstallDir`""
+$guardDesc = if ($isArm64) {
+    'WeChatBridge compat-layer watchdog (ARM64): keeps the TransferTarget class registration pointed at the shim.'
+} else {
+    'WeChatBridge compat-layer watchdog: self-removes on OS >=26100 or when binaries are missing.'
+}
 Register-ScheduledTask -TaskName 'WeChatBridge-CompatGuard' -Action $guard `
     -Trigger (New-ScheduledTaskTrigger -AtStartup) `
     -Principal (New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest) `
-    -Description 'WeChatBridge compat-layer watchdog: self-removes on OS >=26100 or when binaries are missing.' `
+    -Description $guardDesc `
     -Force | Out-Null
 
 # -- verify --------------------------------------------------------------------
@@ -122,11 +152,13 @@ foreach ($c in 'TransferTarget','TransferTargetWatcher','TransferTargetDiscovery
     $dll = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\WindowsRuntime\ActivatableClassId\$Ns.$c" -Name DllPath -ErrorAction SilentlyContinue).DllPath
     if ($dll -ne "$InstallDir\TransferTargetShim.dll") { $ok = $false; Write-Warning "class $c registration mismatch: $dll" }
 }
-foreach ($t in $Targets) {
-    $d = (Get-ItemProperty (Join-Path $Ifeo $t) -Name Debugger -ErrorAction SilentlyContinue).Debugger
-    if (-not $d) { $ok = $false; Write-Warning "IFEO missing for $t" }
+if (-not $isArm64) {
+    foreach ($t in $Targets) {
+        $d = (Get-ItemProperty (Join-Path $Ifeo $t) -Name Debugger -ErrorAction SilentlyContinue).Debugger
+        if (-not $d) { $ok = $false; Write-Warning "IFEO missing for $t" }
+    }
+    if (-not (Test-Path "$env:WINDIR\System32\WinMetadata\$Ns.TransferTargetWatcher.winmd")) { $ok = $false; Write-Warning 'winmd missing' }
 }
-if (-not (Test-Path "$env:WINDIR\System32\WinMetadata\$Ns.TransferTargetWatcher.winmd")) { $ok = $false; Write-Warning 'winmd missing' }
 if (-not (Get-ScheduledTask -TaskName 'WeChatBridge-CompatGuard' -ErrorAction SilentlyContinue)) { $ok = $false; Write-Warning 'watchdog task missing' }
 
 Write-Host ''

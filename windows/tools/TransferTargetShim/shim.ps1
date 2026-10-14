@@ -128,6 +128,90 @@ function Restore-ClassRoot {
 $IfeoRoot = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options'
 $IfeoTargets = 'Weixin.exe', 'shareSender.exe'
 
+# 'arm64' = ARM64 host running x64 WeChat under emulation (only the class
+# registration is repointed); 'x64' = the legacy full layer. install-state.json
+# wins over CPU sniffing because it also tells us what was actually installed.
+function Get-InstallMode {
+    $st = Join-Path $InstallDir 'install-state.json'
+    if (Test-Path $st) {
+        try { $m = (Get-Content $st -Raw -ErrorAction Stop | ConvertFrom-Json).mode; if ($m) { return $m } } catch { }
+    }
+    if (((Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue).Architecture) -eq 12) { 'arm64' } else { 'x64' }
+}
+
+# The 3 class keys pre-exist on >=26100, owned by TrustedInstaller — the parent
+# grant from Grant-ClassRoot does not reach them. Take over a single key just
+# long enough to write; returns the original SDDL for Restore-KeyAcl.
+function Take-OwnKey([string]$subKeyPath) {
+    Ensure-PrivType
+    $e = ''
+    [TTShim.Priv]::Enable('SeTakeOwnershipPrivilege', [ref]$e) | Out-Null
+    [TTShim.Priv]::Enable('SeRestorePrivilege', [ref]$e) | Out-Null
+    $admins = New-Object Security.Principal.SecurityIdentifier 'S-1-5-32-544'
+    $k = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($subKeyPath,
+        [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree,
+        [System.Security.AccessControl.RegistryRights]::TakeOwnership)
+    if (-not $k) { throw "cannot open $subKeyPath for TakeOwnership" }
+    $sddl = $k.GetAccessControl().Sddl
+    $acl = $k.GetAccessControl([System.Security.AccessControl.AccessControlSections]::None)
+    $acl.SetOwner($admins)
+    $k.SetAccessControl($acl); $k.Close()
+    $k = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($subKeyPath,
+        [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree,
+        [System.Security.AccessControl.RegistryRights]::ChangePermissions)
+    if ($k) {
+        $acl = $k.GetAccessControl()
+        $rule = New-Object Security.AccessControl.RegistryAccessRule($admins, 'FullControl',
+            [Security.AccessControl.InheritanceFlags]::ContainerInherit,
+            [Security.AccessControl.PropagationFlags]::None,
+            [Security.AccessControl.AccessControlType]::Allow)
+        $acl.AddAccessRule($rule)
+        $k.SetAccessControl($acl); $k.Close()
+    }
+    return $sddl
+}
+
+function Restore-KeyAcl([string]$subKeyPath, [string]$sddl) {
+    if (-not $sddl) { return }
+    $k = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($subKeyPath,
+        [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree,
+        [System.Security.AccessControl.RegistryRights]::ChangePermissions)
+    if (-not $k) { Write-Warning "cannot reopen $subKeyPath — ACL restore skipped"; return }
+    $sec = New-Object Security.AccessControl.RegistrySecurity
+    $sec.SetSecurityDescriptorSddlForm($sddl)
+    $k.SetAccessControl($sec); $k.Close()
+}
+
+# ARM64 mode bookkeeping: which values each class key originally had, so
+# uninstall/guard-cleanup can restore them exactly (incl. REG_EXPAND_SZ).
+$Arm64ClassBackup = Join-Path $Backup 'classes-arm64.json'
+$ClassValues = 'DllPath', 'ActivationType', 'Threading', 'TrustLevel'
+
+function Save-ClassValues([string]$regPsPath) {
+    $saved = [ordered]@{}
+    $item = Get-Item $regPsPath
+    $prop = Get-ItemProperty $regPsPath
+    foreach ($n in $ClassValues) {
+        if ($null -ne $prop.$n) { $saved[$n] = [ordered]@{ v = $prop.$n; k = $item.GetValueKind($n).ToString() } }
+    }
+    return $saved
+}
+
+function Restore-ClassValues([string]$subKeyPath, $saved) {
+    $k = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($subKeyPath, $true)
+    try {
+        foreach ($n in $ClassValues) {
+            if ($saved -and $null -ne $saved.$n) {
+                $kind = [Microsoft.Win32.RegistryValueKind]($saved.$n.k)
+                $v = if ($kind -eq 'DWord') { [int]$saved.$n.v } else { $saved.$n.v }
+                $k.SetValue($n, $v, $kind)
+            } else {
+                $k.DeleteValue($n, $false)
+            }
+        }
+    } finally { $k.Close() }
+}
+
 function Remove-OursIfeo {
     # Strip our Debugger values only — never adopt/remove a foreign hook.
     foreach ($t in $IfeoTargets) {
@@ -144,11 +228,40 @@ function Remove-OursIfeo {
 
 function Remove-CompatInstall {
     # winmd -> class registrations -> files, in that order.
-    Unlock-MetaDir
-    try {
-        foreach ($t in $Types) { Remove-Item (Join-Path $MetaDir "$Ns.$t.winmd") -Force -ErrorAction SilentlyContinue }
-    } finally { Lock-MetaDir }
-    if ($Activatable | Where-Object { Test-Path (Join-Path $ClassRoot "$Ns.$_") }) {
+    $mode = Get-InstallMode
+    if ($mode -ne 'arm64') {
+        Unlock-MetaDir
+        try {
+            foreach ($t in $Types) { Remove-Item (Join-Path $MetaDir "$Ns.$t.winmd") -Force -ErrorAction SilentlyContinue }
+        } finally { Lock-MetaDir }
+    }
+    if ($mode -eq 'arm64') {
+        # the class keys pre-date us — restore each one's original values and
+        # ACL instead of deleting the key (that would remove the OS's own
+        # registration). Falls back to deleting the values we manage when the
+        # install-time snapshot is missing.
+        $saved = $null
+        if (Test-Path $Arm64ClassBackup) { try { $saved = Get-Content $Arm64ClassBackup -Raw | ConvertFrom-Json } catch { } }
+        foreach ($c in $Activatable) {
+            $sub = Get-RegKeyPath $c
+            if (-not (Test-Path "HKLM:\$sub")) { continue }
+            $origSddl = Take-OwnKey $sub
+            $wantSddl = if ($saved -and $saved.$c -and $saved.$c.sddl) { $saved.$c.sddl } else { $origSddl }
+            try {
+                if ($saved -and $saved.$c -and $saved.$c.vals) {
+                    Restore-ClassValues $sub $saved.$c.vals
+                } else {
+                    # snapshot missing — never leave an empty key: point DllPath
+                    # back at the in-box implementation, known-correct on >=26100
+                    $k2 = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($sub, $true)
+                    try { $k2.SetValue('DllPath', '%SystemRoot%\system32\TransferTargets.dll', [Microsoft.Win32.RegistryValueKind]::ExpandString) }
+                    finally { $k2.Close() }
+                }
+            }
+            finally { Restore-KeyAcl $sub $wantSddl }
+        }
+    }
+    elseif ($Activatable | Where-Object { Test-Path (Join-Path $ClassRoot "$Ns.$_") }) {
         Grant-ClassRoot
         try {
             foreach ($c in $Activatable) { Remove-Item (Join-Path $ClassRoot "$Ns.$c") -Recurse -Force -ErrorAction SilentlyContinue }
@@ -185,16 +298,37 @@ switch ($Action) {
         New-Item -ItemType Directory -Force $InstallDir | Out-Null
         Copy-Item (Join-Path $Stage 'TransferTargetShim.dll') $InstallDir -Force
         $dll = Join-Path $InstallDir 'TransferTargetShim.dll'
+        $mode = Get-InstallMode
+        $orig = @{}
         Grant-ClassRoot
         try {
             foreach ($c in $Activatable) {
                 $k = Join-Path $ClassRoot "$Ns.$c"
-                if (-not (Test-Path $k)) { New-Item $k -Force | Out-Null }
-                New-ItemProperty $k -Name DllPath -Value $dll -PropertyType String -Force | Out-Null
-                New-ItemProperty $k -Name ActivationType -Value 0 -PropertyType DWord -Force | Out-Null
-                New-ItemProperty $k -Name Threading -Value 0 -PropertyType DWord -Force | Out-Null
-                New-ItemProperty $k -Name TrustLevel -Value 0 -PropertyType DWord -Force | Out-Null
+                $sub = Get-RegKeyPath $c
+                $sddl = $null
+                if (-not (Test-Path $k)) {
+                    New-Item $k -Force | Out-Null
+                } elseif ($mode -eq 'arm64') {
+                    # pre-existing TrustedInstaller-owned key: snapshot values +
+                    # ACL first, take it over, then put the original ACL back
+                    # ('vals' not 'values' — Hashtable.Values would shadow it)
+                    $orig[$c] = [ordered]@{ sddl = ''; vals = (Save-ClassValues $k) }
+                    $orig[$c].sddl = Take-OwnKey $sub
+                    $sddl = $orig[$c].sddl
+                }
+                try {
+                    # keep a pre-existing DllPath's kind (REG_EXPAND_SZ) so the
+                    # restored system registration stays byte-faithful
+                    $dllKind = if ($orig[$c] -and $orig[$c].vals.DllPath) { $orig[$c].vals.DllPath.k } else { 'String' }
+                    New-ItemProperty $k -Name DllPath -Value $dll -PropertyType $dllKind -Force | Out-Null
+                    New-ItemProperty $k -Name ActivationType -Value 0 -PropertyType DWord -Force | Out-Null
+                    New-ItemProperty $k -Name Threading -Value 0 -PropertyType DWord -Force | Out-Null
+                    New-ItemProperty $k -Name TrustLevel -Value 0 -PropertyType DWord -Force | Out-Null
+                } finally {
+                    if ($sddl) { Restore-KeyAcl $sub $sddl }
+                }
             }
+            if ($mode -eq 'arm64') { $orig | ConvertTo-Json -Depth 4 | Set-Content $Arm64ClassBackup -Encoding UTF8 }
         } finally { Restore-ClassRoot }
         "class registration ok -> $dll"
     }
@@ -203,13 +337,47 @@ switch ($Action) {
         'uninstalled'
     }
     'guard' {
-        # Boot-time watchdog (scheduled task, SYSTEM). Two self-disable paths:
-        #  - OS upgraded to >=26100: the real API exists -> full removal so our
-        #    registrations can never shadow it (WeiLaunch also stops patching)
-        #  - binaries deleted out from under us: a dangling IFEO Debugger would
-        #    brick Weixin's launch chain -> strip just the hooks
+        # Boot-time watchdog (scheduled task, SYSTEM). Modes:
+        #  x64   - OS upgraded to >=26100: the real API exists -> full removal
+        #          so our registrations can never shadow it; binaries deleted
+        #          -> strip just the dangling IFEO hooks (a dead Debugger
+        #          would brick Weixin's launch chain)
+        #  ARM64 - the layer IS the fix (x64 WeChat can never load the ARM64
+        #          system DLL), so >=26100 does NOT self-remove; instead heal
+        #          the class registration if an OS update rewrote it, and
+        #          clean up if the binaries were deleted
         $build = [int](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').CurrentBuild
-        if ($build -ge 26100) {
+        $mode = Get-InstallMode
+        if ($mode -eq 'arm64') {
+            $dll = Join-Path $InstallDir 'TransferTargetShim.dll'
+            if (-not (Test-Path $dll)) {
+                "guard: shim binary missing under $InstallDir — restoring original class registrations"
+                Remove-CompatInstall
+                Unregister-ScheduledTask -TaskName 'WeChatBridge-CompatGuard' -Confirm:$false -ErrorAction SilentlyContinue
+                Remove-Item 'C:\TTShim' -Recurse -Force -ErrorAction SilentlyContinue
+            } else {
+                $stale = @($Activatable | Where-Object {
+                    (Get-ItemProperty (Join-Path $ClassRoot "$Ns.$_") -Name DllPath -ErrorAction SilentlyContinue).DllPath -ne $dll
+                })
+                if ($stale) {
+                    Grant-ClassRoot
+                    try {
+                        foreach ($c in $stale) {
+                            $sub = Get-RegKeyPath $c
+                            $sddl = Take-OwnKey $sub
+                            try {
+                                $k = Join-Path $ClassRoot "$Ns.$c"
+                                New-ItemProperty $k -Name DllPath -Value $dll -PropertyType ExpandString -Force | Out-Null
+                                New-ItemProperty $k -Name ActivationType -Value 0 -PropertyType DWord -Force | Out-Null
+                                New-ItemProperty $k -Name Threading -Value 0 -PropertyType DWord -Force | Out-Null
+                                New-ItemProperty $k -Name TrustLevel -Value 0 -PropertyType DWord -Force | Out-Null
+                            } finally { Restore-KeyAcl $sub $sddl }
+                        }
+                    } finally { Restore-ClassRoot }
+                    "guard: healed class registration ($($stale -join ', '))"
+                } else { 'guard: healthy' }
+            }
+        } elseif ($build -ge 26100) {
             "guard: OS build $build >= 26100 — removing compat layer"
             Remove-OursIfeo
             Remove-CompatInstall

@@ -4,7 +4,7 @@
 param(
     [string]$Version = '1.0.0',
     [string]$OutDir = '',
-    [string]$SigningThumbprint = '40ED85A6287A88A950D0FEE9EA3C9DBC032358CD'
+    [string]$SigningThumbprint = '5D4FA84DA21873846053259620653FB595E02761'
 )
 $ErrorActionPreference = 'Stop'
 $Here = $PSScriptRoot
