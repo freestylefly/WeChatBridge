@@ -6,7 +6,7 @@
 ## 0. 前置条件
 
 - 构建机：Windows + .NET 10 SDK + Windows SDK（`signtool`/`makepri`/`makeappx`）+ WiX 6.0.2 及 UI/Util/BootstrapperApplications/Netfx 扩展（`wix extension add --global` 到 `~\.wix\extensions`，或设 `WECHATBRIDGE_WIXEXT`）
-- 签名证书：开发期 `CurrentUser\My\<thumbprint>`（默认 `40ED85A6287A88A950D0FEE9EA3C9DBC032358CD`）；正式期走 SignPath（§4）
+- 签名证书：开发期 `CurrentUser\My\<thumbprint>`（默认 `5D4FA84DA21873846053259620653FB595E02761`；旧证书 `40ED85A6…` 私钥已丢失，新包一律用新证书）；正式期走 SignPath（§4）
 - 推送 GitHub 需代理：`git -c http.proxy=http://127.0.0.1:7897 push mine`；`gh` 同理加 `HTTPS_PROXY`
 
 ## 1. 版本节奏（三处版本，必须对齐）
