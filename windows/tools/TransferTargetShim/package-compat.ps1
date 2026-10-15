@@ -1,4 +1,4 @@
-# Build and assemble the standalone compat-layer distribution zip.
+﻿# Build and assemble the standalone compat-layer distribution zip.
 #   .\package-compat.ps1 [-Version 1.0.0]
 [CmdletBinding()]
 param(
@@ -19,7 +19,10 @@ try {
 } finally { Pop-Location }
 
 $bin = Join-Path $Here 'obj\bin'
-$stage = Join-Path $OutDir "WeChatBridge-WeixinCompat-$Version"
+# The zip carries a Chinese-named top folder so downloaders can recognise
+# the compat layer at a glance after extraction.
+$stageRoot = Join-Path $OutDir "WeChatBridge-兼容层-$Version"
+$stage = Join-Path $stageRoot "微信流兼容层-$Version"
 $payload = @(
     "$bin\TransferTargetShim.dll",
     "$bin\WeiLaunch.exe",
@@ -33,7 +36,7 @@ $payload = @(
 )
 foreach ($f in $payload) { if (-not (Test-Path $f)) { throw "missing payload: $f" } }
 
-Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item $stageRoot -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $stage | Out-Null
 Copy-Item $payload $stage
 
@@ -57,8 +60,8 @@ if ($signtool -and $cert) {
     Write-Warning "skipping signing (signtool/cert '$SigningThumbprint' not found) — zip will contain UNSIGNED binaries"
 }
 
-$zip = "$stage.zip"
+$zip = "$stageRoot.zip"
 Remove-Item $zip -Force -ErrorAction SilentlyContinue
-Compress-Archive -Path "$stage\*" -DestinationPath $zip
+Compress-Archive -Path $stage -DestinationPath $zip
 Write-Host "Built $zip"
 Get-ChildItem $zip | Select-Object Name, Length

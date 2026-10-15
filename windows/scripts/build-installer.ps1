@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string]$Version = '1.0.9',
     [string]$DistDirectory = (Join-Path $PSScriptRoot '..\artifacts\dist'),
@@ -148,4 +148,14 @@ if (Get-ChildItem $payload -Recurse -File | Where-Object Extension -in '.pfx','.
 Get-ChildItem $DistDirectory -Filter '*.wixpdb' | Move-Item -Destination $buildDirectory -Force
 $hashes = foreach ($file in @($trustMsi, $msi, $setup)) { (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash + '  ' + [IO.Path]::GetFileName($file) }
 $hashes | Set-Content -LiteralPath (Join-Path $DistDirectory 'SHA256SUMS.txt') -Encoding ascii
+
+# Distribution zip: the Setup.exe bundle wrapped in a top-level folder so the
+# download is a plain zip everywhere it's shared (Feishu attachment, chat, etc.)
+$zipStage = Join-Path $buildDirectory "zipstage\WeChatBridge-$Version-Windows安装包"
+New-Item -ItemType Directory -Path $zipStage -Force | Out-Null
+Copy-Item -LiteralPath $setup, $msi, $trustMsi, (Join-Path $DistDirectory 'SHA256SUMS.txt') -Destination $zipStage -Force
+$distZip = Join-Path ([IO.Path]::GetDirectoryName($DistDirectory)) "WeChatBridge-$Version-Windows.zip"
+Remove-Item -LiteralPath $distZip -Force -ErrorAction SilentlyContinue
+Compress-Archive -LiteralPath $zipStage -DestinationPath $distZip
 Write-Output "Offline installer: $setup"
+Write-Output "Distribution zip:   $distZip"

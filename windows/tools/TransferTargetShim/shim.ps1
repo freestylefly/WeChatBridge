@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory)][ValidateSet('backup', 'install-metadata', 'install-class', 'uninstall', 'status', 'guard')]
     [string]$Action,
     [string]$Stage = 'C:\TTShim\stage',
