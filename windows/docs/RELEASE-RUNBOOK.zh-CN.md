@@ -35,6 +35,7 @@
 - `WeChatBridge-<X.Y.Z>-Windows.msi`（主 MSI）
 - `WeChatBridge-<X.Y.Z>-CertificateTrust.msi`（证书信任 MSI：leaf 只进 `LocalMachine\TrustedPeople`，**不写 Root 存储**；签名链已公开受信时完全跳过导入）
 - `SHA256SUMS.txt`（自动产出，覆盖上述三件）
+- `WeChatBridge-<X.Y.Z>-*.zip`（分发用：每个产物单独一个 zip，内含该文件 + SHA256SUMS）
 
 自检（构建脚本已含）：签名 Status=Valid + 时间戳存在 + 五个应用文件版本一致 + payload 文件齐全。额外抽查：
 

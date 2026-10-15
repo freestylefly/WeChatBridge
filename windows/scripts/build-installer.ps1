@@ -149,13 +149,20 @@ Get-ChildItem $DistDirectory -Filter '*.wixpdb' | Move-Item -Destination $buildD
 $hashes = foreach ($file in @($trustMsi, $msi, $setup)) { (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash + '  ' + [IO.Path]::GetFileName($file) }
 $hashes | Set-Content -LiteralPath (Join-Path $DistDirectory 'SHA256SUMS.txt') -Encoding ascii
 
-# Distribution zip: the Setup.exe bundle wrapped in a top-level folder so the
-# download is a plain zip everywhere it's shared (Feishu attachment, chat, etc.)
-$zipStage = Join-Path $buildDirectory "zipstage\WeChatBridge-$Version-Windows安装包"
-New-Item -ItemType Directory -Path $zipStage -Force | Out-Null
-Copy-Item -LiteralPath $setup, $msi, $trustMsi, (Join-Path $DistDirectory 'SHA256SUMS.txt') -Destination $zipStage -Force
-$distZip = Join-Path ([IO.Path]::GetDirectoryName($DistDirectory)) "WeChatBridge-$Version-Windows.zip"
-Remove-Item -LiteralPath $distZip -Force -ErrorAction SilentlyContinue
-Compress-Archive -LiteralPath $zipStage -DestinationPath $distZip
+# Distribution zips: each artifact in its own zip so every download stays a
+# plain zip (Feishu attachment, chat, etc.) and nobody pulls a 120MB bundle
+# just for the Setup.exe.
+$distRoot = [IO.Path]::GetDirectoryName($DistDirectory)
+$zipStageRoot = Join-Path $buildDirectory 'zipstage'
+foreach ($file in @($setup, $msi, $trustMsi)) {
+    $base = [IO.Path]::GetFileNameWithoutExtension($file)
+    $zipStage = Join-Path $zipStageRoot $base
+    Remove-Item -LiteralPath $zipStage -Recurse -Force -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Path $zipStage -Force | Out-Null
+    Copy-Item -LiteralPath $file, (Join-Path $DistDirectory 'SHA256SUMS.txt') -Destination $zipStage -Force
+    $distZip = Join-Path $distRoot "$base.zip"
+    Remove-Item -LiteralPath $distZip -Force -ErrorAction SilentlyContinue
+    Compress-Archive -LiteralPath $zipStage -DestinationPath $distZip
+    Write-Output "Distribution zip:   $distZip"
+}
 Write-Output "Offline installer: $setup"
-Write-Output "Distribution zip:   $distZip"
