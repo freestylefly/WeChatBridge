@@ -151,8 +151,12 @@ $hashes | Set-Content -LiteralPath (Join-Path $DistDirectory 'SHA256SUMS.txt') -
 
 # Distribution zips: each artifact in its own zip so every download stays a
 # plain zip (Feishu attachment, chat, etc.) and nobody pulls a 120MB bundle
-# just for the Setup.exe.
+# just for the Setup.exe. All zips land in one release folder so the dist
+# root stays tidy and the whole folder can be handed off as-is.
 $distRoot = [IO.Path]::GetDirectoryName($DistDirectory)
+$releaseFolder = Join-Path $distRoot "WeChatBridge-$Version-Windows发布包"
+Remove-Item -LiteralPath $releaseFolder -Recurse -Force -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Path $releaseFolder -Force | Out-Null
 $zipStageRoot = Join-Path $buildDirectory 'zipstage'
 foreach ($file in @($setup, $msi, $trustMsi)) {
     $base = [IO.Path]::GetFileNameWithoutExtension($file)
@@ -160,9 +164,10 @@ foreach ($file in @($setup, $msi, $trustMsi)) {
     Remove-Item -LiteralPath $zipStage -Recurse -Force -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Path $zipStage -Force | Out-Null
     Copy-Item -LiteralPath $file, (Join-Path $DistDirectory 'SHA256SUMS.txt') -Destination $zipStage -Force
-    $distZip = Join-Path $distRoot "$base.zip"
+    $distZip = Join-Path $releaseFolder "$base.zip"
     Remove-Item -LiteralPath $distZip -Force -ErrorAction SilentlyContinue
     Compress-Archive -LiteralPath $zipStage -DestinationPath $distZip
     Write-Output "Distribution zip:   $distZip"
 }
+Write-Output "Release folder:    $releaseFolder"
 Write-Output "Offline installer: $setup"
