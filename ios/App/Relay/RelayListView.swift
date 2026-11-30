@@ -58,6 +58,14 @@ struct RelayListView: View {
         }
     }
 
+    private var undeliveredCount: Int {
+        store.visibleEntries.filter { !$0.isDelivered }.count
+    }
+
+    private var isEmptyState: Bool {
+        store.visibleEntries.isEmpty && store.collections.isEmpty
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             // Bound only while editing: a live selection swallows taps that
@@ -65,14 +73,17 @@ struct RelayListView: View {
             List(selection: editMode.isEditing ? $selection : nil) {
                 if !store.failures.isEmpty {
                     FailureBanner(failures: store.failures) { store.failures = [] }
-                        .relayCardRow()
+                        .relayCardRow(
+                            fill: BridgeColor.surface,
+                            borderColor: BridgeColor.amber.opacity(0.32)
+                        )
                 }
                 if sources.count > 1 {
                     SourceBar(sources: sources, selection: $source)
                         .selectionDisabled()
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                        .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
                 }
                 // Collections gather WeChat chats only.
                 if filter != .undelivered, activeSource == nil || activeSource == ShareSource.wechat {
@@ -87,7 +98,10 @@ struct RelayListView: View {
                             }
                         }
                         .selectionDisabled()
-                        .relayCardRow()
+                        .relayCardRow(
+                            fill: BridgeColor.surface,
+                            borderColor: BridgeColor.brand.opacity(0.24)
+                        )
                     }
                 }
                 ForEach(rows) { entry in
@@ -104,15 +118,20 @@ struct RelayListView: View {
                     }
                     .swipeActions(edge: .leading) {
                         Button { delivering = DeliverySelection(batchIDs: [entry.id]) } label: { Label("投递", systemImage: "paperplane") }
-                            .tint(.accentColor)
+                            .tint(BridgeColor.brand)
                     }
                 }
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .background(Color(.systemGroupedBackground))
+            .background(BridgeColor.canvas)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if !isEmptyState {
+                    FilterPillBar(filter: $filter, undeliveredCount: undeliveredCount)
+                }
+            }
             .overlay {
-                if store.visibleEntries.isEmpty && store.collections.isEmpty {
+                if isEmptyState {
                     EmptyRelayView { showsOnboarding = true }
                 }
             }
@@ -121,12 +140,6 @@ struct RelayListView: View {
                 RelayDetailView(batchID: id)
             }
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Picker("筛选", selection: $filter) {
-                        ForEach(RelayFilter.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.menu)
-                }
                 ToolbarItem(placement: .topBarTrailing) {
                     EditButton().disabled(store.visibleEntries.isEmpty)
                 }
@@ -265,6 +278,63 @@ struct RelayListView: View {
     }
 }
 
+/// Floating Liquid Glass segmented capsule for switching relay status filters.
+private struct FilterPillBar: View {
+    @Binding var filter: RelayFilter
+    let undeliveredCount: Int
+    @Namespace private var pillNamespace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        BridgeGlassGroup {
+            HStack(spacing: 4) {
+                ForEach(RelayFilter.allCases) { item in
+                    let isSelected = filter == item
+                    Button {
+                        withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.82)) {
+                            filter = item
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text(item.rawValue)
+                                .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                            if item == .undelivered && undeliveredCount > 0 {
+                                Text("\(undeliveredCount)")
+                                    .font(.caption2.weight(.bold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(isSelected ? Color.white : BridgeColor.brandDeep)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(
+                                        isSelected ? Color.white.opacity(0.24) : BridgeColor.brandSoft,
+                                        in: Capsule()
+                                    )
+                            }
+                        }
+                        .foregroundStyle(isSelected ? Color.white : Color.primary.opacity(0.8))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background {
+                            if isSelected {
+                                Capsule()
+                                    .fill(BridgeColor.brand)
+                                    .matchedGeometryEffect(id: "relayFilterPill", in: pillNamespace)
+                            }
+                        }
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(4)
+            .bridgeGlassCapsule(interactive: true)
+        }
+        .padding(.horizontal, BridgeSpacing.md)
+        .padding(.top, BridgeSpacing.xs)
+        .padding(.bottom, BridgeSpacing.sm)
+    }
+}
+
 /// One chip per app that shared something, with how many items each.
 private struct SourceBar: View {
     let sources: [(name: String, count: Int)]
@@ -280,21 +350,28 @@ private struct SourceBar: View {
                     }
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, BridgeSpacing.md)
         }
     }
 
     private func chip(_ title: String, count: Int, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 4) {
+            HStack(spacing: 5) {
                 Text(title)
-                Text("\(count)").foregroundStyle(selected ? Color.white.opacity(0.8) : Color.secondary)
+                Text("\(count)")
+                    .font(.caption.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(selected ? Color.white.opacity(0.85) : Color.secondary)
             }
             .font(.subheadline.weight(.medium))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 13)
+            .padding(.vertical, 7)
             .foregroundStyle(selected ? Color.white : Color.primary)
-            .background(selected ? Color.accentColor : Color(.secondarySystemGroupedBackground), in: Capsule())
+            .background(selected ? BridgeColor.brand : BridgeColor.surface, in: Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(selected ? Color.clear : BridgeColor.hairline, lineWidth: 0.75)
+            )
         }
         .buttonStyle(.borderless)
     }
@@ -305,20 +382,38 @@ private struct FailureBanner: View {
     let dismiss: () -> Void
 
     var body: some View {
-        HStack(alignment: .top) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("有 \(failures.count) 次分享没有保存成功").font(.subheadline.weight(.semibold))
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(BridgeColor.amber)
+                .frame(width: 34, height: 34)
+                .background(
+                    BridgeColor.amberSoft,
+                    in: RoundedRectangle(cornerRadius: BridgeRadius.badge, style: .continuous)
+                )
+            VStack(alignment: .leading, spacing: 3) {
+                Text("有 \(failures.count) 次分享没有保存成功")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
                 if let last = failures.last {
-                    Text(last.message).font(.footnote).foregroundStyle(.secondary)
+                    Text(last.message)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Spacer()
-            Button(action: dismiss) { Image(systemName: "xmark") }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("关闭")
+            Spacer(minLength: 8)
+            Button(action: dismiss) {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 26, height: 26)
+                    .background(BridgeColor.surfaceSecondary, in: Circle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("关闭")
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 2)
     }
 }
 
@@ -326,23 +421,66 @@ private struct EmptyRelayView: View {
     let showGuide: () -> Void
 
     var body: some View {
-        VStack(spacing: 14) {
-            Image(systemName: "tray.and.arrow.down.fill")
-                .font(.system(size: 38))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 88, height: 88)
-                .background(Color.accentColor.opacity(0.12), in: Circle())
-            Text("还没有收到聊天记录").font(.title3.weight(.semibold))
-            Text("在聊天 App 里多选消息，转发到「信息桥」，就会出现在这里。Safari、X 等应用里的链接也可以分享进来。")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            Button("怎么分享过来", action: showGuide)
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .padding(.top, 4)
+        ZStack {
+            BridgeAmbientBackdrop()
+            VStack(spacing: BridgeSpacing.lg) {
+                ZStack {
+                    Circle()
+                        .fill(BridgeColor.brandMist)
+                        .frame(width: 112, height: 112)
+                    Circle()
+                        .fill(BridgeColor.brandSoft)
+                        .frame(width: 84, height: 84)
+                        .overlay(
+                            Circle()
+                                .strokeBorder(BridgeColor.brand.opacity(0.18), lineWidth: 1)
+                        )
+                    Image(systemName: "tray.and.arrow.down.fill")
+                        .font(.system(size: 34, weight: .semibold))
+                        .foregroundStyle(BridgeColor.brand)
+                }
+
+                VStack(spacing: 8) {
+                    Text("还没有收到聊天记录")
+                        .font(.title3.weight(.bold))
+                        .foregroundStyle(.primary)
+                    Text("在微信多选消息转发到「信息桥」，或从 Safari、X 分享链接进来，都会汇总在这里。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+
+                VStack(alignment: .leading, spacing: 11) {
+                    stepRow(1, "在微信聊天里多选消息，点「转发」")
+                    stepRow(2, "在分享面板里选择「信息桥」")
+                    stepRow(3, "回到中转站，一键投递给 AI 或笔记")
+                }
+                .padding(BridgeSpacing.md)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .bridgeCard(cornerRadius: BridgeRadius.card)
+
+                Button(action: showGuide) {
+                    Label("怎么分享过来", systemImage: "sparkles")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(BridgePrimaryCapsuleButtonStyle())
+            }
+            .padding(.horizontal, BridgeSpacing.xl)
+            .frame(maxWidth: 420)
         }
-        .padding(32)
+    }
+
+    private func stepRow(_ number: Int, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text("\(number)")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(Color.white)
+                .frame(width: 20, height: 20)
+                .background(BridgeColor.brand, in: Circle())
+            Text(text)
+                .font(.subheadline)
+                .foregroundStyle(.primary)
+        }
     }
 }
 
@@ -351,15 +489,32 @@ private struct UndoToast: View {
     let undo: () -> Void
 
     var body: some View {
-        HStack {
-            Text("已删除 \(count) 条")
-            Spacer()
-            Button("撤销", action: undo).bold()
+        BridgeGlassGroup {
+            HStack(spacing: 12) {
+                Image(systemName: "trash.slash.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Text("已删除 \(count) 条")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
+                Spacer(minLength: 8)
+                Button(action: undo) {
+                    Text("撤销")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .background(BridgeColor.brand, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.leading, 18)
+            .padding(.trailing, 8)
+            .padding(.vertical, 8)
+            .bridgeGlassCapsule()
         }
-        .padding()
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-        .padding(.horizontal)
-        .padding(.bottom, 8)
+        .padding(.horizontal, BridgeSpacing.md)
+        .padding(.bottom, BridgeSpacing.sm)
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 }

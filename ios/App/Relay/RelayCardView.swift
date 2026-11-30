@@ -8,25 +8,33 @@ struct RelayCardView: View {
     var startCollecting: (() -> Void)?
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: 13) {
             KindBadge(kind: entry.summary?.kind)
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(entry.summary?.title ?? entry.batch.items.first?.displayName ?? "聊天记录")
                         .font(.headline)
+                        .foregroundStyle(.primary)
                         .lineLimit(1)
                     Spacer(minLength: 4)
                     StatusTag(entry: entry, collecting: collecting)
                 }
                 if let summary = entry.summary {
-                    ForEach(Self.previewLines(summary), id: \.self) { line in
-                        Text(line).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(Self.previewLines(summary), id: \.self) { line in
+                            Text(line)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
                     }
                     HStack(spacing: 6) {
                         // Where it came from leads: the list is filtered by it.
                         Text([summary.source, Self.counts(summary)].filter { !$0.isEmpty }.joined(separator: " · "))
-                        Spacer()
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
                         Text(RelayFormat.range(summary.start, summary.end) ?? "收到于 \(RelayFormat.day(entry.batch.createdAt))")
+                            .lineLimit(1)
                     }
                     .font(.caption)
                     .foregroundStyle(.tertiary)
@@ -35,11 +43,12 @@ struct RelayCardView: View {
                     ProgressView().controlSize(.small)
                 }
                 if let startCollecting, !collecting, entry.summary?.hitsForwardLimit == true {
-                    ForwardLimitHint(action: startCollecting).padding(.top, 4)
+                    ForwardLimitHint(action: startCollecting)
+                        .padding(.top, 4)
                 }
             }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 4)
     }
 }
 
@@ -50,17 +59,27 @@ private struct ForwardLimitHint: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                Image(systemName: "exclamationmark.circle.fill")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(BridgeColor.amber)
                 // Per-run colours: a button label is otherwise tinted throughout.
                 (Text("正好 \(SearchAnchor.forwardLimit) 条，微信一次最多转 \(SearchAnchor.forwardLimit) 条。还有前后的消息？").foregroundColor(.primary)
-                    + Text("分批收集").bold().foregroundColor(.accentColor))
+                    + Text("分批收集").bold().foregroundColor(BridgeColor.brandDeep))
                     .font(.caption)
                     .multilineTextAlignment(.leading)
             }
-            .padding(8)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 9)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.yellow.opacity(0.18), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(
+                BridgeColor.amberSoft,
+                in: RoundedRectangle(cornerRadius: BridgeRadius.innerCard, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: BridgeRadius.innerCard, style: .continuous)
+                    .strokeBorder(BridgeColor.amber.opacity(0.24), lineWidth: 0.75)
+            )
         }
         // Its own tap target inside the row's navigation link.
         .buttonStyle(.borderless)
@@ -73,17 +92,19 @@ private struct KindBadge: View {
 
     var body: some View {
         let (symbol, color): (String, Color) = switch kind {
-        case .chat: ("bubble.left.and.bubble.right.fill", .accentColor)
-        case .text: ("doc.plaintext.fill", .blue)
-        case .link: ("link", .teal)
-        case .files: ("exclamationmark.triangle.fill", .orange)
+        case .chat: ("bubble.left.and.bubble.right.fill", BridgeColor.brand)
+        case .text: ("doc.plaintext.fill", BridgeColor.brandDeep)
+        case .link: ("link", BridgeColor.jade)
+        case .files: ("exclamationmark.triangle.fill", BridgeColor.amber)
         case nil: ("tray.fill", .secondary)
         }
+        let shape = RoundedRectangle(cornerRadius: BridgeRadius.badge, style: .continuous)
         Image(systemName: symbol)
-            .font(.system(size: 15, weight: .semibold))
+            .font(.system(size: 16, weight: .semibold))
             .foregroundStyle(color)
-            .frame(width: 34, height: 34)
-            .background(color.opacity(0.13), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .frame(width: 38, height: 38)
+            .background(color.opacity(0.12), in: shape)
+            .overlay(shape.strokeBorder(color.opacity(0.10), lineWidth: 0.6))
     }
 }
 
@@ -122,41 +143,47 @@ private struct StatusTag: View {
     let collecting: Bool
 
     var body: some View {
-        let (text, color): (String, Color) = {
-            if entry.summary?.parseFailed == true { return ("解析失败", .orange) }
-            if collecting { return ("收集中", .purple) }
-            if entry.isDelivered { return (entry.batch.targetName.map { "已投递 · \($0)" } ?? "已投递", .secondary) }
-            // Undelivered is the normal state and gets no tag.
-            return ("", .clear)
-        }()
-        if !text.isEmpty {
-            tag(text, color: color)
+        if entry.summary?.parseFailed == true {
+            tag("解析失败", foreground: BridgeColor.amber, background: BridgeColor.amberSoft, border: BridgeColor.amber.opacity(0.20))
+        } else if collecting {
+            tag("收集中", foreground: BridgeColor.brandDeep, background: BridgeColor.brandSoft, border: BridgeColor.brand.opacity(0.18))
+        } else if entry.isDelivered {
+            let label = entry.batch.targetName.map { "已投递 · \($0)" } ?? "已投递"
+            tag(label, foreground: .secondary, background: BridgeColor.surfaceSecondary, border: BridgeColor.hairline)
         }
     }
 
-    private func tag(_ text: String, color: Color) -> some View {
+    private func tag(_ text: String, foreground: Color, background: Color, border: Color) -> some View {
         Text(text)
-            .font(.caption2.weight(.medium))
+            .font(.caption2.weight(.semibold))
             .lineLimit(1)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .foregroundStyle(color)
-            .background(color.opacity(0.12), in: Capsule())
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .foregroundStyle(foreground)
+            .background(background, in: Capsule())
+            .overlay(Capsule().strokeBorder(border, lineWidth: 0.6))
     }
 }
 
 extension View {
-    /// The relay's card look inside a plain List: a rounded tile on the
-    /// grouped background, drawn as the row background so the disclosure
-    /// chevron and edit-mode checkmarks sit inside it.
-    func relayCardRow() -> some View {
+    /// The relay's card look inside a plain List: an opaque crisp card on the
+    /// canvas background, drawn as the row background so the disclosure chevron
+    /// and edit-mode checkmarks sit neatly inside it.
+    func relayCardRow(
+        fill: Color = BridgeColor.surface,
+        borderColor: Color = BridgeColor.hairline
+    ) -> some View {
         listRowBackground(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color(.secondarySystemGroupedBackground))
-                .padding(.vertical, 5)
+            Color.clear
+                .bridgeCard(
+                    cornerRadius: BridgeRadius.card,
+                    fill: fill,
+                    borderColor: borderColor
+                )
+                .padding(.vertical, 6)
                 .padding(.horizontal, 16)
         )
-        .listRowInsets(EdgeInsets(top: 10, leading: 30, bottom: 10, trailing: 30))
+        .listRowInsets(EdgeInsets(top: 14, leading: 32, bottom: 14, trailing: 32))
         .listRowSeparator(.hidden)
     }
 }
@@ -169,41 +196,97 @@ struct CollectionCardView: View {
     let deliver: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             header
-            // Styled buttons keep their own tap targets inside the row's link.
+            statusStrip
+            // Borderless buttons keep their own tap targets inside the row's NavigationLink.
             HStack(spacing: 10) {
                 Button(action: continueCollecting) {
-                    Label("继续收集", systemImage: "plus.square.on.square").frame(maxWidth: .infinity)
+                    Label("继续收集", systemImage: "plus.square.on.square")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(BridgeColor.brandDeep)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(BridgeColor.brandSoft, in: Capsule())
+                        .overlay(Capsule().strokeBorder(BridgeColor.brand.opacity(0.18), lineWidth: 0.75))
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.borderless)
+
                 Button(action: deliver) {
-                    Label("完成并投递", systemImage: "paperplane.fill").frame(maxWidth: .infinity)
+                    Label("完成并投递", systemImage: "paperplane.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(BridgeColor.brand, in: Capsule())
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.borderless)
             }
-            .controlSize(.small)
-            .font(.subheadline.weight(.medium))
         }
         .padding(.vertical, 4)
     }
 
     private var header: some View {
-        HStack(spacing: 12) {
+        let shape = RoundedRectangle(cornerRadius: BridgeRadius.badge, style: .continuous)
+        return HStack(spacing: 13) {
             Image(systemName: "square.stack.3d.up.fill")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.purple)
-                .frame(width: 34, height: 34)
-                .background(Color.purple.opacity(0.13), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(BridgeColor.brand)
+                .frame(width: 38, height: 38)
+                .background(BridgeColor.brandSoft, in: shape)
+                .overlay(shape.strokeBorder(BridgeColor.brand.opacity(0.14), lineWidth: 0.6))
             VStack(alignment: .leading, spacing: 4) {
-                Text(collection.name.isEmpty ? "未命名收集" : collection.name).font(.headline)
+                Text(collection.name.isEmpty ? "未命名收集" : collection.name)
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
                 Text(line)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
-            Spacer()
-            Image(systemName: "pin.fill").font(.caption).foregroundStyle(.secondary)
+            Spacer(minLength: 6)
+            HStack(spacing: 3) {
+                Image(systemName: "pin.fill")
+                Text("置顶")
+            }
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(BridgeColor.brandDeep)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(BridgeColor.brandSoft, in: Capsule())
         }
+    }
+
+    private var statusStrip: some View {
+        let anchor = store.lastBatch(of: collection)?.summary?.anchor
+        return HStack(spacing: 7) {
+            Image(systemName: anchor == nil ? "sparkles" : "bookmark.fill")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(BridgeColor.brand)
+            if let anchor {
+                Text("上一批定位：\(anchor)")
+                    .font(.caption)
+                    .foregroundStyle(BridgeColor.brandDeep)
+                    .lineLimit(1)
+            } else {
+                Text("继续从微信分批转发即可自动合并到此收集")
+                    .font(.caption)
+                    .foregroundStyle(BridgeColor.brandDeep)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 8)
+        .background(
+            BridgeColor.brandMist,
+            in: RoundedRectangle(cornerRadius: BridgeRadius.innerCard, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: BridgeRadius.innerCard, style: .continuous)
+                .strokeBorder(BridgeColor.brand.opacity(0.14), lineWidth: 0.75)
+        )
     }
 
     /// `3 批 · 约 280 条 · 上一批 09:00–09:58`. 「约」: overlapping batches are

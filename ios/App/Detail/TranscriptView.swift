@@ -26,6 +26,7 @@ struct TranscriptView: View {
             }
             .padding()
         }
+        .background(BridgeColor.canvas)
         .fullScreenCover(item: $viewing) { ImageViewer(url: $0) }
         .quickLookPreview($previewURL)
     }
@@ -40,10 +41,14 @@ private struct DateDivider: View {
 
     var body: some View {
         Text(date, format: .dateTime.year().month().day().weekday())
-            .font(.caption)
+            .font(.caption2.weight(.medium))
             .foregroundStyle(.secondary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .background(BridgeColor.surface.opacity(0.88), in: Capsule())
+            .overlay(Capsule().strokeBorder(BridgeColor.hairline, lineWidth: 0.75))
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 4)
+            .padding(.vertical, 6)
     }
 }
 
@@ -55,13 +60,17 @@ private struct MessageRow: View {
     let openFile: (URL) -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .top, spacing: 9) {
             Avatar(name: record.sender).opacity(showsSender ? 1 : 0)
             VStack(alignment: .leading, spacing: 4) {
                 if showsSender {
                     HStack(spacing: 6) {
-                        Text(record.sender).font(.caption.weight(.semibold)).foregroundStyle(Avatar.color(for: record.sender))
-                        Text(record.date, format: .dateTime.hour().minute()).font(.caption2).foregroundStyle(.secondary)
+                        Text(record.sender)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(BridgeColor.senderColor(for: record.sender))
+                        Text(record.date, format: .dateTime.hour().minute())
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
                     }
                 }
                 ForEach(Array(MessageToken.tokenize(record.text).enumerated()), id: \.offset) { _, token in
@@ -80,15 +89,14 @@ private struct Avatar: View {
         Text(String(name.prefix(1)))
             .font(.footnote.weight(.semibold))
             .foregroundStyle(.white)
-            .frame(width: 32, height: 32)
-            .background(Self.color(for: name), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .frame(width: 34, height: 34)
+            .background(Self.color(for: name), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     /// Stable per name across launches (`hashValue` is reseeded each run), so
     /// a speaker keeps one colour for avatar and name.
     static func color(for name: String) -> Color {
-        let seed = name.unicodeScalars.reduce(UInt32(5381)) { ($0 &* 33) &+ $1.value }
-        return Color(hue: Double(seed % 360) / 360, saturation: 0.5, brightness: 0.72)
+        BridgeColor.senderColor(for: name)
     }
 }
 
@@ -97,14 +105,24 @@ private struct TokenView: View {
     let transcript: LoadedTranscript
     let openImage: (URL) -> Void
     let openFile: (URL) -> Void
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         switch token {
         case .text(let text):
+            let bubbleShape = RoundedRectangle(cornerRadius: 14, style: .continuous)
             Text(text)
+                .lineSpacing(2)
                 .textSelection(.enabled)
-                .padding(10)
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(BridgeColor.surface, in: bubbleShape)
+                .overlay(bubbleShape.strokeBorder(BridgeColor.hairline, lineWidth: 0.75))
+                .shadow(
+                    color: Color.black.opacity(colorScheme == .dark ? 0 : 0.035),
+                    radius: 6,
+                    y: 2
+                )
         case .image(let name):
             if let url = transcript.url(for: name), let image = Thumbnail.load(url, maxPixel: 600) {
                 let size = Self.displaySize(image.size)
@@ -116,9 +134,12 @@ private struct TokenView: View {
                         // A tile behind, so a tiny or transparent image is
                         // still a visible, tappable thing.
                         .frame(minWidth: 64, minHeight: 64)
-                        .background(Color(.tertiarySystemFill))
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+                        .background(BridgeColor.surfaceSecondary)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .strokeBorder(BridgeColor.hairline, lineWidth: 0.75)
+                        )
                 }
                 .accessibilityLabel("图片 \(name)")
             } else {
@@ -163,17 +184,30 @@ private struct Attachment: View {
     }
 
     static func label(symbol: String, title: String, subtitle: String) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: symbol).font(.title3).foregroundStyle(Color.accentColor).frame(width: 28)
+        HStack(spacing: 11) {
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(BridgeColor.brandDeep)
+                .frame(width: 36, height: 36)
+                .background(
+                    BridgeColor.brandSoft,
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                )
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.subheadline).lineLimit(2).multilineTextAlignment(.leading)
-                Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                Text(title)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
         }
         .foregroundStyle(.primary)
-        .padding(10)
-        .frame(maxWidth: 260, alignment: .leading)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(11)
+        .frame(maxWidth: 268, alignment: .leading)
+        .bridgeCard(cornerRadius: 14)
     }
 }
 
@@ -184,10 +218,15 @@ struct PlainTextView: View {
     var body: some View {
         ScrollView {
             Text(Self.linked(text))
+                .font(.body)
+                .lineSpacing(5)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding()
+                .padding(18)
+                .bridgeCard()
+                .padding(BridgeSpacing.md)
         }
+        .background(BridgeColor.canvas)
     }
 
     static func linked(_ text: String) -> AttributedString {
