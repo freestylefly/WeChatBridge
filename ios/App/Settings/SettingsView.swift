@@ -19,124 +19,36 @@ struct SettingsView: View {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
     }
 
+    private var activeTargetsPreview: [TargetProfile] {
+        Array(preferences.targets.prefix(5))
+    }
+
+    private let retentionOptions: [(days: Int, label: String)] = [
+        (1, "1天"),
+        (7, "7天"),
+        (30, "30天"),
+        (0, "一直保留"),
+    ]
+
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    brandHeaderCard
-                        .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
-                        .listRowBackground(Color.clear)
+            ZStack {
+                BridgeAmbientBackdrop()
+                ScrollView {
+                    VStack(spacing: 16) {
+                        brandHeaderCard
+                        knowledgeBentoSection
+                        targetsShowcaseCard
+                        quickDeliverCard
+                        imageDeliveryCard
+                        retentionAndGuideCard
+                    }
+                    .padding(.horizontal, BridgeSpacing.md)
+                    .padding(.top, 8)
+                    .padding(.bottom, 104)
                 }
-
-                Section {
-                    LabeledContent {
-                        Text(FolderBookmark.name(of: preferences.obsidianBookmark) ?? "未选择")
-                            .foregroundStyle(preferences.obsidianBookmark == nil ? .secondary : .primary)
-                    } label: {
-                        settingsLabel("Obsidian 库", symbol: "book.closed.fill", tint: BridgeColor.jade)
-                    }
-                    Button {
-                        picking = .obsidian
-                    } label: {
-                        settingsLabel("选择 Obsidian 库", symbol: "folder.badge.plus", tint: BridgeColor.brand)
-                    }
-                    // A bare TextField shows only its value, which reads as a stray "信息桥" row.
-                    LabeledContent {
-                        TextField("子文件夹", text: $preferences.obsidianSubfolder)
-                            .multilineTextAlignment(.trailing)
-                    } label: {
-                        settingsLabel("子文件夹", symbol: "folder.fill", tint: BridgeColor.jade)
-                    }
-                } header: {
-                    Text("Obsidian")
-                } footer: {
-                    Text("需要先在「文件」App 里能看到 Obsidian 的库。笔记写入「库/子文件夹」。")
-                }
-
-                Section("默认文件夹") {
-                    LabeledContent {
-                        Text(FolderBookmark.name(of: preferences.folderBookmark) ?? "未选择")
-                            .foregroundStyle(preferences.folderBookmark == nil ? .secondary : .primary)
-                    } label: {
-                        settingsLabel("文件夹", symbol: "externaldrive.fill", tint: BridgeColor.brandDeep)
-                    }
-                    Button {
-                        picking = .folder
-                    } label: {
-                        settingsLabel("选择默认文件夹", symbol: "folder.badge.plus", tint: BridgeColor.brand)
-                    }
-                    LabeledContent {
-                        TextField("子文件夹", text: $preferences.folderSubfolder)
-                            .multilineTextAlignment(.trailing)
-                    } label: {
-                        settingsLabel("子文件夹", symbol: "folder.fill", tint: BridgeColor.brandDeep)
-                    }
-                }
-
-                Section {
-                    Toggle(isOn: $preferences.quickDeliver) {
-                        settingsLabel("分享后提醒我投递", symbol: "bell.badge.fill", tint: BridgeColor.brand)
-                    }
-                    .tint(BridgeColor.brand)
-                    .onChange(of: preferences.quickDeliver) { on in
-                        guard on else { return }
-                        Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
-                    }
-                    Toggle(isOn: $preferences.liveActivity) {
-                        settingsLabel("投递时显示在灵动岛", symbol: "platter.filled.top.and.arrow.up.iphone", tint: BridgeColor.jade)
-                    }
-                    .tint(BridgeColor.brand)
-                    .onChange(of: preferences.liveActivity) { on in
-                        if !on { DeliveryActivityController.endAll() }
-                    }
-                } header: {
-                    Text("快速投递")
-                } footer: {
-                    Text("从微信分享进来后弹一条通知：点一下直接打开分享面板，投递到上次的目标；长按通知可以换成别的目标。\n投递到别的 App 后，灵动岛和锁屏上会留一个入口：点一下回到这段聊天，也能再复制一次提示词。")
-                }
-
-                Section("投递目标") {
-                    NavigationLink {
-                        TargetSettingsView()
-                    } label: {
-                        settingsLabel("调整目标", symbol: "arrow.up.forward.app.fill", tint: BridgeColor.brand)
-                    }
-                }
-
-                Section {
-                    Picker(selection: $preferences.imagesInPDF) {
-                        Text("和文字合成一个 PDF").tag(true)
-                        Text("只发 TXT，图片存到「照片」").tag(false)
-                    } label: {
-                        settingsLabel("图片怎么发", symbol: "photo.on.rectangle.angled", tint: BridgeColor.amber)
-                    }
-                } header: {
-                    Text("豆包、千问等")
-                } footer: {
-                    Text("PDF：聊天记录和图片一次发过去，图片插在对应的消息下面。\nTXT：对方收到纯文字，图片和视频存到「照片」，需要时在对方 App 里点「相册」再加。\n两种方式下，视频存到「照片」，其他附件都放到「文件 › 我的iPhone › 信息桥」。")
-                }
-
-                Section("历史") {
-                    Picker(selection: $preferences.retentionDays) {
-                        Text("1 天").tag(1)
-                        Text("7 天").tag(7)
-                        Text("30 天").tag(30)
-                        Text("一直保留").tag(0)
-                    } label: {
-                        settingsLabel("保留已收到的记录", symbol: "clock.arrow.circlepath", tint: BridgeColor.jade)
-                    }
-                }
-
-                Section {
-                    Button {
-                        showsOnboarding = true
-                    } label: {
-                        settingsLabel("重新查看使用引导", symbol: "book.pages.fill", tint: BridgeColor.brand)
-                    }
-                }
+                .scrollDismissesKeyboard(.interactively)
             }
-            .scrollContentBackground(.hidden)
-            .background(BridgeColor.canvas)
             .navigationTitle("设置")
             .sheet(item: $picking) { kind in
                 FolderPicker { url in
@@ -160,24 +72,17 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: - ① Brand Status Header
+
     private var brandHeaderCard: some View {
         HStack(spacing: 14) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [BridgeColor.brand, BridgeColor.brandDeep],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .frame(width: 50, height: 50)
-                    .shadow(color: BridgeColor.brand.opacity(0.24), radius: 8, y: 3)
-                Image(systemName: "point.3.filled.connected.trianglepath.dotted")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(.white)
-            }
-            VStack(alignment: .leading, spacing: 5) {
+            Image("AppGlyph")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 52, height: 52)
+                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                .shadow(color: BridgeColor.brand.opacity(0.22), radius: 8, y: 3)
+            VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     Text("信息桥")
                         .font(.headline)
@@ -186,8 +91,8 @@ struct SettingsView: View {
                         Text("v\(appVersion)")
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(BridgeColor.brandDeep)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 2)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2.5)
                             .background(BridgeColor.brandSoft, in: Capsule())
                     }
                 }
@@ -200,6 +105,12 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(
+                    BridgeColor.brandMist,
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                )
             }
             Spacer(minLength: 0)
         }
@@ -222,18 +133,419 @@ struct SettingsView: View {
         .shadow(color: Color.black.opacity(0.035), radius: 8, y: 2)
     }
 
-    private func settingsLabel(_ title: String, symbol: String, tint: Color) -> some View {
-        Label {
-            Text(title)
-        } icon: {
-            ZStack {
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(tint.opacity(0.14))
-                    .frame(width: 28, height: 28)
-                Image(systemName: symbol)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(tint)
+    // MARK: - ② 2-Column Knowledge Vault Bento
+
+    private var knowledgeBentoSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 12) {
+                vaultBentoTile(
+                    title: "Obsidian 库",
+                    symbol: "book.closed.fill",
+                    tint: BridgeColor.jade,
+                    connectedName: FolderBookmark.name(of: preferences.obsidianBookmark),
+                    emptyPrompt: "点击选择库",
+                    changeTitle: "更换库",
+                    selectTitle: "选择库",
+                    subfolder: $preferences.obsidianSubfolder
+                ) {
+                    picking = .obsidian
+                }
+
+                vaultBentoTile(
+                    title: "默认文件夹",
+                    symbol: "externaldrive.fill",
+                    tint: BridgeColor.brandDeep,
+                    connectedName: FolderBookmark.name(of: preferences.folderBookmark),
+                    emptyPrompt: "点击选择目录",
+                    changeTitle: "更换目录",
+                    selectTitle: "选择目录",
+                    subfolder: $preferences.folderSubfolder
+                ) {
+                    picking = .folder
+                }
             }
+
+            HStack(spacing: 5) {
+                Image(systemName: "info.circle")
+                    .font(.caption2)
+                Text("笔记写入「库/子文件夹」，需先在「文件」App 可见")
+                    .font(.caption)
+            }
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 4)
+        }
+    }
+
+    private func vaultBentoTile(
+        title: String,
+        symbol: String,
+        tint: Color,
+        connectedName: String?,
+        emptyPrompt: String,
+        changeTitle: String,
+        selectTitle: String,
+        subfolder: Binding<String>,
+        pickAction: @escaping () -> Void
+    ) -> some View {
+        let isConnected = connectedName != nil
+        return VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .center) {
+                    iconBadge(symbol: symbol, tint: tint, size: 32)
+                    Spacer(minLength: 4)
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(isConnected ? BridgeColor.brand : Color.secondary.opacity(0.45))
+                            .frame(width: 6, height: 6)
+                        Text(isConnected ? "已连接" : "未配置")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(isConnected ? BridgeColor.brandDeep : .secondary)
+                    }
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3.5)
+                    .background(
+                        isConnected ? BridgeColor.brandSoft : BridgeColor.surfaceSecondary,
+                        in: Capsule()
+                    )
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    Text(connectedName ?? emptyPrompt)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(isConnected ? .primary : .secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+
+                Button(action: pickAction) {
+                    HStack(spacing: 4) {
+                        Image(systemName: isConnected ? "arrow.triangle.2.circlepath" : "folder.badge.plus")
+                            .font(.caption2.weight(.semibold))
+                        Text(isConnected ? changeTitle : selectTitle)
+                            .font(.caption.weight(.semibold))
+                    }
+                    .foregroundStyle(isConnected ? BridgeColor.brandDeep : .white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(
+                        isConnected ? BridgeColor.brandSoft : BridgeColor.brand,
+                        in: Capsule()
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(13)
+            .bridgeCard(
+                borderColor: isConnected ? BridgeColor.brand.opacity(0.22) : BridgeColor.hairline
+            )
+
+            HStack(spacing: 6) {
+                Image(systemName: "folder")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.secondary)
+                TextField("子文件夹", text: subfolder)
+                    .font(.caption)
+                    .foregroundStyle(.primary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(
+                BridgeColor.surface,
+                in: RoundedRectangle(cornerRadius: BridgeRadius.innerCard, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: BridgeRadius.innerCard, style: .continuous)
+                    .strokeBorder(BridgeColor.hairline, lineWidth: 0.75)
+            )
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    // MARK: - ③ Visual Delivery Targets Showcase
+
+    private var targetsShowcaseCard: some View {
+        NavigationLink {
+            TargetSettingsView()
+        } label: {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .center) {
+                    HStack(spacing: 9) {
+                        iconBadge(symbol: "arrow.up.forward.app.fill", tint: BridgeColor.brand, size: 28)
+                        Text("投递目标")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                    }
+                    Spacer(minLength: 8)
+                    HStack(spacing: 3) {
+                        Text("调整排序与格式")
+                            .font(.caption.weight(.semibold))
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.bold))
+                    }
+                    .foregroundStyle(BridgeColor.brandDeep)
+                }
+
+                if activeTargetsPreview.isEmpty {
+                    Text("暂未启用任何目标，轻点配置")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.vertical, 10)
+                } else {
+                    HStack(spacing: 8) {
+                        ForEach(activeTargetsPreview) { profile in
+                            VStack(spacing: 6) {
+                                TargetIcon(profile: profile, size: 38)
+                                Text(profile.displayName)
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+            .padding(16)
+            .bridgeCard()
+            .contentShape(RoundedRectangle(cornerRadius: BridgeRadius.card, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - ④ Quick Deliver & Live Activity
+
+    private var quickDeliverCard: some View {
+        VStack(spacing: 0) {
+            Toggle(isOn: $preferences.quickDeliver) {
+                HStack(spacing: 12) {
+                    iconBadge(symbol: "bell.badge.fill", tint: BridgeColor.brand, size: 32)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("分享后提醒我投递")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.primary)
+                        Text("点通知直送上次目标，长按切换其他目标")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .tint(BridgeColor.brand)
+            .onChange(of: preferences.quickDeliver) { on in
+                guard on else { return }
+                Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 13)
+
+            Divider()
+                .overlay(BridgeColor.hairline)
+                .padding(.leading, 60)
+
+            Toggle(isOn: $preferences.liveActivity) {
+                HStack(spacing: 12) {
+                    iconBadge(symbol: "platter.filled.top.and.arrow.up.iphone", tint: BridgeColor.jade, size: 32)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("投递时显示在灵动岛")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.primary)
+                        Text("在灵动岛与锁屏留入口，随时返回或再复制提示词")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .tint(BridgeColor.brand)
+            .onChange(of: preferences.liveActivity) { on in
+                if !on { DeliveryActivityController.endAll() }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 13)
+        }
+        .bridgeCard()
+    }
+
+    // MARK: - ⑤ AI Image Delivery Mode
+
+    private var imageDeliveryCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 9) {
+                iconBadge(symbol: "photo.on.rectangle.angled", tint: BridgeColor.amber, size: 28)
+                Text("AI 图片发送方式")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                Spacer(minLength: 4)
+                Text("豆包、千问等")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(BridgeColor.surfaceSecondary, in: Capsule())
+            }
+
+            HStack(spacing: 10) {
+                imageDeliveryOption(
+                    selected: preferences.imagesInPDF,
+                    symbol: "doc.richtext.fill",
+                    title: "和文字合成一个 PDF",
+                    subtitle: "图片插在对应消息下，一次发完"
+                ) {
+                    withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                        preferences.imagesInPDF = true
+                    }
+                }
+
+                imageDeliveryOption(
+                    selected: !preferences.imagesInPDF,
+                    symbol: "photo.stack.fill",
+                    title: "只发 TXT，图片存到照片",
+                    subtitle: "纯文字发给 AI，需要时相册再加"
+                ) {
+                    withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                        preferences.imagesInPDF = false
+                    }
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+
+            Text("两种方式下，视频均存入「照片」，其余附件放在「文件 › 我的iPhone › 信息桥」。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+        .bridgeCard()
+    }
+
+    private func imageDeliveryOption(
+        selected: Bool,
+        symbol: String,
+        title: String,
+        subtitle: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        let shape = RoundedRectangle(cornerRadius: BridgeRadius.innerCard, style: .continuous)
+        return Button(action: action) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Image(systemName: symbol)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(selected ? BridgeColor.brandDeep : .secondary)
+                    Spacer(minLength: 0)
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(selected ? BridgeColor.brand : Color.secondary.opacity(0.35))
+                }
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(selected ? BridgeColor.brandDeep : .primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.leading)
+                Text(subtitle)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.leading)
+            }
+            .padding(11)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(selected ? BridgeColor.brandSoft : BridgeColor.surfaceSecondary, in: shape)
+            .overlay(
+                shape.strokeBorder(
+                    selected ? BridgeColor.brand.opacity(0.55) : BridgeColor.hairline,
+                    lineWidth: selected ? 1.2 : 0.75
+                )
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - ⑥ History Retention & Onboarding Guide
+
+    private var retentionAndGuideCard: some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 9) {
+                    iconBadge(symbol: "clock.arrow.circlepath", tint: BridgeColor.jade, size: 28)
+                    Text("保留已收到的记录")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                }
+
+                HStack(spacing: 8) {
+                    ForEach(retentionOptions, id: \.days) { option in
+                        let selected = preferences.retentionDays == option.days
+                        Button {
+                            withAnimation(.spring(response: 0.24, dampingFraction: 0.8)) {
+                                preferences.retentionDays = option.days
+                            }
+                        } label: {
+                            Text(option.label)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(selected ? .white : .primary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 9)
+                                .background(
+                                    selected ? BridgeColor.brand : BridgeColor.surfaceSecondary,
+                                    in: Capsule()
+                                )
+                                .overlay(
+                                    Capsule()
+                                        .strokeBorder(
+                                            selected ? Color.clear : BridgeColor.hairline,
+                                            lineWidth: 0.75
+                                        )
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(16)
+
+            Divider()
+                .overlay(BridgeColor.hairline)
+                .padding(.horizontal, 16)
+
+            Button {
+                showsOnboarding = true
+            } label: {
+                HStack(spacing: 10) {
+                    iconBadge(symbol: "book.pages.fill", tint: BridgeColor.brand, size: 28)
+                    Text("重新查看使用引导")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.primary)
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 13)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .bridgeCard()
+    }
+
+    // MARK: - Helpers
+
+    private func iconBadge(symbol: String, tint: Color, size: CGFloat = 28) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                .fill(tint.opacity(0.14))
+                .frame(width: size, height: size)
+            Image(systemName: symbol)
+                .font(.system(size: size * 0.46, weight: .semibold))
+                .foregroundStyle(tint)
         }
     }
 }

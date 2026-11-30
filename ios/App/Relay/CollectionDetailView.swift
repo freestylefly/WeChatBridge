@@ -50,6 +50,7 @@ struct CollectionDetailView: View {
         .background(BridgeColor.canvas)
         .navigationTitle(collection?.name.isEmpty == false ? collection!.name : "收集")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
         .safeAreaInset(edge: .bottom) {
             BridgeGlassGroup {
                 Button {
@@ -61,8 +62,6 @@ struct CollectionDetailView: View {
                 }
                 .buttonStyle(BridgePrimaryCapsuleButtonStyle())
                 .disabled(collection?.batchIDs.isEmpty ?? true)
-                .padding(6)
-                .bridgeGlassCapsule()
             }
             .padding(.horizontal, BridgeSpacing.md)
             .padding(.top, BridgeSpacing.xs)

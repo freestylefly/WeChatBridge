@@ -25,6 +25,8 @@ struct RelayDetailView: View {
                 ContentUnavailableView("这批记录已删除", systemImage: "tray")
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(BridgeAmbientBackdrop())
         .navigationTitle(entry?.summary?.title ?? "聊天记录")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -111,11 +113,9 @@ struct RelayDetailView: View {
                 }
                 .padding(BridgeSpacing.md)
             }
-            .background(BridgeColor.canvas)
         } else {
             ProgressView("正在读取…")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(BridgeColor.canvas)
         }
     }
 
@@ -229,7 +229,6 @@ struct RelayDetailView: View {
             }
             .padding(BridgeSpacing.md)
         }
-        .background(BridgeColor.canvas)
     }
 
     private var actionBar: some View {
@@ -246,9 +245,9 @@ struct RelayDetailView: View {
                     )
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(inCollection ? BridgeColor.brandDeep : .primary)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 14)
-                    .bridgeGlassCapsule(tint: inCollection ? BridgeColor.brand : nil, interactive: !inCollection)
+                    .padding(.horizontal, 18)
+                    .frame(height: 48)
+                    .bridgeGlassCapsule(tint: nil, interactive: !inCollection)
                 }
                 .buttonStyle(.plain)
                 .disabled(inCollection)
@@ -258,6 +257,7 @@ struct RelayDetailView: View {
                 } label: {
                     Label("投递", systemImage: "paperplane.fill")
                         .frame(maxWidth: .infinity)
+                        .frame(height: 22)
                 }
                 .buttonStyle(BridgePrimaryCapsuleButtonStyle())
             }

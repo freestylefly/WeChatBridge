@@ -169,7 +169,8 @@ public struct BridgeGlassCapsuleButtonStyle: ButtonStyle {
     }
 }
 
-/// Soft ambient green-white backdrop for onboarding and hero screens.
+/// Multi-layered ambient green-white backdrop so Liquid Glass controls
+/// always have soft emerald light to refract instead of flat white.
 public struct BridgeAmbientBackdrop: View {
     @Environment(\.colorScheme) private var colorScheme
 
@@ -180,12 +181,23 @@ public struct BridgeAmbientBackdrop: View {
             BridgeColor.canvas.ignoresSafeArea()
             RadialGradient(
                 colors: [
-                    BridgeColor.brand.opacity(colorScheme == .dark ? 0.18 : 0.13),
+                    BridgeColor.brand.opacity(colorScheme == .dark ? 0.24 : 0.16),
+                    BridgeColor.jade.opacity(colorScheme == .dark ? 0.10 : 0.06),
                     BridgeColor.brand.opacity(0),
                 ],
-                center: .top,
+                center: .init(x: 0.18, y: 0.02),
+                startRadius: 12,
+                endRadius: 360
+            )
+            .ignoresSafeArea()
+            RadialGradient(
+                colors: [
+                    BridgeColor.jade.opacity(colorScheme == .dark ? 0.18 : 0.11),
+                    BridgeColor.brand.opacity(0),
+                ],
+                center: .init(x: 0.88, y: 0.10),
                 startRadius: 10,
-                endRadius: 340
+                endRadius: 280
             )
             .ignoresSafeArea()
         }

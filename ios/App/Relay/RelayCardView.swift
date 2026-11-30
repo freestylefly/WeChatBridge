@@ -4,51 +4,119 @@ import WeChatBridgeCore
 struct RelayCardView: View {
     let entry: RelayEntry
     var collecting = false
+    /// Wraps the card in an opaque `.bridgeCard()` surface for ScrollView feeds.
+    /// Defaults to false so nested rows inside a List (e.g. CollectionDetailView) do not double-card.
+    var standalone = false
     /// Offered on a chat cut off at WeChat's forward limit; nil hides it.
-    var startCollecting: (() -> Void)?
+    var startCollecting: (() -> Void)? = nil
+    /// Quick one-tap delivery action in the card footer; nil hides the button.
+    var deliver: (() -> Void)? = nil
 
     var body: some View {
-        HStack(alignment: .top, spacing: 13) {
-            KindBadge(kind: entry.summary?.kind)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(entry.summary?.title ?? entry.batch.items.first?.displayName ?? "聊天记录")
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    Spacer(minLength: 4)
-                    StatusTag(entry: entry, collecting: collecting)
+        if standalone {
+            cardContent
+                .padding(15)
+                .bridgeCard(cornerRadius: 20)
+        } else {
+            cardContent
+                .padding(.vertical, 4)
+        }
+    }
+
+    private var cardContent: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            // Header: 40×40 icon badge + bold title + status capsule
+            HStack(alignment: .center, spacing: 12) {
+                KindBadge(kind: entry.summary?.kind)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(entry.summary?.title ?? entry.batch.items.first?.displayName ?? "聊天记录")
+                            .font(.headline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        StatusTag(entry: entry, collecting: collecting)
+                    }
+                    if let summary = entry.summary, !summary.source.isEmpty {
+                        Text(summary.source)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                 }
-                if let summary = entry.summary {
-                    VStack(alignment: .leading, spacing: 3) {
-                        ForEach(Self.previewLines(summary), id: \.self) { line in
+            }
+
+            // Middle: 1–2 lines of readable chat / link preview
+            if let summary = entry.summary {
+                let lines = Array(Self.previewLines(summary).prefix(2))
+                if !lines.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(lines, id: \.self) { line in
+                            let isLinkLine = line.hasPrefix("🔗") || summary.kind == .link
                             Text(line)
                                 .font(.subheadline)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(isLinkLine ? BridgeColor.jade : .secondary)
+                                .lineSpacing(2)
                                 .lineLimit(1)
                         }
                     }
-                    HStack(spacing: 6) {
-                        // Where it came from leads: the list is filtered by it.
-                        Text([summary.source, Self.counts(summary)].filter { !$0.isEmpty }.joined(separator: " · "))
-                            .lineLimit(1)
-                        Spacer(minLength: 8)
-                        Text(RelayFormat.range(summary.start, summary.end) ?? "收到于 \(RelayFormat.day(entry.batch.createdAt))")
-                            .lineLimit(1)
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-                    .padding(.top, 2)
-                } else {
-                    ProgressView().controlSize(.small)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                if let startCollecting, !collecting, entry.summary?.hitsForwardLimit == true {
+
+                if let startCollecting, !collecting, summary.hitsForwardLimit {
                     ForwardLimitHint(action: startCollecting)
-                        .padding(.top, 4)
                 }
+
+                // Footer: metadata on the left (never truncated) + one-tap deliver pill on the right
+                HStack(alignment: .center, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        let countText = Self.counts(summary)
+                        if !countText.isEmpty {
+                            Text(countText)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Text(RelayFormat.range(summary.start, summary.end) ?? "收到于 \(RelayFormat.day(entry.batch.createdAt))")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    if let deliver {
+                        Button(action: deliver) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "paperplane.fill")
+                                    .font(.system(size: 11, weight: .semibold))
+                                Text("投递")
+                                    .font(.caption.weight(.semibold))
+                            }
+                            .foregroundStyle(BridgeColor.brandDeep)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(BridgeColor.brandSoft, in: Capsule())
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(BridgeColor.brand.opacity(0.22), lineWidth: 0.75)
+                            )
+                            .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .fixedSize()
+                    }
+                }
+                .padding(.top, 2)
+            } else {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("正在整理内容…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 2)
             }
         }
-        .padding(.vertical, 4)
     }
 }
 
@@ -98,13 +166,13 @@ private struct KindBadge: View {
         case .files: ("exclamationmark.triangle.fill", BridgeColor.amber)
         case nil: ("tray.fill", .secondary)
         }
-        let shape = RoundedRectangle(cornerRadius: BridgeRadius.badge, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         Image(systemName: symbol)
-            .font(.system(size: 16, weight: .semibold))
+            .font(.system(size: 17, weight: .semibold))
             .foregroundStyle(color)
-            .frame(width: 38, height: 38)
+            .frame(width: 40, height: 40)
             .background(color.opacity(0.12), in: shape)
-            .overlay(shape.strokeBorder(color.opacity(0.10), lineWidth: 0.6))
+            .overlay(shape.strokeBorder(color.opacity(0.12), lineWidth: 0.6))
     }
 }
 
@@ -183,7 +251,7 @@ extension View {
                 .padding(.vertical, 6)
                 .padding(.horizontal, 16)
         )
-        .listRowInsets(EdgeInsets(top: 14, leading: 32, bottom: 14, trailing: 32))
+        .listRowInsets(EdgeInsets(top: 12, leading: 26, bottom: 12, trailing: 24))
         .listRowSeparator(.hidden)
     }
 }
@@ -191,70 +259,98 @@ extension View {
 
 struct CollectionCardView: View {
     @EnvironmentObject private var store: RelayStore
+    @Environment(\.colorScheme) private var colorScheme
     let collection: BatchCollection
     let continueCollecting: () -> Void
     let deliver: () -> Void
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         VStack(alignment: .leading, spacing: 12) {
             header
             statusStrip
-            // Borderless buttons keep their own tap targets inside the row's NavigationLink.
+            // Plain buttons keep their own tap targets inside the card's NavigationLink.
             HStack(spacing: 10) {
                 Button(action: continueCollecting) {
                     Label("继续收集", systemImage: "plus.square.on.square")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(BridgeColor.brandDeep)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 9)
+                        .padding(.vertical, 10)
                         .background(BridgeColor.brandSoft, in: Capsule())
-                        .overlay(Capsule().strokeBorder(BridgeColor.brand.opacity(0.18), lineWidth: 0.75))
+                        .overlay(Capsule().strokeBorder(BridgeColor.brand.opacity(0.20), lineWidth: 0.75))
+                        .contentShape(Capsule())
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
 
                 Button(action: deliver) {
                     Label("完成并投递", systemImage: "paperplane.fill")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Color.white)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 9)
+                        .padding(.vertical, 10)
                         .background(BridgeColor.brand, in: Capsule())
+                        .contentShape(Capsule())
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
             }
         }
-        .padding(.vertical, 4)
+        .padding(16)
+        .background {
+            shape.fill(
+                LinearGradient(
+                    colors: [
+                        BridgeColor.brand.opacity(colorScheme == .dark ? 0.14 : 0.08),
+                        BridgeColor.brand.opacity(0),
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
+        }
+        .bridgeCard(
+            cornerRadius: 22,
+            fill: BridgeColor.surface,
+            borderColor: BridgeColor.brand.opacity(0.26)
+        )
     }
 
     private var header: some View {
-        let shape = RoundedRectangle(cornerRadius: BridgeRadius.badge, style: .continuous)
-        return HStack(spacing: 13) {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        return HStack(spacing: 12) {
             Image(systemName: "square.stack.3d.up.fill")
-                .font(.system(size: 16, weight: .semibold))
+                .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(BridgeColor.brand)
-                .frame(width: 38, height: 38)
+                .frame(width: 40, height: 40)
                 .background(BridgeColor.brandSoft, in: shape)
-                .overlay(shape.strokeBorder(BridgeColor.brand.opacity(0.14), lineWidth: 0.6))
+                .overlay(shape.strokeBorder(BridgeColor.brand.opacity(0.16), lineWidth: 0.6))
             VStack(alignment: .leading, spacing: 4) {
                 Text(collection.name.isEmpty ? "未命名收集" : collection.name)
-                    .font(.headline)
+                    .font(.headline.weight(.semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 Text(line)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 6)
-            HStack(spacing: 3) {
-                Image(systemName: "pin.fill")
-                Text("置顶")
+            HStack(spacing: 5) {
+                HStack(spacing: 3) {
+                    Image(systemName: "pin.fill")
+                    Text("置顶")
+                }
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(BridgeColor.brandDeep)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(BridgeColor.brandSoft, in: Capsule())
+
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tertiary)
             }
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(BridgeColor.brandDeep)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(BridgeColor.brandSoft, in: Capsule())
         }
     }
 

@@ -12,50 +12,56 @@ struct ScenesView: View {
 
     private var official: [WeChatScene] { preferences.scenes.scenes.filter(\.isOfficial) }
     private var mine: [WeChatScene] { preferences.scenes.scenes.filter { !$0.isOfficial } }
+    private var totalCount: Int { preferences.scenes.scenes.count }
+    private var enabledCount: Int { preferences.scenes.scenes.filter(\.enabled).count }
+
+    private let gridColumns = [
+        GridItem(.flexible(), spacing: 12),
+        GridItem(.flexible(), spacing: 12),
+    ]
 
     var body: some View {
         NavigationStack {
-            List {
-                Section("官方场景") {
-                    ForEach(official) { row($0) }
-                }
-                Section("我的场景") {
-                    if mine.isEmpty {
-                        Button {
-                            creatingNew = true
-                        } label: {
-                            HStack(spacing: 12) {
-                                ZStack {
-                                    RoundedRectangle(cornerRadius: BridgeRadius.badge, style: .continuous)
-                                        .fill(BridgeColor.brandSoft)
-                                        .frame(width: 34, height: 34)
-                                    Image(systemName: "plus")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(BridgeColor.brandDeep)
+            ZStack {
+                BridgeAmbientBackdrop()
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: BridgeSpacing.lg) {
+                        statusHeaderPill
+
+                        VStack(alignment: .leading, spacing: 10) {
+                            sectionHeader("官方场景", count: official.count)
+                            LazyVGrid(columns: gridColumns, spacing: 12) {
+                                ForEach(official) { scene in
+                                    sceneCard(scene)
                                 }
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("还没有自定义场景")
-                                        .font(.subheadline.weight(.medium))
-                                        .foregroundStyle(.primary)
-                                    Text("点右上角「+」新建，或复制官方场景再修改")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer(minLength: 0)
                             }
-                            .padding(.vertical, 4)
                         }
-                        .buttonStyle(.plain)
-                    } else {
-                        ForEach(mine) { row($0) }
-                            .onDelete { offsets in
-                                for scene in offsets.map({ mine[$0] }) { preferences.scenes.remove(id: scene.id) }
+
+                        VStack(alignment: .leading, spacing: 10) {
+                            sectionHeader("我的场景", count: mine.count)
+                            LazyVGrid(columns: gridColumns, spacing: 12) {
+                                ForEach(mine) { scene in
+                                    sceneCard(scene)
+                                        .contextMenu {
+                                            Button(role: .destructive) {
+                                                withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
+                                                    preferences.scenes.remove(id: scene.id)
+                                                }
+                                            } label: {
+                                                Label("删除场景", systemImage: "trash")
+                                            }
+                                        }
+                                }
+                                newSceneBentoCard
                             }
+                        }
                     }
+                    .padding(.horizontal, BridgeSpacing.md)
+                    .padding(.top, 10)
+                    .padding(.bottom, 28)
                 }
             }
-            .scrollContentBackground(.hidden)
-            .background(BridgeColor.canvas)
             .navigationTitle("场景")
             .navigationDestination(isPresented: $creatingNew) {
                 SceneEditorView(
@@ -94,50 +100,248 @@ struct ScenesView: View {
         }
     }
 
-    private func row(_ scene: WeChatScene) -> some View {
-        NavigationLink {
+    private var statusHeaderPill: some View {
+        HStack(spacing: 10) {
+            ZStack {
+                Circle()
+                    .fill(BridgeColor.brandSoft)
+                    .frame(width: 24, height: 24)
+                Circle()
+                    .fill(enabledCount > 0 ? BridgeColor.brand : Color.secondary.opacity(0.4))
+                    .frame(width: 8, height: 8)
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("已启用 \(enabledCount) / \(totalCount) 个场景")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                Text("转发时按群名自动匹配")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 8)
+
+            HStack(spacing: 4) {
+                ForEach(0..<min(max(totalCount, 1), 6), id: \.self) { index in
+                    let activeThreshold = totalCount > 6
+                        ? Int(round(Double(enabledCount) / Double(totalCount) * 6.0))
+                        : enabledCount
+                    Circle()
+                        .fill(index < activeThreshold ? BridgeColor.brand : BridgeColor.hairline)
+                        .frame(width: 6, height: 6)
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .bridgeCard(
+            cornerRadius: 20,
+            fill: BridgeColor.surface,
+            borderColor: BridgeColor.brand.opacity(enabledCount > 0 ? 0.20 : 0.08)
+        )
+    }
+
+    private func sectionHeader(_ title: String, count: Int) -> some View {
+        HStack(spacing: 6) {
+            Text(title)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+            Text("\(count)")
+                .font(.caption2.weight(.semibold).monospacedDigit())
+                .foregroundStyle(BridgeColor.brandDeep)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(BridgeColor.brandSoft, in: Capsule())
+        }
+        .padding(.horizontal, 4)
+    }
+
+    private func sceneCard(_ scene: WeChatScene) -> some View {
+        let isOn = enabled(scene).wrappedValue
+        let cardShape = RoundedRectangle(cornerRadius: BridgeRadius.card, style: .continuous)
+
+        return NavigationLink {
             SceneEditorView(scene: scene, isNew: false)
         } label: {
-            Toggle(isOn: enabled(scene)) {
-                HStack(spacing: 12) {
-                    sceneBadge(isOfficial: scene.isOfficial)
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 6) {
-                            Text(scene.name)
-                                .font(.body.weight(.medium))
-                                .foregroundStyle(.primary)
-                            if scene.isOfficial {
-                                Text("官方")
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(BridgeColor.brandDeep)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(BridgeColor.brandSoft, in: Capsule())
-                            }
-                        }
-                        if !scene.summary.isEmpty {
-                            Text(scene.summary)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(2)
-                        }
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top, spacing: 8) {
+                    sceneBadge(for: scene, isEnabled: isOn)
+                    Spacer(minLength: 48)
+                }
+
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(scene.name)
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+
+                    if !scene.summary.isEmpty {
+                        Text(scene.summary)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(3)
+                            .multilineTextAlignment(.leading)
                     }
                 }
-                .padding(.vertical, 2)
+
+                Spacer(minLength: 4)
+
+                HStack(spacing: 6) {
+                    Text(scene.isOfficial ? "官方" : "自定义")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(scene.isOfficial ? BridgeColor.brandDeep : BridgeColor.jade)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(
+                            scene.isOfficial ? BridgeColor.brandSoft : BridgeColor.jade.opacity(0.14),
+                            in: Capsule()
+                        )
+
+                    Spacer(minLength: 4)
+
+                    if isOn {
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(BridgeColor.brand)
+                                .frame(width: 6, height: 6)
+                            Text("已启用")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(BridgeColor.brandDeep)
+                        }
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(BridgeColor.brandSoft, in: Capsule())
+                    } else {
+                        Text("未启用")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
-            .tint(BridgeColor.brand)
+            .padding(14)
+            .frame(maxWidth: .infinity, minHeight: 162, alignment: .topLeading)
+            .background {
+                ZStack {
+                    cardShape.fill(BridgeColor.surface)
+                    if isOn {
+                        cardShape.fill(
+                            LinearGradient(
+                                colors: [BridgeColor.brandMist, BridgeColor.surface.opacity(0)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                    }
+                }
+            }
+            .overlay {
+                cardShape.strokeBorder(
+                    isOn ? BridgeColor.brand.opacity(0.32) : BridgeColor.hairline,
+                    lineWidth: isOn ? 1 : 0.75
+                )
+            }
+            .shadow(
+                color: isOn ? BridgeColor.brand.opacity(0.08) : Color.black.opacity(0.035),
+                radius: isOn ? 10 : 8,
+                y: 2
+            )
+            .animation(.spring(response: 0.28, dampingFraction: 0.8), value: isOn)
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .topTrailing) {
+            Toggle("", isOn: enabled(scene))
+                .labelsHidden()
+                .tint(BridgeColor.brand)
+                .scaleEffect(0.84, anchor: .trailing)
+                .padding(.top, 14)
+                .padding(.trailing, 12)
+                .accessibilityLabel("启用\(scene.name)")
         }
     }
 
-    private func sceneBadge(isOfficial: Bool) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: BridgeRadius.badge, style: .continuous)
-                .fill(isOfficial ? BridgeColor.brandSoft : BridgeColor.jade.opacity(0.14))
-                .frame(width: 34, height: 34)
-            Image(systemName: isOfficial ? "sparkles" : "slider.horizontal.3")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(isOfficial ? BridgeColor.brandDeep : BridgeColor.jade)
+    private var newSceneBentoCard: some View {
+        let cardShape = RoundedRectangle(cornerRadius: BridgeRadius.card, style: .continuous)
+
+        return NavigationLink {
+            SceneEditorView(
+                scene: WeChatScene(name: "", instruction: "", outputSpec: SceneSettings.standardOutputSpec, enabled: true),
+                isNew: true
+            )
+        } label: {
+            VStack(spacing: 10) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: BridgeRadius.badge, style: .continuous)
+                        .fill(BridgeColor.brandSoft)
+                        .frame(width: 38, height: 38)
+                    Image(systemName: "plus")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(BridgeColor.brandDeep)
+                }
+
+                VStack(spacing: 3) {
+                    Text("新建场景")
+                        .font(.headline)
+                        .foregroundStyle(BridgeColor.brandDeep)
+                    Text("定制专属提示词")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, minHeight: 162)
+            .background(BridgeColor.brandMist.opacity(0.75), in: cardShape)
+            .overlay {
+                cardShape.strokeBorder(
+                    BridgeColor.brand.opacity(0.45),
+                    style: StrokeStyle(lineWidth: 1.25, dash: [6, 4])
+                )
+            }
         }
+        .buttonStyle(.plain)
+    }
+
+    private func sceneBadge(for scene: WeChatScene, isEnabled: Bool) -> some View {
+        let symbol = sceneSymbol(for: scene)
+        let fillColor: Color = {
+            if !isEnabled { return BridgeColor.surfaceSecondary }
+            return scene.isOfficial ? BridgeColor.brandSoft : BridgeColor.jade.opacity(0.14)
+        }()
+        let iconColor: Color = {
+            if !isEnabled { return .secondary }
+            return scene.isOfficial ? BridgeColor.brandDeep : BridgeColor.jade
+        }()
+
+        return ZStack {
+            RoundedRectangle(cornerRadius: BridgeRadius.badge, style: .continuous)
+                .fill(fillColor)
+                .frame(width: 38, height: 38)
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(iconColor)
+        }
+    }
+
+    private func sceneSymbol(for scene: WeChatScene) -> String {
+        let text = "\(scene.name) \(scene.summary)"
+        if text.contains("视频") {
+            return "play.rectangle.fill"
+        }
+        if text.contains("公众号") || text.contains("文章") {
+            return "newspaper.fill"
+        }
+        if text.contains("复盘") || text.contains("客户") {
+            return "person.2.wave.2.fill"
+        }
+        if text.contains("周会") || text.contains("项目") {
+            return "calendar.badge.clock"
+        }
+        if text.contains("摘要") || text.contains("日常") {
+            return "doc.text.magnifyingglass"
+        }
+        return scene.isOfficial ? "sparkles" : "wand.and.stars"
     }
 
     private func enabled(_ scene: WeChatScene) -> Binding<Bool> {

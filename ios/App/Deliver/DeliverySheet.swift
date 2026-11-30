@@ -36,6 +36,12 @@ struct DeliverySheet: View {
     private var senders: Set<String> { Set(summaries.flatMap(\.senders)) }
     private var end: Date? { summaries.compactMap(\.end).max() }
     private var parseFailed: Bool { !summaries.isEmpty && summaries.allSatisfy(\.parseFailed) }
+    private var totalMessages: Int { summaries.compactMap(\.messageCount).reduce(0, +) }
+    private var totalMedia: Int { summaries.map(\.mediaCount).reduce(0, +) }
+    private var heroTitle: String {
+        if entries.count > 1 { return "合并投递 \(entries.count) 批" }
+        return chatName ?? entries.first?.batch.items.first?.displayName ?? "聊天记录"
+    }
 
     /// The chosen target as it will actually be used this time.
     private var effectiveTarget: TargetProfile? {
@@ -46,37 +52,42 @@ struct DeliverySheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: BridgeSpacing.lg) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        sectionHeader("投递到")
-                        targetGrid
-                            .padding(14)
-                            .bridgeCard()
-                    }
+            ZStack {
+                BridgeAmbientBackdrop()
 
-                    if effectiveTarget != nil {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: BridgeSpacing.lg) {
+                        summaryHeroCard
+
                         VStack(alignment: .leading, spacing: 8) {
-                            sectionHeader("场景")
-                            scenePicker
+                            sectionHeader("投递到")
+                            targetGrid
                                 .padding(14)
                                 .bridgeCard()
                         }
 
-                        VStack(alignment: .leading, spacing: 8) {
-                            sectionHeader("预览")
-                            preview
-                                .padding(14)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .bridgeCard()
+                        if effectiveTarget != nil {
+                            VStack(alignment: .leading, spacing: 8) {
+                                sectionHeader("场景")
+                                scenePicker
+                                    .padding(14)
+                                    .bridgeCard()
+                            }
+
+                            VStack(alignment: .leading, spacing: 8) {
+                                sectionHeader("预览")
+                                preview
+                                    .padding(14)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .bridgeCard()
+                            }
                         }
                     }
+                    .padding(.horizontal, BridgeSpacing.md)
+                    .padding(.top, 12)
+                    .padding(.bottom, 24)
                 }
-                .padding(.horizontal, BridgeSpacing.md)
-                .padding(.top, 12)
-                .padding(.bottom, 24)
             }
-            .background(BridgeColor.canvas)
             .navigationTitle(entries.count > 1 ? "合并投递 \(entries.count) 批" : "投递")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -121,6 +132,89 @@ struct DeliverySheet: View {
     }
 
     // MARK: - Sections
+
+    private var summaryHeroCard: some View {
+        let cardShape = RoundedRectangle(cornerRadius: BridgeRadius.card, style: .continuous)
+        let itemCount = entries.flatMap(\.batch.items).count
+
+        return HStack(spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(BridgeColor.brandSoft)
+                    .frame(width: 42, height: 42)
+                Image(systemName: entries.count > 1 ? "square.stack.3d.up.fill" : "bubble.left.and.text.bubble.right.fill")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(BridgeColor.brandDeep)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(heroTitle)
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                HStack(spacing: 6) {
+                    if totalMessages > 0 {
+                        summaryMetricPill(
+                            symbol: "text.bubble.fill",
+                            text: "\(totalMessages) 条消息",
+                            highlighted: true
+                        )
+                    }
+                    if totalMedia > 0 {
+                        summaryMetricPill(
+                            symbol: "paperclip",
+                            text: "\(totalMedia) 个附件",
+                            highlighted: false
+                        )
+                    }
+                    if totalMessages == 0 && totalMedia == 0 {
+                        summaryMetricPill(
+                            symbol: "doc.fill",
+                            text: "\(max(itemCount, 1)) 项内容",
+                            highlighted: true
+                        )
+                    }
+                }
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .background {
+            ZStack {
+                cardShape.fill(BridgeColor.surface)
+                cardShape.fill(
+                    LinearGradient(
+                        colors: [BridgeColor.brandMist, BridgeColor.surface.opacity(0)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+            }
+        }
+        .overlay {
+            cardShape.strokeBorder(BridgeColor.brand.opacity(0.22), lineWidth: 0.85)
+        }
+        .shadow(color: BridgeColor.brand.opacity(0.06), radius: 10, y: 2)
+    }
+
+    private func summaryMetricPill(symbol: String, text: String, highlighted: Bool) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol)
+                .font(.caption2.weight(.semibold))
+            Text(text)
+                .font(.caption.weight(.semibold).monospacedDigit())
+        }
+        .foregroundStyle(highlighted ? BridgeColor.brandDeep : .secondary)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(
+            highlighted ? BridgeColor.brandSoft : BridgeColor.surfaceSecondary,
+            in: Capsule()
+        )
+    }
 
     private var targetGrid: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 10)], spacing: 10) {
