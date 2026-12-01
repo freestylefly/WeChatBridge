@@ -16,7 +16,8 @@ final class ShareActionTests: XCTestCase {
     }
 
     func testOnlyForwardingActionsNameATargetApp() {
-        XCTAssertEqual(ShareAction.allCases.count, 12)
+        XCTAssertEqual(ShareAction.allCases.count, 13)
+        XCTAssertEqual(ShareAction.antigravity.targetBundleIdentifier, "com.google.antigravity")
         XCTAssertEqual(ShareAction.codex.targetBundleIdentifier, "com.openai.codex")
         XCTAssertEqual(ShareAction.claude.targetBundleIdentifier, "com.anthropic.claudefordesktop")
         XCTAssertEqual(ShareAction.doubao.targetBundleIdentifier, "com.bot.pc.doubao")
@@ -95,7 +96,7 @@ final class ShareActionTests: XCTestCase {
     func testOnlyForwardsWriteAnIntent() {
         XCTAssertFalse(ShareAction.clipboard.needsIntent)
         for action in [
-            ShareAction.codex, .claude, .doubao, .qwen, .workBuddy,
+            ShareAction.antigravity, .codex, .claude, .doubao, .qwen, .workBuddy,
             .weSight, .deepSeekHarness, .obsidian, .folder, .custom,
         ] {
             XCTAssertTrue(action.needsIntent, "\(action)")

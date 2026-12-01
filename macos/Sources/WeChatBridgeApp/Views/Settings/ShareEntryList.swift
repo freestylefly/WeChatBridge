@@ -166,6 +166,7 @@ struct ShareEntryList: View {
     private static func bundledLogo(for action: ShareAction) -> NSImage? {
         let file: String
         switch action {
+        case .antigravity: file = "08-antigravity.png"
         case .codex: file = "04-chatgpt.png"
         case .claude: file = "03-claude.png"
         case .doubao: file = "01-doubao.png"
@@ -187,7 +188,7 @@ struct ShareEntryList: View {
     /// table of symbols would be a second answer to "which icon is this entry".
     static func symbol(for action: ShareAction) -> String {
         switch action {
-        case .codex, .claude, .doubao, .qwen, .workBuddy, .weSight, .deepSeekHarness: "paperplane"
+        case .antigravity, .codex, .claude, .doubao, .qwen, .workBuddy, .weSight, .deepSeekHarness: "paperplane"
         case .obsidian: "book.closed"
         case .collect: "tray.and.arrow.down"
         case .folder: "folder"
@@ -199,7 +200,7 @@ struct ShareEntryList: View {
     private func detail(for action: ShareAction) -> String {
         if compactDetails {
             switch action {
-            case .codex, .claude, .doubao, .qwen, .workBuddy, .weSight, .deepSeekHarness:
+            case .antigravity, .codex, .claude, .doubao, .qwen, .workBuddy, .weSight, .deepSeekHarness:
                 guard let bundleIdentifier = action.installedTargetBundleIdentifier else {
                     return L10n.text("未安装")
                 }
@@ -224,6 +225,7 @@ struct ShareEntryList: View {
         }
 
         switch action {
+        case .antigravity: return L10n.text("激活 Antigravity 并直接粘贴到输入框。")
         case .codex: return L10n.text("激活 ChatGPT 并直接粘贴到输入框。")
         case .claude: return L10n.text("激活 Claude 并直接粘贴到输入框。")
         case .doubao: return L10n.text("激活豆包并直接粘贴到输入框。")
@@ -242,7 +244,7 @@ struct ShareEntryList: View {
     private func detailIsWarning(for action: ShareAction) -> Bool {
         guard compactDetails else { return false }
         switch action {
-        case .codex, .claude, .doubao, .qwen, .workBuddy, .weSight, .deepSeekHarness:
+        case .antigravity, .codex, .claude, .doubao, .qwen, .workBuddy, .weSight, .deepSeekHarness:
             return action.installedTargetBundleIdentifier.map {
                 !InstalledApp.lookup($0).isInstalled
             } ?? true
