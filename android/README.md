@@ -2,7 +2,7 @@
 
 > **当前版本**：`1.0.0-beta1`（`versionCode = 1`）  
 > **支持系统**：Android 8.0 ～ Android 16（`minSdk = 26`，`targetSdk = 35`，`compileSdk = 36`）  
-> **安装包下载**：[GitHub Releases (`v1.0.0-android-beta1`)](https://github.com/freestylefly/WeChatBridge/releases/tag/v1.0.0-android-beta1)
+> **安装包下载**：[蓝奏云直链](https://wwbsr.lanzout.com/b0umpq8mj)（提取密码：`向明`） · [GitHub Releases (`v1.0.0-android-beta1`)](https://github.com/freestylefly/WeChatBridge/releases/tag/v1.0.0-android-beta1)
 
 微信流 Android 版承接微信原生分享，让你在手机上把群聊记录、图片、文件一步整理并投递给常用 AI 应用或本地知识库（Obsidian / 文件夹），全程本地流转，**不申请网络权限**。
 

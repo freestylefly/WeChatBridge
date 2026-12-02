@@ -65,13 +65,13 @@
 
 免费下载，全部安装包通过蓝奏云发布，提取密码都是 **`向明`**：
 
-| 平台 | 下载地址 | 提取密码 / 说明 |
+| 平台 | 下载地址 | 提取密码 |
 | --- | --- | --- |
-| macOS 13+（Apple Silicon 与 Intel） | [wwbsr.lanzout.com/b0umjur8h](https://wwbsr.lanzout.com/b0umjur8h) | 蓝奏云提取码 `向明` |
-| Windows | [wwbsr.lanzout.com/b0umjur4d](https://wwbsr.lanzout.com/b0umjur4d) | 蓝奏云提取码 `向明` |
-| Android 8.0+（`1.0.0-beta1`） | [GitHub Releases (`v1.0.0-android-beta1`)](https://github.com/freestylefly/WeChatBridge/releases/tag/v1.0.0-android-beta1) | 正式签名 APK，纯本地无联网权限，详情见 [android/README.md](android/README.md) |
+| macOS 13+（Apple Silicon 与 Intel） | [wwbsr.lanzout.com/b0umjur8h](https://wwbsr.lanzout.com/b0umjur8h) | `向明` |
+| Windows | [wwbsr.lanzout.com/b0umjur4d](https://wwbsr.lanzout.com/b0umjur4d) | `向明` |
+| Android 8.0+（`1.0.0-beta1`） | [wwbsr.lanzout.com/b0umpq8mj](https://wwbsr.lanzout.com/b0umpq8mj) | `向明` |
 
-macOS 版打开 DMG，把「微信流」拖入「应用程序」即可（图标带 🚫 或提示「无法验证」见[常见问题](USAGE.zh-CN.md#常见问题)）；Windows 版解压后按目录内说明运行；Android 版（`1.0.0-beta1`，支持 Android 8.0 ～ Android 16）已发布测试版 APK，可直接下载安装。iOS 版正在开发中，进群可以第一时间知道进展。
+macOS 版打开 DMG，把「微信流」拖入「应用程序」即可（图标带 🚫 或提示「无法验证」见[常见问题](USAGE.zh-CN.md#常见问题)）；Windows 版解压后按目录内说明运行；Android 版（`1.0.0-beta1`，支持 Android 8.0 ～ Android 16，纯本地无联网权限）也可在 [GitHub Releases](https://github.com/freestylefly/WeChatBridge/releases/tag/v1.0.0-android-beta1) 下载，详情见 [android/README.md](android/README.md)。iOS 版正在开发中，进群可以第一时间知道进展。
 
 ## 加入交流群
 
