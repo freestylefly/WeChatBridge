@@ -33,50 +33,86 @@ struct ReceiptView: View {
     var body: some View {
         VStack {
             Spacer()
-            VStack(spacing: 12) {
+            VStack(spacing: 14) {
                 icon
-                Text(title).font(.headline)
-                if let detail {
-                    Text(detail)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(3)
+                VStack(spacing: 5) {
+                    Text(title)
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                    if let detail {
+                        Text(detail)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(3)
+                    }
                 }
                 if let hint {
                     Text(hint)
                         .font(.footnote)
+                        .foregroundStyle(BridgeColor.brandDeep)
                         .multilineTextAlignment(.center)
-                        .padding(10)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
                         .frame(maxWidth: .infinity)
-                        .background(Color.green.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .background(
+                            BridgeColor.brandSoft,
+                            in: RoundedRectangle(cornerRadius: BridgeRadius.innerCard, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: BridgeRadius.innerCard, style: .continuous)
+                                .strokeBorder(BridgeColor.brand.opacity(0.18), lineWidth: 0.75)
+                        )
                 }
                 if model.state != .saving {
-                    Button("完成", action: done)
-                        .buttonStyle(.borderedProminent)
-                        .tint(.green)
-                        .padding(.top, 4)
+                    Button(action: done) {
+                        Text("完成")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(BridgePrimaryCapsuleButtonStyle())
+                    .padding(.top, 2)
                 }
             }
             .padding(24)
             .frame(maxWidth: 320)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .bridgeGlassCard(cornerRadius: BridgeRadius.floatingSheet)
             .padding(.bottom, 48)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(.easeOut(duration: 0.2), value: model.state)
     }
 
+    private var iconAccent: Color {
+        if case .failed = model.state { return BridgeColor.amber }
+        return BridgeColor.brand
+    }
+
     @ViewBuilder private var icon: some View {
-        switch model.state {
-        case .saving:
-            ProgressView().controlSize(.large)
-        case .saved:
-            Image(systemName: "checkmark.circle.fill").font(.system(size: 40)).foregroundStyle(.green)
-        case .collected:
-            Image(systemName: "square.stack.3d.down.forward.fill").font(.system(size: 36)).foregroundStyle(.green)
-        case .failed:
-            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 40)).foregroundStyle(.orange)
+        ZStack {
+            Circle()
+                .fill(iconAccent.opacity(0.10))
+                .frame(width: 68, height: 68)
+            Circle()
+                .fill(iconAccent.opacity(0.14))
+                .frame(width: 52, height: 52)
+            switch model.state {
+            case .saving:
+                ProgressView()
+                    .controlSize(.regular)
+                    .tint(BridgeColor.brand)
+            case .saved:
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 34, weight: .semibold))
+                    .foregroundStyle(BridgeColor.brand)
+            case .collected:
+                Image(systemName: "square.stack.3d.down.forward.fill")
+                    .font(.system(size: 28, weight: .semibold))
+                    .foregroundStyle(BridgeColor.brand)
+            case .failed:
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 30, weight: .semibold))
+                    .foregroundStyle(BridgeColor.amber)
+            }
         }
     }
 
