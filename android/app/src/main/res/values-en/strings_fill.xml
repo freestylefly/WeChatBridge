@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fill_service_label">WeChatBridge · Quick fill</string>
+    <string name="fill_service_description">Only when you tap \"Fill\" in the staging panel, puts the staged text into the current input box. It never sends for you, does not read or keep other apps\' content, and does not go online.</string>
+
+    <string name="fill_action_batch">Fill \"%1$s\" into the current input box</string>
+    <plurals name="fill_all">
+        <item quantity="one">Fill all (%d batch)</item>
+        <item quantity="other">Fill all (%d batches)</item>
+    </plurals>
+
+    <string name="fill_done">Filled. Check it, then tap send yourself</string>
+    <string name="fill_pasted">Pasted. Check it, then tap send yourself</string>
+    <string name="fill_copied_only">Could not fill directly; the text is copied, long-press the input box to paste</string>
+    <string name="fill_truncated">The input box has a length limit; the text may be cut off</string>
+    <string name="fill_no_target">No input box found. Tap the box you want to fill, then try again</string>
+    <string name="fill_failed">Could not fill. Use the copy button and paste instead</string>
+
+    <string name="fill_guide_title">Turn on Quick fill</string>
+    <string name="fill_guide_off">Quick fill uses an accessibility service: in the system Accessibility settings, find \"WeChatBridge · Quick fill\" and turn it on. It only puts text into the current input box when you tap \"Fill\"; it does not read or keep anything else and does not go online.</string>
+    <string name="fill_guide_not_running">The accessibility service is on but not running (the system may have stopped it). In Accessibility settings, turn \"WeChatBridge · Quick fill\" off and on again.</string>
+    <string name="fill_guide_restricted">Android 13 and later: if the switch is greyed out as a \"restricted setting\", open App info, tap ⋮ in the top right, choose \"Allow restricted settings\", then come back.</string>
+    <string name="fill_guide_open_settings">Turn on</string>
+    <string name="fill_guide_open_details">App info</string>
+    <string name="fill_guide_back">Back</string>
+
+    <string name="fill_settings_title">Quick fill (accessibility)</string>
+    <string name="fill_settings_summary">Tap \"Fill\" in the staging panel to put the text at the cursor of an input box in Doubao, Qwen and other apps. It never sends for you.</string>
+    <string name="fill_settings_on">On</string>
+    <string name="fill_settings_off">Off</string>
+    <string name="fill_settings_not_running">On, but the service is not running; turn it off and on again in system settings</string>
+    <string name="fill_settings_xiaomi_hint">Xiaomi / HyperOS: turn it on under Settings → Additional settings → Accessibility → Downloaded apps. If it turns itself off later, set WeChatBridge\'s battery saver to \"No restrictions\".</string>
+</resources>

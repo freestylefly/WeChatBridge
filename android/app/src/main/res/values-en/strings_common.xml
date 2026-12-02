@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">WeChatBridge</string>
+    <string name="placeholder_coming">Coming soon</string>
+    <string name="action_back">Back</string>
+    <string name="action_done">Done</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="nav_relay">Relay</string>
+    <string name="nav_detail">Batch details</string>
+    <string name="nav_deliver">Deliver</string>
+    <string name="nav_scenes">Scenes</string>
+    <string name="nav_targets">Delivery targets</string>
+    <string name="nav_settings">Settings</string>
+    <string name="nav_onboarding">Getting started</string>
+    <string name="nav_collection">Collection</string>
+</resources>

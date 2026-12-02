@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Screen-reader-only text (TalkBack): content descriptions and action labels. -->
+<resources>
+    <string name="a11y_scene_enable">Enable scene “%1$s”</string>
+    <string name="a11y_scene_delete">Delete scene “%1$s”</string>
+    <string name="a11y_relay_card_select">Select</string>
+    <string name="a11y_receipt_dismiss">Close</string>
+    <string name="a11y_deliver_group_sent">Sent</string>
+</resources>

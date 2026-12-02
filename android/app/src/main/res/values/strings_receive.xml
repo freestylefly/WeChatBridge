@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- strings_receive：接收入口与收据卡（A1.10 建立，A1.11 补正式收据卡文案）。 -->
+<resources>
+    <!-- 分享目标列表里的两个入口（activity-alias 的 label） -->
+    <string name="receive_entry_save">微信流</string>
+    <string name="receive_entry_collect">分批收集到微信流</string>
+
+    <!-- 收据卡 -->
+    <string name="receive_importing">正在存入…</string>
+    <string name="receive_saved">已存入中转站</string>
+    <string name="receive_collected">已加入收集</string>
+    <string name="receive_not_saved">没有存入</string>
+    <plurals name="receive_messages">
+        <item quantity="other">%d 条消息</item>
+    </plurals>
+    <plurals name="receive_attachments">
+        <item quantity="other">%d 个附件</item>
+    </plurals>
+    <plurals name="receive_files">
+        <item quantity="other">%d 个文件</item>
+    </plurals>
+    <string name="receive_not_wechat">不是微信聊天记录格式，已按普通文件存入</string>
+    <string name="receive_message_line">%1$s：%2$s</string>
+
+    <!-- 失败原因（ReceiveFailure） -->
+    <string name="receive_failure_empty_share">没有收到可存入的文件或文字。</string>
+    <string name="receive_failure_too_many">一次最多存入 %1$d 项，这次有 %2$d 项。请分几次分享。</string>
+    <string name="receive_failure_empty_file">「%1$s」是空文件，没有存入。请回到微信重新导出。</string>
+    <string name="receive_failure_unreadable">读不到分享的文件，请从来源 App 重新分享。</string>
+    <string name="receive_failure_storage">存储空间不足或写入失败，没有存入。</string>
+    <!-- 收据卡按钮（A1.11） -->
+    <string name="receive_action_done">完成</string>
+    <string name="receive_action_deliver_last">投给上次目标</string>
+    <string name="receive_action_collect">加入收集</string>
+    <string name="receive_action_ok">好</string>
+
+    <!-- 收据卡细节（A1.11） -->
+    <string name="receive_counts_separator">" · "</string>
+    <string name="receive_names_separator">、</string>
+    <string name="receive_collected_batch">已收第 %1$d 批</string>
+    <string name="receive_collect_next_hint">回微信多选下一段，再选「分批收集到微信流」</string>
+    <string name="receive_not_saved_hint">点「好」关闭，之后可以回到来源 App 重新分享。</string>
+</resources>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- strings_quick_deliver：存入后的快速投递通知（A4.7）。 -->
+<resources>
+    <string name="quick_deliver_channel_name">快速投递</string>
+    <string name="quick_deliver_channel_description">存入中转站后，一步投给上次的目标</string>
+    <string name="quick_deliver_title">已存入 · 投给 %1$s</string>
+    <string name="quick_deliver_body">点一下打开投递面板，已选好「%1$s」</string>
+    <string name="quick_deliver_body_with_head">%1$s · 点一下投递到「%2$s」</string>
+    <string name="quick_deliver_action">投递到「%1$s」</string>
+</resources>
