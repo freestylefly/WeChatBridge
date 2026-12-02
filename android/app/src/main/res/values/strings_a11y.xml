@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 只给读屏（TalkBack）用的文案：contentDescription、操作标签等，界面上不显示。 -->
+<resources>
+    <string name="a11y_scene_enable">启用场景「%1$s」</string>
+    <string name="a11y_scene_delete">删除场景「%1$s」</string>
+    <string name="a11y_relay_card_select">多选</string>
+    <string name="a11y_receipt_dismiss">关闭</string>
+    <string name="a11y_deliver_group_sent">已发送</string>
+</resources>

@@ -2,7 +2,7 @@
   <img src="shared/Screenshots/app-icon-rounded.png" width="128" alt="WeChatBridge icon" />
   <h1>WeChatBridge (微信流)</h1>
   <p><strong>Hundreds of unread group messages? Select, forward, and hand them to AI for a summary—or save them to your knowledge base.</strong></p>
-  <p>Pick Codex, Claude, Doubao, QwenWork, Obsidian, and more straight from WeChat's “Forward to other apps” menu. No database access, no injection into WeChat, fully local.</p>
+  <p>Pick Codex, Claude, Doubao, QwenWork, Obsidian, and more straight from WeChat's “Forward to other apps” menu. No database access, no injection into WeChat. Chats stay local by default, with optional cloud skills.</p>
 
   <p>
     <a href="#download"><img src="https://img.shields.io/badge/free%20download-macOS%20%7C%20Windows-07C160?style=flat-square" alt="Free download" /></a>
@@ -184,11 +184,12 @@ When collecting in batches, select each batch in WeChat and share it to “Colle
 
 ## Privacy by design
 
-Your conversations only move around on your own computer:
+By default your conversations stay on your own computer:
 
 - Conversation content only comes from files explicitly exported by WeChat.
 - The app does not read WeChat databases, decrypt data, inject code, or modify WeChat.
-- Archives, scenes, and history stay on your computer.
+- Archives, scenes, and history stay on your computer by default.
+- Optional cloud skills (in development) talk to a service you configure: accounts, the skill catalog and execution grants need the network, and metered runs submit only the inputs you authorize. Local archives are never uploaded in bulk, and cloud credentials are kept separate between the app and its signed `wcb` CLI.
 - Every Share Extension runs inside the macOS sandbox without network access.
 - Screen Recording is used only to recognize the chat name in WeChat's title bar; images are processed in memory.
 - Accessibility is used only to activate a destination and perform the paste action.
@@ -203,7 +204,7 @@ For project updates and tips, follow our WeChat Official Account or add us on We
     <th align="center">苍何</th>
   </tr>
   <tr>
-    <td align="center"><img src="shared/Screenshots/wechat-xiangming.jpg" width="360" alt="QR code for the WeChat Official Account 向明" /></td>
+    <td align="center"><img src="shared/Screenshots/wechat-xiangming.jpg" width="360" alt="WeChat QR code for 向明" /></td>
     <td align="center"><img src="shared/Screenshots/wechat-canghe.jpg" width="360" alt="WeChat QR code for 苍何" /></td>
   </tr>
 </table>
@@ -214,7 +215,7 @@ For project updates and tips, follow our WeChat Official Account or add us on We
 
 ### Build from source
 
-Requires macOS 14+ and Xcode 16 or Command Line Tools with Swift 6 support.
+Building requires Xcode 16 or Command Line Tools with Swift 6 support (Xcode 16 itself needs macOS 14.5+); the built app runs on macOS 13+.
 
 ```bash
 git clone https://github.com/freestylefly/WeChatBridge.git
@@ -263,7 +264,7 @@ shared/                   # Agent logos, design assets, screenshots, demos, and 
 site/                     # Sparkle update feed and release notes
 ```
 
-Swift Package Manager owns the macOS source layout and the Sparkle dependency. `macos/Scripts/make-app.sh` assembles the host executable and twelve Share Extensions into a complete `.app` bundle. For iOS see `ios/project.yml`; for Windows see `windows/AGENTS.md` and `windows/docs/README.zh-CN.md`.
+Swift Package Manager owns the macOS source layout and the Sparkle dependency. `macos/Scripts/make-app.sh` assembles the host executable and twelve Share Extensions into a complete `.app` bundle. For iOS see `ios/project.yml`; for Windows see `windows/docs/README.zh-CN.md`.
 
 </details>
 

@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- strings_collect：分批收集详情页与常驻通知（A4.4）。 -->
+<resources>
+    <!-- 详情页 -->
+    <string name="collect_title_untitled">未命名收集</string>
+    <string name="collect_summary">%1$d 批 · 约 %2$d 条</string>
+    <string name="collect_summary_unknown">%1$d 批 · 条数暂不可用</string>
+    <string name="collect_batch_label">第 %1$d 批</string>
+    <string name="collect_batch_count">%1$d 条</string>
+    <string name="collect_batch_count_unknown">条数未知</string>
+    <string name="collect_batch_first">首条 %1$s</string>
+    <string name="collect_batch_last">末条 %1$s：%2$s</string>
+    <string name="collect_batch_unreadable">未能读取位置参考，原始文件已保存</string>
+    <string name="collect_batch_reading">正在读取…</string>
+    <string name="collect_remove">移出本次收集</string>
+    <string name="collect_removed_hint">移出只解除归属，批次仍留在中转站。</string>
+    <string name="collect_merge_hint">投递时按时间合并，前后批重叠的消息只留一份。</string>
+    <string name="collect_empty">这个收集里已经没有批次了。</string>
+    <string name="collect_gone">这个收集已结束或不存在。</string>
+    <string name="collect_deliver">完成并投递</string>
+    <string name="collect_merge_deliver">合并并投递</string>
+    <string name="collect_continue">继续收集</string>
+    <string name="collect_tip_title">收集进行中</string>
+    <string name="collect_abandon">放弃</string>
+    <string name="collect_abandon_title">放弃这个收集？</string>
+    <string name="collect_abandon_body">放弃后不再追加新批次，已收的批次仍留在中转站。</string>
+    <string name="collect_abandon_confirm">放弃收集</string>
+
+    <!-- 正好 100 条：下一批从哪开始 -->
+    <string name="collect_next_title">最后一批正好 100 条，可能还没收完</string>
+    <string name="collect_next_body">微信一次最多转发 100 条。回微信在这个聊天里搜索下面的关键词，定位到这一句，从它后面接着多选，再分享到「分批收集到微信流」。</string>
+    <string name="collect_next_last">上一批最后一句 · %1$s · %2$s</string>
+    <string name="collect_copy_keyword">复制关键词</string>
+    <string name="collect_copied_keyword">已复制「%1$s」</string>
+
+    <!-- 常驻通知 -->
+    <string name="collect_channel_name">分批收集</string>
+    <string name="collect_channel_description">收集进行中时常驻，可直接完成并投递或放弃</string>
+    <string name="collect_notification_title">收集中 · %1$d 批</string>
+    <string name="collect_notification_text">继续在微信分享到「分批收集到微信流」，收齐后完成并投递。</string>
+    <string name="collect_notification_deliver">完成并投递</string>
+    <string name="collect_notification_abandon">放弃</string>
+</resources>

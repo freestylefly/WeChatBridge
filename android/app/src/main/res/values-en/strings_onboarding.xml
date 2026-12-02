@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_skip">Skip</string>
+    <string name="onboarding_previous">Previous</string>
+    <string name="onboarding_next">Next</string>
+    <string name="onboarding_start">Get started</string>
+    <string name="onboarding_progress">Step %1$d of %2$d</string>
+
+    <string name="onboarding_find_title">Find WeChatBridge in WeChat</string>
+    <string name="onboarding_find_intro">WeChat doesn\'t hand content to other apps on its own. You need to send it to WeChatBridge manually from within WeChat.</string>
+    <string name="onboarding_case_a_title">Chat history (multi-select)</string>
+    <string name="onboarding_case_a_step1">In a chat, press and hold a message, tap “Multi-select”, then pick the messages to save.</string>
+    <string name="onboarding_case_a_step2">Tap “Forward” or “More”.</string>
+    <string name="onboarding_case_a_step3">Choose “Other apps” (or “Open with other app”).</string>
+    <string name="onboarding_case_a_step4">Pick “WeChatBridge” in the list. When you see “Saved to Relay”, you\'re done.</string>
+    <string name="onboarding_case_b_title">Files, images, links (one at a time)</string>
+    <string name="onboarding_case_b_step1">Press and hold the file, image or link you want to save.</string>
+    <string name="onboarding_case_b_step2">Tap “Open with other app” or “Share”.</string>
+    <string name="onboarding_case_b_step3">Pick “WeChatBridge” in the list. When you see “Saved to Relay”, you\'re done.</string>
+
+    <string name="onboarding_bubble_title">Smart edge handle (recommended)</string>
+    <string name="onboarding_bubble_intro">Keep sharing from WeChat without interrupting your chat. A slim edge handle appears only when batches are waiting, opening delivery or quick fill on tap or inward swipe.</string>
+    <string name="onboarding_bubble_card_title">Collect while chatting, deliver anytime</string>
+    <string name="onboarding_bubble_point_1">Skips the receipt card so you stay right in WeChat</string>
+    <string name="onboarding_bubble_point_2">Auto-hides when empty; also works via Quick Settings tile or notification</string>
+    <string name="onboarding_bubble_enable">Enable smart edge handle</string>
+    <string name="onboarding_bubble_enabled">Smart edge handle is on</string>
+    <string name="onboarding_bubble_denied">Overlay permission not granted. You can skip now and turn it on in Settings anytime.</string>
+
+    <string name="onboarding_setup_title">Notifications &amp; vault (optional)</string>
+    <string name="onboarding_setup_intro">Turn on notifications or pick an Obsidian vault if you like. Both are optional and can be changed in Settings anytime.</string>
+
+    <string name="onboarding_notify_title">Turn on notifications (optional)</string>
+    <string name="onboarding_notify_intro">Notifications only help with these two things, and you can turn them off anytime in system settings.</string>
+    <string name="onboarding_notify_reason_collect">While collecting in batches, an ongoing notification shows how many you\'ve collected and lets you finish.</string>
+    <string name="onboarding_notify_reason_quick">After saving, the notification has a “Deliver” button to send it to your usual AI or agent in one step.</string>
+    <string name="onboarding_notify_enable">Turn on notifications</string>
+    <string name="onboarding_notify_enabled">Notifications are on</string>
+    <string name="onboarding_notify_denied">Notifications are off. The app still works, and you can turn them on later in system settings.</string>
+
+    <string name="onboarding_vault_title">Choose an Obsidian vault (optional)</string>
+    <string name="onboarding_vault_intro">To help your agent remember this content long-term, write it as notes in your Obsidian vault or any folder to use as a knowledge base. You can skip this and choose later in the delivery sheet.</string>
+    <string name="onboarding_vault_pick">Choose Obsidian vault or folder</string>
+    <string name="onboarding_vault_change">Choose again</string>
+    <string name="onboarding_vault_chosen">Chosen: %1$s</string>
+    <string name="onboarding_vault_chosen_unnamed">Folder chosen</string>
+    <string name="onboarding_vault_failed">Couldn\'t get write access to this folder. Please try another one.</string>
+</resources>

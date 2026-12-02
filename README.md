@@ -2,10 +2,10 @@
   <img src="shared/Screenshots/app-icon-rounded.png" width="128" alt="WeChatBridge 图标" />
   <h1>WeChatBridge（微信流）</h1>
   <p><strong>群里几百条消息没空翻？多选、转发，一步交给 AI 总结，或存进你的知识库。</strong></p>
-  <p>在微信「转发到其他应用」里直接选 Codex、Claude、豆包、千问、Obsidian……不读数据库、不注入微信，全程本地。</p>
+  <p>在微信「转发到其他应用」里直接选 Codex、Claude、豆包、千问、Obsidian……不读数据库、不注入微信，聊天记录默认留在本地，可选接入云端技能。</p>
 
   <p>
-    <a href="#下载安装"><img src="https://img.shields.io/badge/免费下载-macOS%20%7C%20Windows-07C160?style=flat-square" alt="免费下载" /></a>
+    <a href="#下载安装"><img src="https://img.shields.io/badge/免费下载-macOS%20%7C%20Windows%20%7C%20Android-07C160?style=flat-square" alt="免费下载" /></a>
     <a href="#加入交流群"><img src="https://img.shields.io/badge/交流群-点击进群-07C160?style=flat-square&logo=wechat&logoColor=white" alt="加入交流群" /></a>
     <a href="https://github.com/freestylefly/WeChatBridge/stargazers"><img src="https://img.shields.io/github/stars/freestylefly/WeChatBridge?style=flat-square" alt="GitHub Stars" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT License" /></a>
@@ -69,8 +69,9 @@
 | --- | --- | --- |
 | macOS 13+（Apple Silicon 与 Intel） | [wwbsr.lanzout.com/b0umjur8h](https://wwbsr.lanzout.com/b0umjur8h) | `向明` |
 | Windows | [wwbsr.lanzout.com/b0umjur4d](https://wwbsr.lanzout.com/b0umjur4d) | `向明` |
+| Android 8.0+（`1.0.0-beta1`） | [wwbsr.lanzout.com/b0umpq8mj](https://wwbsr.lanzout.com/b0umpq8mj) | `向明` |
 
-macOS 版打开 DMG，把「微信流」拖入「应用程序」即可（图标带 🚫 或提示「无法验证」见[常见问题](USAGE.zh-CN.md#常见问题)）；Windows 版解压后按目录内说明运行。iOS 版正在开发中，进群可以第一时间知道进展。
+macOS 版打开 DMG，把「微信流」拖入「应用程序」即可（图标带 🚫 或提示「无法验证」见[常见问题](USAGE.zh-CN.md#常见问题)）；Windows 版解压后按目录内说明运行；Android 版（`1.0.0-beta1`，支持 Android 8.0 ～ Android 16，纯本地无联网权限）也可在 [GitHub Releases](https://github.com/freestylefly/WeChatBridge/releases/tag/v1.0.0-android-beta1) 下载，详情见 [android/README.md](android/README.md)。iOS 版正在开发中，进群可以第一时间知道进展。
 
 ## 加入交流群
 
@@ -188,7 +189,8 @@ flowchart LR
 
 - 聊天内容只来自微信主动导出的文件。
 - 不读取微信数据库，不解密、不注入、不修改微信进程。
-- 聊天归档、场景和记录保存在本机。
+- 聊天归档、场景和记录默认保存在本机。
+- 可选云端技能会访问用户配置的服务：账号、技能目录与执行授权需要联网；按量执行只提交用户授权的必要输入。
 - Share Extension 在 macOS 沙盒中运行且没有网络权限。
 - 屏幕录制权限只用于识别微信标题栏中的聊天名，图像仅在内存中处理。
 - 辅助功能权限只用于激活目标应用和执行粘贴。
@@ -205,7 +207,7 @@ flowchart LR
     <th align="center">苍何</th>
   </tr>
   <tr>
-    <td align="center"><img src="shared/Screenshots/wechat-xiangming.jpg" width="360" alt="公众号「向明」二维码" /></td>
+    <td align="center"><img src="shared/Screenshots/wechat-xiangming.jpg" width="360" alt="向明微信二维码" /></td>
     <td align="center"><img src="shared/Screenshots/wechat-canghe.jpg" width="360" alt="苍何微信二维码" /></td>
   </tr>
 </table>
@@ -216,7 +218,7 @@ flowchart LR
 
 ### 从源码构建
 
-需要 macOS 14+，以及 Xcode 16 或兼容 Swift 6 的 Command Line Tools。
+构建需要 Xcode 16 或兼容 Swift 6 的 Command Line Tools（Xcode 16 本身要求 macOS 14.5+）；构建出的 App 可在 macOS 13+ 运行。
 
 ```bash
 git clone https://github.com/freestylefly/WeChatBridge.git
@@ -248,6 +250,9 @@ Scripts/dev-preview.sh                        # 构建、安装并打开开发�
 
 # Windows
 dotnet test windows/WeChatBridge.Windows.sln -c Release
+
+# Android（需 JDK 21 与 Android SDK）
+bash android/scripts/verify.sh --release
 ```
 
 <details>
@@ -264,6 +269,11 @@ macos/                  # macOS 端 — 完整 SwiftPM 包
 └── Tests/              # Swift Testing / XCTest 测试
 
 ios/                    # iOS 端（开发中）— XcodeGen 工程，复用 WeChatBridgeCore
+
+android/                # Android 端（1.0.0-beta1）— Gradle / Jetpack Compose 工程
+├── core/               # 纯 Kotlin/JVM 核心逻辑（Inbox 契约、归档解析、场景与笔记导出）
+├── app/                # Android 主应用、分享接收、投递编排、悬浮球与快捷磁贴
+└── scripts/            # 一键构建、单测、lint 与权限白名单校验脚本
 
 windows/                # Windows 端 — .NET WPF 解决方案
 ├── src/WeChatBridge.Windows/        # 主程序（WPF）
@@ -283,7 +293,7 @@ shared/                 # 多端共用的资产与契约
 site/                   # Sparkle 更新源与版本说明
 ```
 
-项目使用 Swift Package Manager 管理 macOS 源码和 Sparkle 依赖。`macos/Scripts/make-app.sh` 会把主程序与十二个 Share Extension 组装成完整的 `.app`。iOS 侧见 `ios/project.yml`，Windows 侧见 `windows/AGENTS.md` 与 `windows/docs/README.zh-CN.md`。
+项目使用 Swift Package Manager 管理 macOS 源码和 Sparkle 依赖。`macos/Scripts/make-app.sh` 会把主程序与十二个 Share Extension 组装成完整的 `.app`。iOS 侧见 `ios/project.yml`，Windows 侧见 `windows/docs/README.zh-CN.md`。
 
 </details>
 
@@ -308,6 +318,7 @@ site/                   # Sparkle 更新源与版本说明
 - [x] Universal 2 构建、签名与公证流程
 - [x] 首个公开 DMG Release
 - [x] Windows 版
+- [x] Android 版（`1.0.0-beta1`）
 - [ ] iOS 版
 - [ ] Homebrew Cask
 - [ ] 更多社区场景和技能包

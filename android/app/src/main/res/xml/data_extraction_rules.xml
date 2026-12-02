@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 12+ 的云备份与设备迁移（android-plan §3.3、§7.3，A4.9）。
+  排除：filesDir/inbox/（聊天内容）、cache/（可重建）、saf_trees.xml（SAF 授权只在本机有效）。
+  DataStore 偏好与场景设置可以备份 / 迁移。
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="inbox/" />
+        <exclude domain="root" path="cache/" />
+        <exclude domain="sharedpref" path="saf_trees.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="inbox/" />
+        <exclude domain="root" path="cache/" />
+        <exclude domain="sharedpref" path="saf_trees.xml" />
+    </device-transfer>
+</data-extraction-rules>

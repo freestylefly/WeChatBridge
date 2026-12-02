@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- strings_relay：中转站列表（A2.2）。 -->
+<resources>
+    <!-- 顶栏 / 筛选 -->
+    <string name="relay_bubble_chip">边缘把手</string>
+    <string name="relay_bubble_permission_hint">请先开启「显示在其他应用上层」权限</string>
+    <string name="relay_filter_all">全部</string>
+    <string name="relay_filter_undelivered">未投递</string>
+    <string name="relay_filter_undelivered_count">未投递 %1$d</string>
+    <string name="relay_filter_collecting">收集中</string>
+    <string name="relay_action_select">多选</string>
+    <string name="relay_selected_count">已选 %1$d 条</string>
+    <string name="relay_select_all">全选</string>
+    <string name="relay_clear_selection">取消多选</string>
+
+    <!-- 关键词搜索 -->
+    <string name="relay_search">搜索</string>
+    <string name="relay_search_hint">搜索标题、预览或来源</string>
+    <string name="relay_search_clear">清空搜索词</string>
+    <string name="relay_search_collapse">收起</string>
+    <string name="relay_search_empty_title">没有找到「%1$s」</string>
+
+    <!-- 多选底栏 -->
+    <string name="relay_action_merge_deliver">合并投递</string>
+    <string name="relay_action_delete">删除</string>
+    <string name="relay_deleted">已删除 %1$d 条</string>
+    <string name="relay_undo">撤销</string>
+
+    <!-- 导入 -->
+    <string name="relay_add">添加</string>
+    <string name="relay_add_sheet_title">收入到中转站</string>
+    <string name="relay_import_files">从文件导入</string>
+    <string name="relay_import_files_desc">导入聊天记录压缩包、文档或图片</string>
+    <string name="relay_import_clipboard">粘贴剪贴板文本</string>
+    <string name="relay_import_clipboard_desc">将剪贴板里的文字或链接存为一条记录</string>
+    <string name="relay_clipboard_empty">剪贴板里没有文字</string>
+    <string name="relay_imported">已存入中转站（%1$d 项）</string>
+    <string name="relay_error">操作没有完成：%1$s</string>
+    <string name="relay_error_unknown">未知错误</string>
+
+    <!-- 空状态 -->
+    <string name="relay_empty_title">还没有收到内容</string>
+    <string name="relay_empty_body">在微信里多选聊天记录，点「转发」或「更多」，选择「其他应用」，再选「微信流」，聊天记录就会出现在这里。文件消息也可以长按，选「用其他应用打开」。</string>
+    <string name="relay_empty_body_more">浏览器、X 等应用里的链接和文字，也可以用系统「分享」发到微信流；还可以点右上角「+」导入文件，或粘贴剪贴板文本。</string>
+    <string name="relay_empty_filtered">没有符合筛选条件的记录</string>
+
+    <!-- 卡片 -->
+    <string name="relay_untitled">聊天记录</string>
+    <string name="relay_count_messages">%1$d 条消息</string>
+    <string name="relay_count_messages_short">%1$d 条</string>
+    <string name="relay_count_attachments">%1$d 个附件</string>
+    <string name="relay_media_badge">含 %1$d 个附件</string>
+    <string name="relay_kind_text">文本</string>
+    <string name="relay_kind_link">链接</string>
+    <string name="relay_received_at">收到于 %1$s</string>
+    <string name="relay_last_line">末条 %1$s：%2$s</string>
+    <string name="relay_status_collecting">收集中</string>
+    <string name="relay_status_delivered">已投递</string>
+    <string name="relay_status_delivered_to">已交给 %1$s</string>
+    <string name="relay_status_copied">已复制</string>
+    <string name="relay_status_failed">投递失败</string>
+    <string name="relay_status_expired">已过期</string>
+    <string name="relay_status_parse_failed">解析失败</string>
+    <string name="relay_kind_chat_desc">聊天记录</string>
+    <string name="relay_kind_text_desc">文本</string>
+    <string name="relay_kind_link_desc">链接</string>
+    <string name="relay_kind_files_desc">文件</string>
+    <string name="relay_quick_deliver">投递</string>
+
+    <!-- 收集卡 -->
+    <string name="relay_collection_untitled">未命名收集</string>
+    <string name="relay_collection_summary">%1$d 批 · 约 %2$d 条</string>
+    <string name="relay_collection_summary_compact">已收集 %1$d 批 · 约 %2$d 条</string>
+    <string name="relay_collection_last_range">上一批 %1$s</string>
+    <string name="relay_collection_open">查看批次</string>
+    <string name="relay_collection_deliver">合并投递</string>
+
+    <!-- HistoryLabel 的文案与日期格式 -->
+    <string name="relay_history_name_more">%1$s 等 %2$d 个</string>
+    <string name="relay_history_today">今天</string>
+    <string name="relay_history_yesterday">昨天</string>
+    <string name="relay_history_today_at">今天 %1$s</string>
+    <string name="relay_history_one_file">1 个文件</string>
+    <string name="relay_history_file_count">%1$d 个文件</string>
+    <string name="relay_history_sent_to">发给 %1$s</string>
+    <string name="relay_history_month_day">%1$d月%2$d日</string>
+    <string name="relay_history_month_day_year">%1$d年%2$d月%3$d日</string>
+    <string name="relay_history_clock">%1$02d:%2$02d</string>
+</resources>

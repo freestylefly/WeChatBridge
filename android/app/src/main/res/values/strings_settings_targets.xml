@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- strings_settings_targets：设置 → 目标管理（A3.6）。 -->
+<resources>
+    <string name="targets_title">目标管理</string>
+    <string name="targets_intro">选择哪些目标出现在投递面板里，调整它们的顺序和默认格式。</string>
+    <string name="targets_installed">已安装</string>
+    <string name="targets_not_installed">未安装</string>
+    <string name="targets_custom_badge">自定义</string>
+    <string name="targets_hidden_hint">已隐藏</string>
+    <string name="targets_visible_switch">显示 %1$s</string>
+    <string name="targets_move_up">%1$s 上移</string>
+    <string name="targets_move_down">%1$s 下移</string>
+    <string name="targets_format_label">默认格式：%1$s</string>
+    <string name="targets_format_default_suffix">%1$s（默认）</string>
+    <string name="targets_format_menu_title">默认格式</string>
+    <string name="targets_remove">移除 %1$s</string>
+    <string name="targets_add_app">添加 App</string>
+    <string name="targets_add_title">添加 App</string>
+    <string name="targets_add_message">勾选要加入投递面板的 App。这里只列出已安装且能接收分享的 App。</string>
+    <string name="targets_add_loading">正在查找已安装的 App…</string>
+    <string name="targets_add_empty">没有找到可以添加的 App。</string>
+    <string name="targets_add_confirm">添加</string>
+    <string name="targets_add_confirm_count">添加（%1$d）</string>
+</resources>

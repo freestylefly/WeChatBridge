@@ -25,6 +25,8 @@ struct RelayDetailView: View {
                 ContentUnavailableView("这批记录已删除", systemImage: "tray")
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(BridgeAmbientBackdrop())
         .navigationTitle(entry?.summary?.title ?? "聊天记录")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -51,58 +53,218 @@ struct RelayDetailView: View {
 
     @ViewBuilder
     private func content(_ entry: RelayEntry) -> some View {
-        if let loaded, let text = loaded.text {
+        if entry.summary?.kind == .link {
+            linkContent(entry)
+        } else if let loaded, let text = loaded.text {
             PlainTextView(text: text)
         } else if let loaded {
             TranscriptView(transcript: loaded)
         } else if entry.summary?.parseFailed == true || loadError != nil {
-            List {
-                if let loadError { Text(loadError).foregroundStyle(.secondary) }
-                Section("文件") {
-                    ForEach(entry.batch.items) { item in
-                        Button { previewURL = item.url } label: {
-                            HStack {
-                                Label(item.displayName, systemImage: "doc")
-                                Spacer()
-                                Text(ByteFormat.string(item.byteCount)).foregroundStyle(.secondary)
+            ScrollView {
+                VStack(alignment: .leading, spacing: BridgeSpacing.md) {
+                    if let loadError {
+                        Label(loadError, systemImage: "exclamationmark.circle")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .padding(14)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .bridgeCard()
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("文件")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 4)
+                        VStack(spacing: 0) {
+                            ForEach(Array(entry.batch.items.enumerated()), id: \.element.id) { index, item in
+                                if index > 0 {
+                                    Divider()
+                                        .overlay(BridgeColor.hairline)
+                                        .padding(.vertical, 10)
+                                }
+                                Button { previewURL = item.url } label: {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: "doc")
+                                            .font(.system(size: 16, weight: .semibold))
+                                            .foregroundStyle(BridgeColor.brandDeep)
+                                            .frame(width: 36, height: 36)
+                                            .background(
+                                                BridgeColor.brandSoft,
+                                                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            )
+                                        Text(item.displayName)
+                                            .font(.subheadline.weight(.medium))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                        Spacer(minLength: 8)
+                                        Text(ByteFormat.string(item.byteCount))
+                                            .font(.footnote.monospacedDigit())
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
+                        .padding(14)
+                        .bridgeCard()
+                    }
+                }
+                .padding(BridgeSpacing.md)
+            }
+        } else {
+            ProgressView("正在读取…")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    /// A shared link: open it, read the text that came with it, and any files.
+    private func linkContent(_ entry: RelayEntry) -> some View {
+        let origin = ShareOrigin.read(in: entry.batch.directory)
+        let files = entry.batch.items.filter { $0.contentType != ShareOrigin.noteContentType }
+        return ScrollView {
+            VStack(alignment: .leading, spacing: BridgeSpacing.lg) {
+                VStack(alignment: .leading, spacing: 14) {
+                    if let title = origin?.title {
+                        Text(title)
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                    }
+                    if let url = origin?.url {
+                        Link(destination: url) {
+                            HStack(spacing: 12) {
+                                Image(systemName: "safari")
+                                    .font(.system(size: 17, weight: .semibold))
+                                    .foregroundStyle(BridgeColor.brandDeep)
+                                    .frame(width: 38, height: 38)
+                                    .background(
+                                        BridgeColor.brandSoft,
+                                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    )
+                                Text(url.absoluteString)
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(BridgeColor.brandDeep)
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.leading)
+                                Spacer(minLength: 4)
+                                Image(systemName: "arrow.up.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(BridgeColor.brandDeep.opacity(0.75))
+                            }
+                            .padding(10)
+                            .background(
+                                BridgeColor.brandMist,
+                                in: RoundedRectangle(cornerRadius: BridgeRadius.innerCard, style: .continuous)
+                            )
+                        }
+                        .contextMenu {
+                            Button { UIPasteboard.general.url = url } label: { Label("复制链接", systemImage: "doc.on.doc") }
+                        }
+                    }
+                    if let text = origin?.text {
+                        Text(text)
+                            .font(.body)
+                            .lineSpacing(4)
+                            .foregroundStyle(.primary)
+                            .textSelection(.enabled)
+                    }
+                    if let source = entry.summary?.source {
+                        HStack(spacing: 6) {
+                            Image(systemName: "link")
+                                .font(.caption2)
+                            Text("来自 \(source)")
+                                .font(.caption)
+                        }
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 2)
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .bridgeCard()
+
+                if !files.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("文件")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 4)
+                        VStack(spacing: 0) {
+                            ForEach(Array(files.enumerated()), id: \.element.id) { index, item in
+                                if index > 0 {
+                                    Divider()
+                                        .overlay(BridgeColor.hairline)
+                                        .padding(.vertical, 10)
+                                }
+                                Button { previewURL = item.url } label: {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: "doc")
+                                            .font(.system(size: 16, weight: .semibold))
+                                            .foregroundStyle(BridgeColor.brandDeep)
+                                            .frame(width: 36, height: 36)
+                                            .background(
+                                                BridgeColor.brandSoft,
+                                                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            )
+                                        Text(item.displayName)
+                                            .font(.subheadline.weight(.medium))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                        Spacer(minLength: 8)
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(14)
+                        .bridgeCard()
                     }
                 }
             }
-        } else {
-            ProgressView("正在读取…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(BridgeSpacing.md)
         }
     }
 
     private var actionBar: some View {
-        HStack(spacing: 8) {
-            Button {
-                store.addToCollection(batchID)
-                toast = "已加入收集"
-            } label: {
-                Label(store.collectionContaining(batchID) == nil ? "加入收集" : "已在收集中", systemImage: "square.stack.3d.up")
-                    .font(.subheadline.weight(.medium))
-                    .padding(.horizontal, 14)
-                    .frame(maxHeight: .infinity)
-            }
-            .disabled(store.collectionContaining(batchID) != nil)
-            Button {
-                delivering = DeliverySelection(batchIDs: [batchID])
-            } label: {
-                Label("投递", systemImage: "paperplane.fill")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.accentColor, in: Capsule())
+        let inCollection = store.collectionContaining(batchID) != nil
+        return BridgeGlassGroup(spacing: 10) {
+            HStack(spacing: 10) {
+                Button {
+                    store.addToCollection(batchID)
+                    toast = "已加入收集"
+                } label: {
+                    Label(
+                        inCollection ? "已在收集中" : "加入收集",
+                        systemImage: inCollection ? "checkmark.circle.fill" : "square.stack.3d.up"
+                    )
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(inCollection ? BridgeColor.brandDeep : .primary)
+                    .padding(.horizontal, 18)
+                    .frame(height: 48)
+                    .bridgeGlassCapsule(tint: nil, interactive: !inCollection)
+                }
+                .buttonStyle(.plain)
+                .disabled(inCollection)
+
+                Button {
+                    delivering = DeliverySelection(batchIDs: [batchID])
+                } label: {
+                    Label("投递", systemImage: "paperplane.fill")
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 22)
+                }
+                .buttonStyle(BridgePrimaryCapsuleButtonStyle())
             }
         }
-        .frame(height: 48)
-        .padding(5)
-        .background(.regularMaterial, in: Capsule())
-        .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
-        .padding(.horizontal, 20)
-        .padding(.bottom, 8)
+        .padding(.horizontal, BridgeSpacing.md)
+        .padding(.top, 8)
+        .padding(.bottom, 10)
     }
 
     private func load() async {
@@ -167,20 +329,27 @@ struct ToastView: View {
 
     var body: some View {
         if let text {
-            Text(text)
-                .font(.subheadline)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
-                .padding(.horizontal)
-                .padding(.top, 8)
-                .transition(.move(edge: .top).combined(with: .opacity))
-                .task(id: text) {
-                    // Two seconds for a short line; a few-line report needs reading time.
-                    let seconds = max(2, Double(text.count) / 12)
-                    try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-                    withAnimation { self.text = nil }
-                }
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(BridgeColor.brand)
+                    .frame(width: 7, height: 7)
+                Text(text)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .multilineTextAlignment(.leading)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .bridgeGlassCapsule()
+            .padding(.horizontal, BridgeSpacing.md)
+            .padding(.top, 8)
+            .transition(.move(edge: .top).combined(with: .opacity))
+            .task(id: text) {
+                // Two seconds for a short line; a few-line report needs reading time.
+                let seconds = max(2, Double(text.count) / 12)
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                withAnimation { self.text = nil }
+            }
         }
     }
 }
