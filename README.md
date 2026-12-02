@@ -5,7 +5,7 @@
   <p>在微信「转发到其他应用」里直接选 Codex、Claude、豆包、千问、Obsidian……不读数据库、不注入微信，聊天记录默认留在本地，可选接入云端技能。</p>
 
   <p>
-    <a href="#下载安装"><img src="https://img.shields.io/badge/免费下载-macOS%20%7C%20Windows-07C160?style=flat-square" alt="免费下载" /></a>
+    <a href="#下载安装"><img src="https://img.shields.io/badge/免费下载-macOS%20%7C%20Windows%20%7C%20Android-07C160?style=flat-square" alt="免费下载" /></a>
     <a href="#加入交流群"><img src="https://img.shields.io/badge/交流群-点击进群-07C160?style=flat-square&logo=wechat&logoColor=white" alt="加入交流群" /></a>
     <a href="https://github.com/freestylefly/WeChatBridge/stargazers"><img src="https://img.shields.io/github/stars/freestylefly/WeChatBridge?style=flat-square" alt="GitHub Stars" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT License" /></a>
@@ -65,12 +65,13 @@
 
 免费下载，全部安装包通过蓝奏云发布，提取密码都是 **`向明`**：
 
-| 平台 | 下载地址 | 提取密码 |
+| 平台 | 下载地址 | 提取密码 / 说明 |
 | --- | --- | --- |
-| macOS 13+（Apple Silicon 与 Intel） | [wwbsr.lanzout.com/b0umjur8h](https://wwbsr.lanzout.com/b0umjur8h) | `向明` |
-| Windows | [wwbsr.lanzout.com/b0umjur4d](https://wwbsr.lanzout.com/b0umjur4d) | `向明` |
+| macOS 13+（Apple Silicon 与 Intel） | [wwbsr.lanzout.com/b0umjur8h](https://wwbsr.lanzout.com/b0umjur8h) | 蓝奏云提取码 `向明` |
+| Windows | [wwbsr.lanzout.com/b0umjur4d](https://wwbsr.lanzout.com/b0umjur4d) | 蓝奏云提取码 `向明` |
+| Android 8.0+（`1.0.0-beta1`） | [GitHub Releases (`v1.0.0-android-beta1`)](https://github.com/freestylefly/WeChatBridge/releases/tag/v1.0.0-android-beta1) | 正式签名 APK，纯本地无联网权限，详情见 [android/README.md](android/README.md) |
 
-macOS 版打开 DMG，把「微信流」拖入「应用程序」即可（图标带 🚫 或提示「无法验证」见[常见问题](USAGE.zh-CN.md#常见问题)）；Windows 版解压后按目录内说明运行。iOS 版正在开发中，进群可以第一时间知道进展。
+macOS 版打开 DMG，把「微信流」拖入「应用程序」即可（图标带 🚫 或提示「无法验证」见[常见问题](USAGE.zh-CN.md#常见问题)）；Windows 版解压后按目录内说明运行；Android 版（`1.0.0-beta1`，支持 Android 8.0 ～ Android 16）已发布测试版 APK，可直接下载安装。iOS 版正在开发中，进群可以第一时间知道进展。
 
 ## 加入交流群
 
@@ -249,6 +250,9 @@ Scripts/dev-preview.sh                        # 构建、安装并打开开发�
 
 # Windows
 dotnet test windows/WeChatBridge.Windows.sln -c Release
+
+# Android（需 JDK 21 与 Android SDK）
+bash android/scripts/verify.sh --release
 ```
 
 <details>
@@ -265,6 +269,11 @@ macos/                  # macOS 端 — 完整 SwiftPM 包
 └── Tests/              # Swift Testing / XCTest 测试
 
 ios/                    # iOS 端（开发中）— XcodeGen 工程，复用 WeChatBridgeCore
+
+android/                # Android 端（1.0.0-beta1）— Gradle / Jetpack Compose 工程
+├── core/               # 纯 Kotlin/JVM 核心逻辑（Inbox 契约、归档解析、场景与笔记导出）
+├── app/                # Android 主应用、分享接收、投递编排、悬浮球与快捷磁贴
+└── scripts/            # 一键构建、单测、lint 与权限白名单校验脚本
 
 windows/                # Windows 端 — .NET WPF 解决方案
 ├── src/WeChatBridge.Windows/        # 主程序（WPF）
@@ -309,6 +318,7 @@ site/                   # Sparkle 更新源与版本说明
 - [x] Universal 2 构建、签名与公证流程
 - [x] 首个公开 DMG Release
 - [x] Windows 版
+- [x] Android 版（`1.0.0-beta1`）
 - [ ] iOS 版
 - [ ] Homebrew Cask
 - [ ] 更多社区场景和技能包
