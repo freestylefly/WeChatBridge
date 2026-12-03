@@ -5,7 +5,7 @@
   <p>WeChat の「Forward to other apps」メニューから、Codex、Claude、Doubao、QwenWork、Obsidian などを直接選べます。データベースへのアクセスも、WeChat へのインジェクションもありません。会話は既定でローカルにとどまり、クラウドスキルは任意で利用できます。</p>
 
   <p>
-    <a href="#ダウンロード"><img src="https://img.shields.io/badge/free%20download-macOS%20%7C%20Windows-07C160?style=flat-square" alt="無料ダウンロード" /></a>
+    <a href="#ダウンロード"><img src="https://img.shields.io/badge/free%20download-macOS%20%7C%20Windows%20%7C%20Android%20%7C%20iOS-07C160?style=flat-square" alt="無料ダウンロード" /></a>
     <a href="#コミュニティに参加"><img src="https://img.shields.io/badge/community-WeChat%20group-07C160?style=flat-square&logo=wechat&logoColor=white" alt="コミュニティグループに参加" /></a>
     <a href="https://github.com/freestylefly/WeChatBridge/stargazers"><img src="https://img.shields.io/github/stars/freestylefly/WeChatBridge?style=flat-square" alt="GitHub Stars" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT License" /></a>
@@ -63,14 +63,16 @@ macOS 版 WeChat 4.1.13 以降が必要です。詳しい手順、権限、ト�
 
 ## ダウンロード
 
-無料でダウンロードできます。インストーラーはすべて Lanzou Cloud で配布しており、展開用のパスワードはどちらも **`向明`** です：
+無料でダウンロードできます。macOS・Windows・Android のインストーラーは Lanzou Cloud で配布しており、展開用のパスワードは **`向明`** です。iOS 版は TestFlight のパブリックベータで配布しています：
 
 | プラットフォーム | ダウンロード | パスワード |
 | --- | --- | --- |
 | macOS 13+（Apple Silicon と Intel） | [wwbsr.lanzout.com/b0umjur8h](https://wwbsr.lanzout.com/b0umjur8h) | `向明` |
 | Windows | [wwbsr.lanzout.com/b0umjur4d](https://wwbsr.lanzout.com/b0umjur4d) | `向明` |
+| Android 8.0+（`1.0.0-beta1`） | [wwbsr.lanzout.com/b0umpq8mj](https://wwbsr.lanzout.com/b0umpq8mj) | `向明` |
+| iOS 17+（TestFlight パブリックベータ） | [testflight.apple.com/join/QMsbusWU](https://testflight.apple.com/join/QMsbusWU) | 不要 |
 
-macOS では、DMG を開いて WeChatBridge を「アプリケーション」にドラッグします。Windows では、アーカイブを展開して中の手順に従ってください。iOS 版は開発中です。グループに参加すると、いち早く情報を受け取れます。
+macOS では、DMG を開いて WeChatBridge を「アプリケーション」にドラッグします。Windows では、アーカイブを展開して中の手順に従ってください。Android 版（`1.0.0-beta1`、Android 8.0〜Android 16 対応、ネットワーク権限なしの完全ローカル動作）は [GitHub Releases](https://github.com/freestylefly/WeChatBridge/releases/tag/v1.0.0-android-beta1) からもダウンロードできます。詳しくは [android/README.md](android/README.md) を参照してください。iOS 版は TestFlight でパブリックベータ中です。App Store で「TestFlight」をインストールしてから、iPhone で上のリンクを開いてベータに参加するとインストールできます。ご意見はグループでお寄せください。
 
 ## コミュニティに参加
 
@@ -250,7 +252,7 @@ macos/                    # macOS SwiftPM package
 ├── Resources/            # Plists, entitlements, and localizations
 ├── Scripts/              # Build, install, signing, and release tooling
 └── Tests/                # Swift Testing / XCTest coverage
-ios/                      # iOS app (in development), XcodeGen project reusing WeChatBridgeCore
+ios/                      # iOS app (TestFlight public beta), XcodeGen project reusing WeChatBridgeCore
 windows/                  # Windows .NET WPF solution, Share Target, and tests
 shared/                   # Agent logos, design assets, screenshots, demos, and skills
 site/                     # Sparkle update feed and release notes
@@ -281,7 +283,8 @@ Issue とプルリクエストを歓迎します：
 - [x] Universal 2 のビルド、署名、公証のパイプライン
 - [x] 初めての DMG の一般公開
 - [x] Windows 版
-- [ ] iOS 版
+- [x] Android 版（`1.0.0-beta1`）
+- [x] iOS 版（TestFlight パブリックベータ）
 - [ ] Homebrew Cask
 - [ ] コミュニティのシーンとスキルパッケージの拡充
 
