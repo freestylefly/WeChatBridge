@@ -5,7 +5,7 @@
   <p>Pick Codex, Claude, Doubao, QwenWork, Obsidian, and more straight from WeChat's “Forward to other apps” menu. No database access, no injection into WeChat. Chats stay local by default, with optional cloud skills.</p>
 
   <p>
-    <a href="#download"><img src="https://img.shields.io/badge/free%20download-macOS%20%7C%20Windows-07C160?style=flat-square" alt="Free download" /></a>
+    <a href="#download"><img src="https://img.shields.io/badge/free%20download-macOS%20%7C%20Windows%20%7C%20Android%20%7C%20iOS-07C160?style=flat-square" alt="Free download" /></a>
     <a href="#join-the-community"><img src="https://img.shields.io/badge/community-join%20WeChat%20group-07C160?style=flat-square&logo=wechat&logoColor=white" alt="Join the community group" /></a>
     <a href="https://github.com/freestylefly/WeChatBridge/stargazers"><img src="https://img.shields.io/github/stars/freestylefly/WeChatBridge?style=flat-square" alt="GitHub Stars" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT License" /></a>
@@ -63,14 +63,16 @@ Requires WeChat for macOS 4.1.13 or later. Full steps, permissions, and troubles
 
 ## Download
 
-Free to download. All installers are distributed through Lanzou Cloud, and the extraction password is **`向明`** for both:
+Free to download. The macOS, Windows, and Android installers are distributed through Lanzou Cloud with the extraction password **`向明`**; the iOS version is distributed as a TestFlight public beta:
 
 | Platform | Download | Password |
 | --- | --- | --- |
 | macOS 13+ (Apple Silicon and Intel) | [wwbsr.lanzout.com/b0umjur8h](https://wwbsr.lanzout.com/b0umjur8h) | `向明` |
 | Windows | [wwbsr.lanzout.com/b0umjur4d](https://wwbsr.lanzout.com/b0umjur4d) | `向明` |
+| Android 8.0+ (`1.0.0-beta1`) | [wwbsr.lanzout.com/b0umpq8mj](https://wwbsr.lanzout.com/b0umpq8mj) | `向明` |
+| iOS 17+ (TestFlight public beta) | [testflight.apple.com/join/QMsbusWU](https://testflight.apple.com/join/QMsbusWU) | None |
 
-On macOS, open the DMG and drag WeChatBridge into Applications (if the icon shows a 🚫 or macOS says it cannot verify the app, see the [FAQ](USAGE_EN.md#faq)). On Windows, unzip the archive and follow the instructions inside. An iOS version is in development—join the group to hear about it first.
+On macOS, open the DMG and drag WeChatBridge into Applications (if the icon shows a 🚫 or macOS says it cannot verify the app, see the [FAQ](USAGE_EN.md#faq)). On Windows, unzip the archive and follow the instructions inside. The Android version (`1.0.0-beta1`, Android 8.0 to Android 16, fully local with no network permission) is also available on [GitHub Releases](https://github.com/freestylefly/WeChatBridge/releases/tag/v1.0.0-android-beta1); see [android/README.md](android/README.md). The iOS version is in TestFlight public beta: install TestFlight from the App Store, then open the link above on your iPhone to join the beta and install the app. Feedback is welcome in the group.
 
 ## Join the community
 
@@ -258,7 +260,7 @@ macos/                    # macOS SwiftPM package
 ├── Resources/            # Plists, entitlements, and localizations
 ├── Scripts/              # Build, install, signing, and release tooling
 └── Tests/                # Swift Testing / XCTest coverage
-ios/                      # iOS app (in development), XcodeGen project reusing WeChatBridgeCore
+ios/                      # iOS app (TestFlight public beta), XcodeGen project reusing WeChatBridgeCore
 windows/                  # Windows .NET WPF solution, Share Target, and tests
 shared/                   # Agent logos, design assets, screenshots, demos, and skills
 site/                     # Sparkle update feed and release notes
@@ -289,7 +291,8 @@ Please report security issues privately through [GitHub Security Advisories](htt
 - [x] Universal 2 build, signing, and notarization pipeline
 - [x] First public DMG release
 - [x] Windows version
-- [ ] iOS version
+- [x] Android version (`1.0.0-beta1`)
+- [x] iOS version (TestFlight public beta)
 - [ ] Homebrew Cask
 - [ ] More community scenes and skill packages
 

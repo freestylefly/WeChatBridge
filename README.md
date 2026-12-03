@@ -5,7 +5,7 @@
   <p>在微信「转发到其他应用」里直接选 Codex、Claude、豆包、千问、Obsidian……不读数据库、不注入微信，聊天记录默认留在本地，可选接入云端技能。</p>
 
   <p>
-    <a href="#下载安装"><img src="https://img.shields.io/badge/免费下载-macOS%20%7C%20Windows%20%7C%20Android-07C160?style=flat-square" alt="免费下载" /></a>
+    <a href="#下载安装"><img src="https://img.shields.io/badge/免费下载-macOS%20%7C%20Windows%20%7C%20Android%20%7C%20iOS-07C160?style=flat-square" alt="免费下载" /></a>
     <a href="#加入交流群"><img src="https://img.shields.io/badge/交流群-点击进群-07C160?style=flat-square&logo=wechat&logoColor=white" alt="加入交流群" /></a>
     <a href="https://github.com/freestylefly/WeChatBridge/stargazers"><img src="https://img.shields.io/github/stars/freestylefly/WeChatBridge?style=flat-square" alt="GitHub Stars" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT License" /></a>
@@ -63,15 +63,16 @@
 
 ## 下载安装
 
-免费下载，全部安装包通过蓝奏云发布，提取密码都是 **`向明`**：
+免费下载。macOS、Windows、Android 安装包通过蓝奏云发布，提取密码都是 **`向明`**；iOS 版通过 TestFlight 公测分发：
 
 | 平台 | 下载地址 | 提取密码 |
 | --- | --- | --- |
 | macOS 13+（Apple Silicon 与 Intel） | [wwbsr.lanzout.com/b0umjur8h](https://wwbsr.lanzout.com/b0umjur8h) | `向明` |
 | Windows | [wwbsr.lanzout.com/b0umjur4d](https://wwbsr.lanzout.com/b0umjur4d) | `向明` |
 | Android 8.0+（`1.0.0-beta1`） | [wwbsr.lanzout.com/b0umpq8mj](https://wwbsr.lanzout.com/b0umpq8mj) | `向明` |
+| iOS 17+（TestFlight 公测） | [testflight.apple.com/join/QMsbusWU](https://testflight.apple.com/join/QMsbusWU) | 无需密码 |
 
-macOS 版打开 DMG，把「微信流」拖入「应用程序」即可（图标带 🚫 或提示「无法验证」见[常见问题](USAGE.zh-CN.md#常见问题)）；Windows 版解压后按目录内说明运行；Android 版（`1.0.0-beta1`，支持 Android 8.0 ～ Android 16，纯本地无联网权限）也可在 [GitHub Releases](https://github.com/freestylefly/WeChatBridge/releases/tag/v1.0.0-android-beta1) 下载，详情见 [android/README.md](android/README.md)。iOS 版正在开发中，进群可以第一时间知道进展。
+macOS 版打开 DMG，把「微信流」拖入「应用程序」即可（图标带 🚫 或提示「无法验证」见[常见问题](USAGE.zh-CN.md#常见问题)）；Windows 版解压后按目录内说明运行；Android 版（`1.0.0-beta1`，支持 Android 8.0 ～ Android 16，纯本地无联网权限）也可在 [GitHub Releases](https://github.com/freestylefly/WeChatBridge/releases/tag/v1.0.0-android-beta1) 下载，详情见 [android/README.md](android/README.md)。iOS 版目前在 TestFlight 公测：先在 App Store 安装「TestFlight」，再用 iPhone 打开上面的链接加入测试即可安装，有问题欢迎进群反馈。
 
 ## 加入交流群
 
@@ -268,7 +269,7 @@ macos/                  # macOS 端 — 完整 SwiftPM 包
 ├── Scripts/            # 构建、安装、签名和发布脚本
 └── Tests/              # Swift Testing / XCTest 测试
 
-ios/                    # iOS 端（开发中）— XcodeGen 工程，复用 WeChatBridgeCore
+ios/                    # iOS 端（TestFlight 公测）— XcodeGen 工程，复用 WeChatBridgeCore
 
 android/                # Android 端（1.0.0-beta1）— Gradle / Jetpack Compose 工程
 ├── core/               # 纯 Kotlin/JVM 核心逻辑（Inbox 契约、归档解析、场景与笔记导出）
@@ -319,7 +320,7 @@ site/                   # Sparkle 更新源与版本说明
 - [x] 首个公开 DMG Release
 - [x] Windows 版
 - [x] Android 版（`1.0.0-beta1`）
-- [ ] iOS 版
+- [x] iOS 版（TestFlight 公测）
 - [ ] Homebrew Cask
 - [ ] 更多社区场景和技能包
 
