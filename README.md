@@ -103,6 +103,7 @@ macOS 版打开 DMG，把「微信流」拖入「应用程序」即可（图标�
 | 赞助商 | 介绍 |
 | ------ | ---- |
 | <a href="https://apixo.ai/zh?utm_source=github&utm_medium=sponsorship&utm_campaign=wechat_bridge&utm_content=brand_mention" target="_blank" rel="noopener noreferrer"><img src="shared/Sponsors/apixo-ai-stacked-on-black.png" width="90" alt="APIXO AI: 一站式 AI 视频制作与多模态创作平台"></a> | **[APIXO AI](https://apixo.ai/zh?utm_source=github&utm_medium=sponsorship&utm_campaign=wechat_bridge&utm_content=brand_mention)：一站式 AI 视频制作与多模态创作平台**<br><br>为微信群聊机器人与智能助手轻松赋予文生图、视频生成与视觉理解能力，低延迟稳定高并发。<br>🔥 **[Seedream 5.5](https://apixo.ai/zh/models/seedream-5-5?utm_source=github&utm_medium=sponsorship&utm_campaign=wechat_bridge&utm_content=seedream_5_5) 旗舰文生图 API 官价七折，低至 $0.014/次！**<br>支持 **[MCP 协议无缝接入](https://apixo.ai/zh/mcp?utm_source=github&utm_medium=sponsorship&utm_campaign=wechat_bridge&utm_content=mcp_page)**，中国开发者免海外信用卡、银联直充即用，注册即赠免费额度。 |
+| <a href="https://www.packyapi.ai/register?aff=CV0c" target="_blank" rel="noopener noreferrer"><img src="shared/Sponsors/packycode.png" width="216" alt="PackyAPI（PackyCode）"></a> | 感谢 **PackyAPI（PackyCode）** 赞助微信流。PackyAPI 提供 Claude Code、Codex、Gemini 等 API 中转服务，支持自动故障转移和智能路由。[注册使用](https://www.packyapi.ai/register?aff=CV0c)。 |
 
 ## 为什么做微信流
 
