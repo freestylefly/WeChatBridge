@@ -156,6 +156,15 @@ enum AutoPaste {
         let application = AXUIElementCreateApplication(pid)
         // The same one-second leash `restoreWindows` uses.
         AXUIElementSetMessagingTimeout(application, 1)
+        if let focusedRef = attribute(application, kAXFocusedUIElementAttribute),
+           CFGetTypeID(focusedRef) == AXUIElementGetTypeID() {
+            let focused = focusedRef as! AXUIElement
+            let role = attribute(focused, kAXRoleAttribute) as? String
+            if (role == kAXTextAreaRole || role == kAXTextFieldRole),
+               (attribute(focused, kAXEnabledAttribute) as? Bool) ?? true {
+                return
+            }
+        }
         guard let window = focusedWindow(of: application),
               let field = editableElements(in: window)
                   .max(by: { $0.frame.maxY < $1.frame.maxY })?.element

@@ -95,7 +95,7 @@ final class ActionRunner {
             // Nothing is shown: the share sheet said 「已复制到剪贴板」 a moment
             // ago and is still on screen. A second capsule saying it again is
             // WeChatBridge talking over the system.
-        case .codex, .claude, .doubao, .qwen, .workBuddy, .weSight, .deepSeekHarness, .obsidian, .folder, .custom:
+        case .antigravity, .codex, .claude, .doubao, .qwen, .workBuddy, .weSight, .deepSeekHarness, .obsidian, .folder, .custom:
             // Shares and WeChat captures share the same clipboard queue.
             //
             // Read here rather than where the panel opens. This forward may wait
@@ -432,19 +432,34 @@ final class ActionRunner {
                     : skills.promptContext(agent: agent)
             )
         }
-        let prompt = doubaoReadsLocalArchive
-            ? [
-                L10n.text("请直接读取并解压以下本机文件，使用其中的内容完成场景要求。"),
-                scenePrompt,
-            ].compactMap { $0 }.joined(separator: "\n\n")
-            : scenePrompt
-        // The prompt, if 入口 attaches one: a first ⌘V before the files, or
-        // folded into the one line a terminal gets. See `PastePlan`.
-        let plan = PastePlan.make(
-            urls: promptURLs,
-            pathOnly: pathOnly,
-            prompt: prompt
-        )
+        let plan: [PastePayload]
+        if bundleIdentifier == ShareAction.antigravity.targetBundleIdentifier,
+           !configuredPathOnly,
+           arrival.urls.contains(where: { $0.pathExtension.lowercased() == "zip" }) {
+            let urls = arrival.urls
+            let extractedPlan = await Task.detached(priority: .userInitiated) {
+                AntigravityPayload.buildPlan(urls: urls, scenePrompt: scenePrompt)
+            }.value
+            plan = extractedPlan ?? PastePlan.make(
+                urls: arrival.urls,
+                pathOnly: false,
+                prompt: scenePrompt
+            )
+        } else {
+            let prompt = doubaoReadsLocalArchive
+                ? [
+                    L10n.text("请直接读取并解压以下本机文件，使用其中的内容完成场景要求。"),
+                    scenePrompt,
+                ].compactMap { $0 }.joined(separator: "\n\n")
+                : scenePrompt
+            // The prompt, if 入口 attaches one: a first ⌘V before the files, or
+            // folded into the one line a terminal gets. See `PastePlan`.
+            plan = PastePlan.make(
+                urls: promptURLs,
+                pathOnly: pathOnly,
+                prompt: prompt
+            )
+        }
         // Written again here, not just in the extension: this is the process
         // that is about to press ⌘V, so it owns what ⌘V will produce.
         writePasteboard(plan)
