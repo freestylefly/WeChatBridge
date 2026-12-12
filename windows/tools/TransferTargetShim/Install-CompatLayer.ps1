@@ -52,19 +52,27 @@ $Ifeo = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution
 $Targets = 'Weixin.exe', 'shareSender.exe'
 
 # -- gate ----------------------------------------------------------------------
-$build = [int](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').CurrentBuild
+$cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+$build = [int]$cv.CurrentBuild
+$ubr = if ($null -ne $cv.UBR) { [int]$cv.UBR } else { 0 }
+$nativeDllPath = Join-Path $env:WINDIR 'System32\TransferTargets.dll'
+$hasNativeDll = Test-Path -LiteralPath $nativeDllPath
+# TransferTargetWatcher arrived in Windows 11 24H2 KB5067036 (26100.7015+).
+# Early 24H2 builds (26100.1 ~ 26100.7014) lack TransferTargets.dll and DO need
+# the compat layer on x64 until updated.
+$osHasNativeApi = ($build -gt 26100 -or ($build -eq 26100 -and $ubr -ge 7015)) -and $hasNativeDll
 # Detect the real CPU — PROCESSOR_ARCHITEW6432 is only set for 32-bit WOW
 # processes; under x64 PowerShell on ARM64 Windows it is empty, so ask WMI.
-$cpuArch = (Get-CimInstance Win32_Processor).Architecture   # 9=x64, 12=ARM64
+$cpuArch = (Get-CimInstance Win32_Processor | Select-Object -First 1).Architecture   # 9=x64, 12=ARM64
 $isArm64 = ($cpuArch -eq 12)
 $mode = if ($isArm64) { 'arm64' } else { 'x64' }
 if ($isArm64) {
     # ARM64 needs the build check in WeChat to pass on its own — below 26100
     # WeChat never calls the API, so the shim would never be loaded.
-    if ($build -lt 26100) { throw "ARM64 + OS build $build < 26100 is unsupported — WeChat gates on the OS build before calling the API." }
+    if ($build -lt 26100) { throw "ARM64 + OS build $build < 26100 is unsupported — WeChat gates on the OS build before calling the API. Upgrade to Windows 11 24H2+ or use the Windows Share sheet." }
 }
-elseif ($build -ge 26100 -and -not $Force) {
-    throw "OS build $build >= 26100 — the real TransferTargetWatcher exists; compat layer not needed (use -Force to override)."
+elseif ($osHasNativeApi -and -not $Force) {
+    throw "OS build $build.$ubr already provides native TransferTargets.dll — compat layer not needed (use -Force to override)."
 }
 
 # pre-existing IFEO Debugger on our targets that isn't ours -> abort unless we own it.
@@ -75,7 +83,7 @@ elseif ($build -ge 26100 -and -not $Force) {
 # uninstall would leave a Debugger pointing at a deleted file and brick Weixin.
 # ARM64 mode never writes IFEO at all.
 $ours = @("$InstallDir\WeiLaunch.exe", 'C:\TTShim\WeiLaunch.exe')   # install dir + legacy manual-deploy path
-$state = [ordered]@{ installedAt = (Get-Date).ToString('o'); build = $build; mode = $mode; ifeoBackup = @{} }
+$state = [ordered]@{ installedAt = (Get-Date).ToString('o'); build = $build; ubr = $ubr; mode = $mode; ifeoBackup = @{} }
 if (-not $isArm64) {
     foreach ($t in $Targets) {
         $k = Join-Path $Ifeo $t
@@ -161,7 +169,18 @@ if (-not $isArm64) {
 }
 if (-not (Get-ScheduledTask -TaskName 'WeChatBridge-CompatGuard' -ErrorAction SilentlyContinue)) { $ok = $false; Write-Warning 'watchdog task missing' }
 
+$runningWeixin = @(Get-Process -Name 'Weixin','WeChat' -ErrorAction SilentlyContinue)
 Write-Host ''
-if ($ok) { Write-Host 'Compat layer installed. Restart Weixin to activate.' -ForegroundColor Green }
-else     { Write-Host 'Installed with warnings — check output above.' -ForegroundColor Yellow }
-Write-Host "Uninstall: pwsh -File `"$Here\Uninstall-CompatLayer.ps1`""
+if ($ok) {
+    Write-Host "Compat layer installed (mode=$mode, OS=$build.$ubr)." -ForegroundColor Green
+    if ($runningWeixin.Count -gt 0) {
+        Write-Host 'IMPORTANT: Weixin is currently running (possibly minimized to the system tray).' -ForegroundColor Yellow
+        Write-Host 'You MUST completely quit Weixin from the tray icon and reopen it for the compat layer to take effect.' -ForegroundColor Yellow
+    } else {
+        Write-Host 'Start Weixin now to activate the share panel.' -ForegroundColor Green
+    }
+}
+else {
+    Write-Host 'Installed with warnings — check output above.' -ForegroundColor Yellow
+}
+Write-Host "Uninstall: powershell.exe -ExecutionPolicy Bypass -File `"$InstallDir\Uninstall-CompatLayer.ps1`""

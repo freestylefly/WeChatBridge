@@ -4,10 +4,12 @@
 
 | OS / build | 架构 | 兼容层状态 |
 |---|---|---|
-| Windows 11 ≥ 26100（24H2+） | x64 | **不需要**——系统自带 `TransferTargetWatcher`，安装器拒绝（可 `-Force` 但不建议） |
+| Windows 11 ≥ 26100.7015（24H2 含 KB5067036 / 25H2） | x64 | **不需要**——系统自带 `TransferTargets.dll`，安装器拒绝（可 `-Force` 但不建议） |
+| Windows 11 24H2 早期版本（26100.1 ~ 26100.7014） | x64 | **支持**——系统尚无 `TransferTargets.dll`，完整模式安装生效 |
 | Windows 11 22631（23H2）等 < 26100 | x64 | **支持**——设计目标环境 |
-| Windows 10 / 更早 | x64 | 未验证；安装器不拦截，后果自负 |
-| 任何版本 | ARM64 / x86 | **拒绝安装**（`PROCESSOR_ARCHITEW6432`/`PROCESSOR_ARCHITECTURE` 检查） |
+| Windows 10 22H2（19045） | x64 | **支持**——完整模式安装，静态链接无 VC++ 运行库依赖 |
+| Windows 11 ≥ 26100 | ARM64 | **支持（精简模式）**——仅改写 3 个 WinRT 类注册指向 x64 shim，无 IFEO/PEB 补丁 |
+| Windows < 26100 | ARM64 | **拒绝安装**——微信按 build 号门控不调用 API |
 
 ## 微信版本
 

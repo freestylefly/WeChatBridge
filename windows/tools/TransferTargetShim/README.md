@@ -19,9 +19,10 @@
 
 | 环境 | 是否需要 |
 |---|---|
-| Windows 11 24H2+（build ≥ 26100），x64 | ❌ 不需要——系统自带，装了安装器也会拒绝 |
-| Windows 11 23H2（build < 26100），x64 | ✅ 这就是为你准备的 |
-| ARM64 / x86 | ❌ 安装器会拒绝 |
+| Windows 11 ≥ 26100.7015（24H2 2025-11+ / 25H2），x64 | ❌ 不需要——系统自带 `TransferTargets.dll`，装了安装器也会拒绝 |
+| Windows 10 22H2 / Windows 11 23H2 / 24H2 早期版本（< 26100.7015），x64 | ✅ 完整模式（IFEO + WinMetadata + 类注册 + 开机守卫） |
+| Windows 11 ≥ 26100，ARM64 | ✅ 精简模式（仅改 3 个 WinRT 类注册指向 x64 shim，无 IFEO） |
+| Windows 11 < 26100，ARM64 | ❌ 不支持（微信按 build 号门控，安装器会拒绝） |
 | 微信版本 | 实测 4.1.15.13；其它 4.x 版本见[兼容矩阵](docs/compatibility.md) |
 
 ## 怎么用

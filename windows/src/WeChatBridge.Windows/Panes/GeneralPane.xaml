@@ -125,6 +125,29 @@
                             Style="{StaticResource SettingsButton}" Click="RevealInbox_Click"><Button.Content><loc:Loc Key="打开 Inbox 文件夹"/></Button.Content></Button>
                 </Grid>
             </Border>
+
+            <!-- 分享入口与系统兼容性自检 -->
+            <Border Style="{StaticResource Card}" Margin="0,10,0,0">
+                <StackPanel>
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="ShareDiagRefreshButton" Style="{StaticResource SettingsButton}"
+                                    Click="RunShareDiagnostics_Click"><Button.Content><loc:Loc Key="立即自检"/></Button.Content></Button>
+                            <Button x:Name="ShareRepairButton" Margin="8,0,0,0" Style="{StaticResource SettingsButton}"
+                                    Visibility="Collapsed" Click="RepairShareRegistration_Click"><Button.Content><loc:Loc Key="修复分享入口"/></Button.Content></Button>
+                            <Button x:Name="ShareExportButton" Margin="8,0,0,0" Style="{StaticResource SettingsButton}"
+                                    Click="ExportShareDiagnostics_Click"><Button.Content><loc:Loc Key="导出诊断"/></Button.Content></Button>
+                            <Button x:Name="ShareCompatDocsButton" Margin="8,0,0,0" Style="{StaticResource SettingsButton}"
+                                    Visibility="Collapsed" Click="OpenCompatDocs_Click"><Button.Content><loc:Loc Key="兼容层说明"/></Button.Content></Button>
+                        </StackPanel>
+                        <TextBlock x:Name="ShareHealthHeadline" FontSize="13" FontWeight="SemiBold"
+                                   Foreground="{StaticResource InkColor}" VerticalAlignment="Center"
+                                   Text="{loc:Loc Key='正在检查分享入口与系统兼容性…'}" />
+                    </DockPanel>
+                    <TextBlock x:Name="ShareHealthDetail" Margin="0,6,0,0" FontSize="12"
+                               Foreground="{StaticResource InkSecondaryColor}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
         </StackPanel>
 
         <!-- 应用行为 -->

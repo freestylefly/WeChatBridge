@@ -55,25 +55,42 @@ public partial class OnboardingWindow : Window
         try { _registered = await _registrationProbe(); } catch { _registered = false; }
         finally { _checking = false; RefreshButton.IsEnabled = true; }
 
-        // On pre-26100 machines the share panel can't enumerate us at all
-        // unless the compat layer is installed — that condition outweighs the
-        // registration result, so it claims the card. Docs-only: we point,
-        // we never push the machine-wide install from inside the wizard.
-        _compatMissing = Services.CompatLayerStatus.NeedsCompatHint();
-        CompatDocsButton.Visibility = _compatMissing ? Visibility.Visible : Visibility.Collapsed;
+        // On machines where TransferTargetWatcher cannot activate (x64 < 26100.7015,
+        // ARM64 >= 26100 without slim compat, ARM64 < 26100, or broken compat),
+        // that condition outweighs the registration result so it claims the card.
+        var compat = Services.CompatLayerStatus.AssessCurrentSystem();
+        _compatMissing = compat.NeedsAttention;
+        CompatDocsButton.Visibility = compat.CanInstallCompatLayer ? Visibility.Visible : Visibility.Collapsed;
         if (_compatMissing)
         {
-            RegistrationTitle.Text = L10n.Text("当前系统版本不支持分享面板枚举");
-            RegistrationDetail.Text = L10n.Text(_registered
-                ? "分享入口已注册，但本系统低于 24H2，微信的「选择电脑中的应用」面板看不到微信流。可选兼容层见说明（含风险披露）。"
-                : "分享入口未注册；且本系统低于 24H2，即便注册微信面板也无法枚举到微信流。可选兼容层见说明（含风险披露）。");
+            RegistrationTitle.Text = compat.State switch
+            {
+                Services.CompatLayerState.NeedsCompatArm64 => L10n.Text("ARM64 设备需要精简模式兼容层"),
+                Services.CompatLayerState.UnsupportedArm64Pre26100 => L10n.Text("当前 ARM64 系统版本低于 24H2，暂不支持面板枚举"),
+                Services.CompatLayerState.CompatBroken => L10n.Text("已安装兼容层但尚未生效"),
+                _ => L10n.Text("当前系统版本不支持分享面板枚举"),
+            };
+            RegistrationDetail.Text = compat.State switch
+            {
+                Services.CompatLayerState.NeedsCompatArm64 => L10n.Format(
+                    $"当前为 ARM64 Windows（{compat.FormattedBuild}），x64 微信加载系统组件会报 {compat.FormattedHResult}。可安装 ARM64 精简模式兼容层（见说明），或使用系统「共享」面板。"),
+                Services.CompatLayerState.UnsupportedArm64Pre26100 => L10n.Format(
+                    $"当前为 ARM64 系统（{compat.FormattedBuild}），微信按版本号门控不会调用枚举 API，兼容层不支持此组合。请升级至 Windows 11 24H2+ 或使用系统「右键 → 共享」。"),
+                Services.CompatLayerState.CompatBroken => L10n.Format(
+                    $"检测到兼容层（{compat.CompatEvidence}），但组件激活失败（{compat.FormattedHResult}）。请安装最新版兼容层并彻底退出重启微信。"),
+                _ when compat.OsBuild == Services.CompatLayerStatus.NativeApiMinBuild => L10n.Format(
+                    $"当前 24H2（{compat.FormattedBuild}）尚未更新至 26100.7015+，系统缺少分享枚举组件。请更新系统或安装兼容层（见说明）。"),
+                _ => L10n.Text(_registered
+                    ? "分享入口已注册，但本系统低于 24H2，微信的「选择电脑中的应用」面板看不到微信流。可选兼容层见说明（含风险披露）。"
+                    : "分享入口未注册；且本系统低于 24H2，即便注册微信面板也无法枚举到微信流。可选兼容层见说明（含风险披露）。"),
+            };
             RegistrationMark.Text = "!";
             RegistrationMark.Foreground = (System.Windows.Media.Brush)FindResource("WarnInkColor");
         }
         else
         {
             RegistrationTitle.Text = L10n.Text(_registered ? "Windows 分享入口已注册" : "未检测到 Windows 分享入口");
-            RegistrationDetail.Text = L10n.Text(_registered ? "请重启微信，在「转发到其他应用」里确认「微信流」。"
+            RegistrationDetail.Text = L10n.Text(_registered ? "请彻底退出托盘中的微信并重新打开，在「转发到其他应用」里确认「微信流」。"
                 : "请使用完整安装包重新安装并允许管理员授权，也可以先完成目标配置。");
             RegistrationMark.Text = _registered ? "✓" : "!";
             RegistrationMark.Foreground = (System.Windows.Media.Brush)FindResource(_registered ? "BrandColor" : "WarnInkColor");

@@ -103,7 +103,23 @@ namespace ttshim
             {
             case L'"': out += L"\\\""; break;
             case L'\\': out += L"\\\\"; break;
-            default: out += wc; break;
+            case L'\b': out += L"\\b"; break;
+            case L'\f': out += L"\\f"; break;
+            case L'\n': out += L"\\n"; break;
+            case L'\r': out += L"\\r"; break;
+            case L'\t': out += L"\\t"; break;
+            default:
+                if (wc < 0x20)
+                {
+                    wchar_t b[8]{};
+                    swprintf_s(b, L"\\u%04x", static_cast<unsigned>(wc));
+                    out += b;
+                }
+                else
+                {
+                    out += wc;
+                }
+                break;
             }
         }
         out += L"\"";
@@ -118,20 +134,110 @@ namespace ttshim
         return out;
     }
 
-    // Candidate install locations for the share helper (sparse package unpackaged layout
-    // under LocalAppData first, then the WindowsApps view).
-    static std::vector<std::wstring> HelperExeCandidates()
+    static std::wstring ReadHkcuInstallRoot()
+    {
+        static constexpr wchar_t const* valueNames[] = { L"InstallDir", L"InstallLocation", L"InstallFolder", L"AppDir" };
+        HKEY key = nullptr;
+        if (::RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\WeChatBridge", 0, KEY_READ, &key) != ERROR_SUCCESS)
+            return {};
+        std::wstring result;
+        for (auto name : valueNames)
+        {
+            wchar_t buf[MAX_PATH * 2]{};
+            DWORD bytes = sizeof(buf) - sizeof(wchar_t);
+            DWORD type = 0;
+            if (::RegQueryValueExW(key, name, nullptr, &type, reinterpret_cast<BYTE*>(buf), &bytes) == ERROR_SUCCESS &&
+                (type == REG_SZ || type == REG_EXPAND_SZ) && buf[0] != L'\0')
+            {
+                result = buf;
+                while (!result.empty() && (result.back() == L'\\' || result.back() == L'/'))
+                    result.pop_back();
+                if (!result.empty()) break;
+            }
+        }
+        ::RegCloseKey(key);
+        return result;
+    }
+
+    static std::vector<std::wstring> MainAppExeCandidates(std::wstring const& aumid)
     {
         std::vector<std::wstring> found;
+        auto pushUnique = [&](std::wstring const& p)
+        {
+            if (p.empty()) return;
+            for (auto const& existing : found)
+            {
+                if (::CompareStringOrdinal(existing.c_str(), -1, p.c_str(), -1, TRUE) == CSTR_EQUAL)
+                    return;
+            }
+            found.push_back(p);
+        };
+        for (auto const& root : FindPackageExternalRoots(aumid))
+            pushUnique(root + L"\\WeChatBridge.Windows.exe");
+        if (!aumid.empty())
+        {
+            for (auto const& root : FindPackageExternalRoots(L""))
+                pushUnique(root + L"\\WeChatBridge.Windows.exe");
+        }
+        if (auto regRoot = ReadHkcuInstallRoot(); !regRoot.empty())
+            pushUnique(regRoot + L"\\WeChatBridge.Windows.exe");
         PWSTR local = nullptr;
         if (SUCCEEDED(::SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local)) && local)
         {
             std::wstring base = local;
             ::CoTaskMemFree(local);
-            found.push_back(base + L"\\WeChatBridge\\App\\WeChatBridge.ShareTarget.exe");
+            pushUnique(base + L"\\WeChatBridge\\App\\WeChatBridge.Windows.exe");
+        }
+        return found;
+    }
+
+    // Candidate install locations for the share helper:
+    // 1) PackageManager EffectiveExternalPath / EffectivePath (supports non-C: installs!)
+    // 2) HKCU\Software\WeChatBridge InstallDir/InstallLocation (aligned with installer & B-04)
+    // 3) Legacy LocalAppData default path
+    // 4) WindowsApps view
+    static std::vector<std::wstring> HelperExeCandidates(std::wstring const& aumid)
+    {
+        std::vector<std::wstring> found;
+        auto pushUnique = [&](std::wstring const& p)
+        {
+            if (p.empty()) return;
+            for (auto const& existing : found)
+            {
+                if (::CompareStringOrdinal(existing.c_str(), -1, p.c_str(), -1, TRUE) == CSTR_EQUAL)
+                    return;
+            }
+            found.push_back(p);
+        };
+
+        for (auto const& root : FindPackageExternalRoots(aumid))
+        {
+            pushUnique(root + L"\\WeChatBridge.ShareTarget.exe");
+            pushUnique(root + L"\\share-target\\WeChatBridge.ShareTarget.exe");
+        }
+        if (!aumid.empty())
+        {
+            for (auto const& root : FindPackageExternalRoots(L""))
+            {
+                pushUnique(root + L"\\WeChatBridge.ShareTarget.exe");
+                pushUnique(root + L"\\share-target\\WeChatBridge.ShareTarget.exe");
+            }
+        }
+        if (auto regRoot = ReadHkcuInstallRoot(); !regRoot.empty())
+        {
+            pushUnique(regRoot + L"\\WeChatBridge.ShareTarget.exe");
+            pushUnique(regRoot + L"\\share-target\\WeChatBridge.ShareTarget.exe");
+        }
+
+        PWSTR local = nullptr;
+        if (SUCCEEDED(::SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local)) && local)
+        {
+            std::wstring base = local;
+            ::CoTaskMemFree(local);
+            pushUnique(base + L"\\WeChatBridge\\App\\WeChatBridge.ShareTarget.exe");
             // Installs predating the single-directory layout kept the helper
             // under share-target\ — probe that too.
-            found.push_back(base + L"\\WeChatBridge\\App\\share-target\\WeChatBridge.ShareTarget.exe");
+            pushUnique(base + L"\\WeChatBridge\\App\\share-target\\WeChatBridge.ShareTarget.exe");
         }
         constexpr const wchar_t* apps = L"C:\\Program Files\\WindowsApps\\WeChatBridge.Windows.ShareTarget_*";
         WIN32_FIND_DATAW fd{};
@@ -143,8 +249,8 @@ namespace ttshim
                 if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
                 {
                     auto packageRoot = std::wstring(L"C:\\Program Files\\WindowsApps\\") + fd.cFileName;
-                    found.push_back(packageRoot + L"\\WeChatBridge.ShareTarget.exe");
-                    found.push_back(packageRoot + L"\\share-target\\WeChatBridge.ShareTarget.exe");
+                    pushUnique(packageRoot + L"\\WeChatBridge.ShareTarget.exe");
+                    pushUnique(packageRoot + L"\\share-target\\WeChatBridge.ShareTarget.exe");
                 }
             } while (::FindNextFileW(f.get(), &fd));
         }
@@ -158,15 +264,27 @@ namespace ttshim
         return ::GetLastError() == ERROR_PIPE_BUSY; // exists, all instances busy
     }
 
-    static bool EnsureHelperRunning(std::wstring& errorMessage)
+    static bool EnsureHelperRunning(std::wstring const& aumid, std::wstring& errorMessage)
     {
         if (PipeServerUp()) return true;
 
-        for (auto const& exe : HelperExeCandidates())
+        bool launched = false;
+        for (auto const& exe : HelperExeCandidates(aumid))
         {
             if (::GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
-            ::ShellExecuteW(nullptr, L"open", exe.c_str(), nullptr, nullptr, SW_HIDE);
-            break;
+            HINSTANCE res = ::ShellExecuteW(nullptr, L"open", exe.c_str(), nullptr, nullptr, SW_HIDE);
+            ttshim::TtdLogAlways(L"[pid %lu] launch helper '%s' res=%Id",
+                ::GetCurrentProcessId(), exe.c_str(), reinterpret_cast<intptr_t>(res));
+            if (reinterpret_cast<intptr_t>(res) > 32)
+            {
+                launched = true;
+                break;
+            }
+        }
+        if (!launched)
+        {
+            errorMessage = L"share helper executable not found";
+            return false;
         }
         for (int i = 0; i < 60; i++)
         {
@@ -196,6 +314,11 @@ namespace ttshim
     // entry picker and commits the batch itself.
     HRESULT PipeShareToWeChatBridge(DataPackageView const& view, std::wstring& errorMessage)
     {
+        return PipeShareToWeChatBridge(view, L"", errorMessage);
+    }
+
+    HRESULT PipeShareToWeChatBridge(DataPackageView const& view, std::wstring const& aumid, std::wstring& errorMessage)
+    {
         try
         {
             if (!view) { errorMessage = L"empty data package"; return E_INVALIDARG; }
@@ -219,7 +342,7 @@ namespace ttshim
             payload += L"],\"abort\":null}\n";
             if (count == 0) { errorMessage = L"no readable files"; return HRESULT_FROM_WIN32(ERROR_NO_DATA); }
 
-            if (!EnsureHelperRunning(errorMessage)) return E_FAIL;
+            if (!EnsureHelperRunning(aumid, errorMessage)) return E_FAIL;
 
             auto pipe = ConnectPipe();
             if (!pipe) { errorMessage = L"cannot open share pipe"; return HRESULT_FROM_WIN32(::GetLastError()); }
@@ -369,8 +492,9 @@ namespace ttshim
 
             wchar_t created[24]{};
             swprintf_s(created, L"%04d-%02d-%02dT%02d:%02d:%02dZ", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+            auto action = ActionFromAumid(aumid);
             std::string manifest = "{\"schemaVersion\":1,\"batchId\":" + JsonString(guidD) +
-                ",\"createdAt\":" + JsonString(created) + ",\"action\":\"" + ActionFromAumid(aumid) + "\",\"items\":[" + manifestItems + "]}";
+                ",\"createdAt\":" + JsonString(created) + ",\"action\":\"" + action + "\",\"items\":[" + manifestItems + "]}";
 
             auto manifestPath = staging + L"\\manifest.json";
             winrt::file_handle hm{ ::CreateFileW(manifestPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr) };
@@ -379,12 +503,39 @@ namespace ttshim
             ::WriteFile(hm.get(), manifest.data(), static_cast<DWORD>(manifest.size()), &written, nullptr);
             hm.close();
 
+            // Write intent.json atomically inside staging so the main app does not
+            // mark this freshly handed-off batch as Expired when pipe fallback is used.
+            std::string intent = "{\"schemaVersion\":1,\"action\":\"" + action + "\",\"requestedAt\":" + JsonString(created) + "}";
+            auto intentPath = staging + L"\\intent.json";
+            winrt::file_handle hi{ ::CreateFileW(intentPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr) };
+            if (hi)
+            {
+                DWORD intentWritten = 0;
+                ::WriteFile(hi.get(), intent.data(), static_cast<DWORD>(intent.size()), &intentWritten, nullptr);
+                hi.close();
+            }
+
             auto ready = root + L"\\Ready\\" + guidD;
             if (!::MoveFileW(staging.c_str(), ready.c_str())) { RemoveTree(staging); errorMessage = L"publish failed"; return HRESULT_FROM_WIN32(::GetLastError()); }
 
             if (progress) progress(1.0);
             if (winrt::handle event{ ::OpenEventW(EVENT_MODIFY_STATE, FALSE, InboxEventName) })
+            {
                 ::SetEvent(event.get());
+            }
+            else
+            {
+                // Main app is not running yet — launch it in background so the batch is consumed immediately.
+                std::wstring args = L"--background --batch-id " + guidD;
+                for (auto const& exe : MainAppExeCandidates(aumid))
+                {
+                    if (::GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
+                    HINSTANCE res = ::ShellExecuteW(nullptr, L"open", exe.c_str(), args.c_str(), nullptr, SW_HIDE);
+                    ttshim::TtdLogAlways(L"[pid %lu] launch main app '%s' res=%Id",
+                        ::GetCurrentProcessId(), exe.c_str(), reinterpret_cast<intptr_t>(res));
+                    if (reinterpret_cast<intptr_t>(res) > 32) break;
+                }
+            }
             return S_OK;
         }
         catch (winrt::hresult_error const& e)

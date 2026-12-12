@@ -8,21 +8,62 @@ using WeChatBridge.Windows.Core;
 
 namespace WeChatBridge.Windows.Services;
 
+/// <summary>Structured compatibility state for the Weixin share-panel API.</summary>
+public enum CompatLayerState
+{
+    /// <summary>x64 Windows with usable native TransferTargetWatcher (26100.7015+ / 26200+).</summary>
+    NativeReady,
+    /// <summary>Compat layer installed and TransferTargetWatcher activation succeeds.</summary>
+    CompatActive,
+    /// <summary>x64 Windows already provides usable native API, but compat-layer artifacts remain.</summary>
+    CompatLeftover,
+    /// <summary>x64 Windows lacks usable API (Win10 / Win11 23H2 / early 24H2 &lt; 26100.7015).</summary>
+    NeedsCompatX64,
+    /// <summary>ARM64 Windows ≥26100: native TransferTargets.dll is ARM64-only; x64 WeChat needs slim compat mode.</summary>
+    NeedsCompatArm64,
+    /// <summary>Compat layer artifacts exist, but RoGetActivationFactory still fails (broken/missing CRT/AV/WU overwrite).</summary>
+    CompatBroken,
+    /// <summary>ARM64 Windows &lt; 26100: WeChat gates on build number before calling API, so compat layer cannot help.</summary>
+    UnsupportedArm64Pre26100,
+}
+
+public sealed record CompatLayerAssessment(
+    CompatLayerState State,
+    int OsBuild,
+    int OsUbr,
+    Architecture OsArchitecture,
+    bool NativeDllExists,
+    int ActivationHResult,
+    string? CompatEvidence)
+{
+    public bool CanActivateWatcher => ActivationHResult == 0;
+    public bool NeedsAttention => State is CompatLayerState.NeedsCompatX64
+        or CompatLayerState.NeedsCompatArm64
+        or CompatLayerState.CompatBroken
+        or CompatLayerState.UnsupportedArm64Pre26100;
+    public bool CanInstallCompatLayer => State is CompatLayerState.NeedsCompatX64
+        or CompatLayerState.NeedsCompatArm64
+        or CompatLayerState.CompatBroken;
+    public string FormattedBuild => OsUbr > 0 ? $"{OsBuild}.{OsUbr}" : OsBuild.ToString();
+    public string FormattedHResult => $"0x{unchecked((uint)ActivationHResult):X8}";
+}
+
 /// <summary>
 /// Advisory health check for the standalone Weixin compat layer
 /// (windows/tools/TransferTargetShim — ships as its own zip, never through our
 /// installer). The layer is only meaningful where x64 WeChat cannot reach a
-/// usable TransferTargetWatcher: x64 Windows below build 26100, and ARM64
-/// Windows of any build (WeChat ships x64-only; the in-box
-/// TransferTargets.dll is pure ARM64, so emulated activation fails with
-/// ERROR_BAD_EXE_FORMAT). On x64 ≥26100 a real implementation exists and the
-/// layer must come off, because our machine-wide class registration shadows
-/// Microsoft's. We only detect and point — the uninstall itself stays with
-/// the layer's own script, so this app never needs admin rights for it.
+/// usable TransferTargetWatcher: x64 Windows without native TransferTargets.dll
+/// (Win10 / Win11 23H2 / early 24H2 &lt; 26100.7015), and ARM64 Windows ≥26100
+/// (WeChat ships x64-only; the in-box TransferTargets.dll is pure ARM64, so
+/// emulated activation fails with ERROR_BAD_EXE_FORMAT 0x800700C1). On ARM64
+/// &lt; 26100 the compat layer is explicitly refused and must not be recommended.
 /// </summary>
 public static class CompatLayerStatus
 {
     public const string InstallDir = @"C:\Program Files\TransferTargetShim";
+    public const int NativeApiMinBuild = 26100;
+    public const int NativeApiMinUbr = 7015;
+    private const string CurrentVersionKey = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
     private const string IfeoRoot = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options";
     private const string ClassRoot = @"SOFTWARE\Microsoft\WindowsRuntime\ActivatableClassId";
     private const string NamespacePrefix = "Windows.ApplicationModel.DataTransfer";
@@ -32,16 +73,57 @@ public static class CompatLayerStatus
 
     private static bool _promptShown;
 
-    public static bool OsProvidesRealApi(int build) => build >= 26100;
+    /// <summary>Legacy single-parameter build check (kept for binary/test compatibility).</summary>
+    public static bool OsProvidesRealApi(int build) => build >= NativeApiMinBuild;
+
+    /// <summary>
+    /// Exact OS build+UBR check: TransferTargetWatcher shipped in Windows 11 24H2
+    /// KB5067036 (build 26100.7015+). Early 24H2 builds (26100.1–26100.7014) do
+    /// NOT contain TransferTargets.dll.
+    /// </summary>
+    public static bool OsProvidesRealApi(int build, int ubr) =>
+        build > NativeApiMinBuild || (build == NativeApiMinBuild && ubr >= NativeApiMinUbr);
 
     /// <summary>
     /// Whether the OS-native API can actually be used by x64 WeChat — true on
-    /// x64 ≥26100 only. On ARM64 the OS ships a pure-ARM64 TransferTargets.dll:
-    /// emulated x64 processes get ERROR_BAD_EXE_FORMAT on activation, so a
-    /// registered shim is the fix there, not a leftover to purge.
+    /// x64 ≥26100 only (legacy overload without UBR/DLL check).
     /// </summary>
     public static bool OsProvidesUsableApi(int build) =>
         OsProvidesRealApi(build) && RuntimeInformation.OSArchitecture == Architecture.X64;
+
+    /// <summary>
+    /// Full usability check incorporating build, UBR, OS CPU architecture, and
+    /// physical presence of %SystemRoot%\System32\TransferTargets.dll.
+    /// </summary>
+    public static bool OsProvidesUsableApi(int build, int ubr, Architecture osArchitecture, bool nativeDllExists = true) =>
+        OsProvidesRealApi(build, ubr) && nativeDllExists && osArchitecture == Architecture.X64;
+
+    public static int ReadCurrentUbr()
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(CurrentVersionKey);
+            var raw = key?.GetValue("UBR");
+            return raw is int i ? i : int.TryParse(raw?.ToString(), out var parsed) ? parsed : 0;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    public static bool SystemHasNativeTransferTargetsDll()
+    {
+        try
+        {
+            var path = Path.Combine(Environment.SystemDirectory, "TransferTargets.dll");
+            return File.Exists(path);
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     /// <summary>Whether an IFEO Debugger command line points at the layer's launcher.</summary>
     public static bool IsCompatLayerDebugger(string? debugger) =>
@@ -106,47 +188,149 @@ public static class CompatLayerStatus
     }
 
     /// <summary>
-    /// Leftover evidence — only meaningful once the OS provides a real API
-    /// that x64 WeChat can use. On ARM64 the shim is the fix, never leftover.
+    /// Timestamp when the compat layer was installed (from install-state.json or DLL mtime),
+    /// or null when not installed. Used to detect Weixin started before compat install.
     /// </summary>
-    public static string? FindLeftover() =>
-        OsProvidesUsableApi(Environment.OSVersion.Version.Build) ? FindCompatEvidence() : null;
+    public static DateTimeOffset? ReadCompatInstalledTimestamp()
+    {
+        try
+        {
+            var statePath = Path.Combine(InstallDir, "install-state.json");
+            if (File.Exists(statePath))
+                return new DateTimeOffset(File.GetLastWriteTimeUtc(statePath), TimeSpan.Zero);
+            var dllPath = Path.Combine(InstallDir, "TransferTargetShim.dll");
+            if (File.Exists(dllPath))
+                return new DateTimeOffset(File.GetLastWriteTimeUtc(dllPath), TimeSpan.Zero);
+        }
+        catch { }
+        return null;
+    }
 
     /// <summary>
-    /// The advisory banner condition, probed by capability rather than version
-    /// sniffing: show the hint exactly when the OS cannot activate
-    /// TransferTargetWatcher. That single probe covers every case that matters —
-    /// no API below 26100 (no layer) -> fails; compat layer installed -> its
-    /// ActivatableClassId registration makes it succeed; a future backported
-    /// build -> succeeds without us having to know the build number.
+    /// Pure evaluation function for all OS/architecture/activation combinations.
+    /// Unit-tested directly across x64, ARM64, Win10, Win11 23H2, early 24H2, 25H2,
+    /// healthy compat, broken compat, and leftover scenarios.
     /// </summary>
-    public static bool NeedsCompatHint() => !CanActivateWatcher();
+    public static CompatLayerAssessment Evaluate(
+        int build,
+        int ubr,
+        Architecture osArchitecture,
+        bool nativeDllExists,
+        int activationHResult,
+        string? compatEvidence)
+    {
+        var usableNative = OsProvidesUsableApi(build, ubr, osArchitecture, nativeDllExists);
+        var activated = activationHResult == 0;
+        var hasCompat = !string.IsNullOrWhiteSpace(compatEvidence);
+
+        CompatLayerState state;
+        if (usableNative)
+        {
+            state = hasCompat ? CompatLayerState.CompatLeftover : CompatLayerState.NativeReady;
+        }
+        else if (osArchitecture == Architecture.Arm64)
+        {
+            if (build < NativeApiMinBuild)
+            {
+                // WeChat gates on OS build before calling TransferTargetWatcher; compat layer refuses ARM64 < 26100.
+                state = CompatLayerState.UnsupportedArm64Pre26100;
+            }
+            else if (activated)
+            {
+                state = hasCompat ? CompatLayerState.CompatActive : CompatLayerState.NativeReady;
+            }
+            else
+            {
+                state = hasCompat ? CompatLayerState.CompatBroken : CompatLayerState.NeedsCompatArm64;
+            }
+        }
+        else
+        {
+            // x64 without usable native API (Win10, Win11 23H2, or early Win11 24H2 < 26100.7015)
+            if (activated)
+            {
+                state = hasCompat ? CompatLayerState.CompatActive : CompatLayerState.NativeReady;
+            }
+            else
+            {
+                state = hasCompat ? CompatLayerState.CompatBroken : CompatLayerState.NeedsCompatX64;
+            }
+        }
+
+        return new CompatLayerAssessment(
+            state, build, ubr, osArchitecture, nativeDllExists, activationHResult, compatEvidence);
+    }
+
+    /// <summary>Live assessment of the current machine.</summary>
+    public static CompatLayerAssessment AssessCurrentSystem() =>
+        Evaluate(
+            Environment.OSVersion.Version.Build,
+            ReadCurrentUbr(),
+            RuntimeInformation.OSArchitecture,
+            SystemHasNativeTransferTargetsDll(),
+            ProbeWatcherActivationHResult(),
+            FindCompatEvidence());
+
+    /// <summary>
+    /// Leftover evidence — only meaningful once the OS provides a real API
+    /// that x64 WeChat can use (x64, ≥26100.7015, and TransferTargets.dll present).
+    /// On ARM64 or early 24H2 (&lt;26100.7015), the shim is the fix, never leftover.
+    /// </summary>
+    public static string? FindLeftover() =>
+        OsProvidesUsableApi(
+            Environment.OSVersion.Version.Build,
+            ReadCurrentUbr(),
+            RuntimeInformation.OSArchitecture,
+            SystemHasNativeTransferTargetsDll())
+            ? FindCompatEvidence()
+            : null;
+
+    /// <summary>
+    /// The advisory banner condition, probed by capability and architecture:
+    /// show the hint whenever x64 WeChat cannot activate TransferTargetWatcher
+    /// (except when native API is ready or compat layer is active).
+    /// </summary>
+    public static bool NeedsCompatHint() => AssessCurrentSystem().NeedsAttention;
 
     /// <summary>
     /// Whether WinRT can activate TransferTargetWatcher right now — the same
     /// question WeChat's share path asks. Probed on an MTA thread because
     /// activation is apartment-flavored; failures of every kind mean "no".
     /// </summary>
-    public static bool CanActivateWatcher()
+    public static bool CanActivateWatcher() => ProbeWatcherActivationHResult() == 0;
+
+    /// <summary>
+    /// Returns the raw HRESULT from RoGetActivationFactory for TransferTargetWatcher
+    /// (0 = S_OK; 0x80040154 = REGDB_E_CLASSNOTREG; 0x800700C1 = ERROR_BAD_EXE_FORMAT on ARM64;
+    /// 0x8007007E = ERROR_MOD_NOT_FOUND when a shim dependency is missing).
+    /// </summary>
+    public static int ProbeWatcherActivationHResult()
     {
         // Task.Run: thread-pool threads are MTA, matching how WinRT components
         // are actually activated. Keeps a slow/shimmy load off the UI thread too.
-        try { return Task.Run(ProbeWatcherActivation).GetAwaiter().GetResult(); }
-        catch { return false; }
+        try { return Task.Run(ProbeWatcherActivationCore).GetAwaiter().GetResult(); }
+        catch (Exception ex) { return ex.HResult != 0 ? ex.HResult : unchecked((int)0x80004005); }
     }
 
-    private static bool ProbeWatcherActivation()
+    private static int ProbeWatcherActivationCore()
     {
         const string className = "Windows.ApplicationModel.DataTransfer.TransferTargetWatcher";
         IntPtr hstr = IntPtr.Zero, factory = IntPtr.Zero;
         try
         {
-            if (WindowsCreateString(className, className.Length, out hstr) != 0 || hstr == IntPtr.Zero)
-                return false;
+            var hrStr = WindowsCreateString(className, className.Length, out hstr);
+            if (hrStr != 0 || hstr == IntPtr.Zero)
+                return hrStr != 0 ? hrStr : unchecked((int)0x80004005);
             var iid = IActivationFactoryIid;
-            return RoGetActivationFactory(hstr, ref iid, out factory) == 0 && factory != IntPtr.Zero;
+            var hr = RoGetActivationFactory(hstr, ref iid, out factory);
+            if (hr == 0 && factory == IntPtr.Zero)
+                return unchecked((int)0x80004003);
+            return hr;
         }
-        catch { return false; }
+        catch (Exception ex)
+        {
+            return ex.HResult != 0 ? ex.HResult : unchecked((int)0x80004005);
+        }
         finally
         {
             if (factory != IntPtr.Zero) Marshal.Release(factory);

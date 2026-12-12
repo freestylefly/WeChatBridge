@@ -97,12 +97,19 @@ namespace winrt::Windows::ApplicationModel::DataTransfer::implementation
             int32_t maxTargets = 0;
             if (m_options)
             {
-                if (auto options = winrt::get_self<implementation::TransferTargetDiscoveryOptions>(m_options))
+                try
                 {
-                    allowed.assign(options->AllowedTargetAppIds().begin(), options->AllowedTargetAppIds().end());
-                    maxTargets = options->MaxAppTargets();
+                    auto allowedArray = m_options.AllowedTargetAppIds();
+                    allowed.assign(allowedArray.begin(), allowedArray.end());
+                    maxTargets = m_options.MaxAppTargets();
+                }
+                catch (...)
+                {
+                    ttshim::TtdLogAlways(L"[pid %lu] Run: failed reading options", ::GetCurrentProcessId());
                 }
             }
+            ttshim::TtdLogAlways(L"[pid %lu] Run: maxTargets=%d allowedCount=%u",
+                ::GetCurrentProcessId(), maxTargets, (unsigned)allowed.size());
             auto isAllowed = [&](std::wstring const& aumid)
             {
                 if (allowed.empty()) return true;
@@ -117,10 +124,16 @@ namespace winrt::Windows::ApplicationModel::DataTransfer::implementation
             for (auto& candidate : candidates)
             {
                 if (m_stopping) break;
-                if (!isAllowed(candidate.aumid)) continue;
+                if (!isAllowed(candidate.aumid))
+                {
+                    ttshim::TtdLogAlways(L"[pid %lu] skip(not allowed): '%s'", ::GetCurrentProcessId(), candidate.aumid.c_str());
+                    continue;
+                }
                 if (maxTargets > 0 && emitted >= maxTargets) break;
 
                 auto icon = ttshim::IconReference(candidate.iconPath);
+                ttshim::TtdLogAlways(L"[pid %lu] emit[%d]: id='%s' icon=%d",
+                    ::GetCurrentProcessId(), emitted, candidate.aumid.c_str(), icon ? 1 : 0);
                 auto target = winrt::make<implementation::TransferTarget>(
                     winrt::hstring(candidate.aumid), winrt::hstring(candidate.label), icon, true);
                 if (m_stopping) break;
@@ -168,7 +181,7 @@ namespace winrt::Windows::ApplicationModel::DataTransfer::implementation
             HRESULT hr = E_FAIL;
             try
             {
-                hr = ttshim::PipeShareToWeChatBridge(view, error);
+                hr = ttshim::PipeShareToWeChatBridge(view, id, error);
                 if (FAILED(hr))
                 {
                     ttshim::TtdLogAlways(L"[pid %lu] pipe handoff failed: '%s' -> inbox fallback",

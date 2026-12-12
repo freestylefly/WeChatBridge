@@ -136,7 +136,15 @@ function Get-InstallMode {
     if (Test-Path $st) {
         try { $m = (Get-Content $st -Raw -ErrorAction Stop | ConvertFrom-Json).mode; if ($m) { return $m } } catch { }
     }
-    if (((Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue).Architecture) -eq 12) { 'arm64' } else { 'x64' }
+    if (((Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1).Architecture) -eq 12) { 'arm64' } else { 'x64' }
+}
+
+function Test-OsProvidesNativeApi {
+    $cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+    $build = [int]$cv.CurrentBuild
+    $ubr = if ($null -ne $cv.UBR) { [int]$cv.UBR } else { 0 }
+    $hasNativeDll = Test-Path -LiteralPath (Join-Path $env:WINDIR 'System32\TransferTargets.dll')
+    return ($build -gt 26100 -or ($build -eq 26100 -and $ubr -ge 7015)) -and $hasNativeDll
 }
 
 # The 3 class keys pre-exist on >=26100, owned by TrustedInstaller — the parent
@@ -308,13 +316,17 @@ switch ($Action) {
                 $sddl = $null
                 if (-not (Test-Path $k)) {
                     New-Item $k -Force | Out-Null
-                } elseif ($mode -eq 'arm64') {
-                    # pre-existing TrustedInstaller-owned key: snapshot values +
-                    # ACL first, take it over, then put the original ACL back
-                    # ('vals' not 'values' — Hashtable.Values would shadow it)
-                    $orig[$c] = [ordered]@{ sddl = ''; vals = (Save-ClassValues $k) }
-                    $orig[$c].sddl = Take-OwnKey $sub
-                    $sddl = $orig[$c].sddl
+                } else {
+                    # Pre-existing key (ARM64 >=26100, or partial 26100 builds / reinstalls):
+                    # take ownership before writing so TrustedInstaller ACLs never cause AccessDenied.
+                    if ($mode -eq 'arm64') {
+                        # ('vals' not 'values' — Hashtable.Values would shadow it)
+                        $orig[$c] = [ordered]@{ sddl = ''; vals = (Save-ClassValues $k) }
+                        $orig[$c].sddl = Take-OwnKey $sub
+                        $sddl = $orig[$c].sddl
+                    } else {
+                        $sddl = Take-OwnKey $sub
+                    }
                 }
                 try {
                     # keep a pre-existing DllPath's kind (REG_EXPAND_SZ) so the
@@ -377,8 +389,8 @@ switch ($Action) {
                     "guard: healed class registration ($($stale -join ', '))"
                 } else { 'guard: healthy' }
             }
-        } elseif ($build -ge 26100) {
-            "guard: OS build $build >= 26100 — removing compat layer"
+        } elseif (Test-OsProvidesNativeApi) {
+            "guard: OS provides native TransferTargets.dll — removing compat layer"
             Remove-OursIfeo
             Remove-CompatInstall
             Unregister-ScheduledTask -TaskName 'WeChatBridge-CompatGuard' -Confirm:$false -ErrorAction SilentlyContinue

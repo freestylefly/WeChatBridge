@@ -17,5 +17,9 @@ namespace ttshim
     // the real entry picker / commit pipeline runs exactly as a native share would.
     HRESULT PipeShareToWeChatBridge(
         winrt::Windows::ApplicationModel::DataTransfer::DataPackageView const& view,
+        std::wstring const& aumid,
+        std::wstring& errorMessage);
+    HRESULT PipeShareToWeChatBridge(
+        winrt::Windows::ApplicationModel::DataTransfer::DataPackageView const& view,
         std::wstring& errorMessage);
 }
