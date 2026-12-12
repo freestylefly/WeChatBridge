@@ -25,11 +25,25 @@ public sealed record DeliveryEnvironment
     /// <summary>The owning process id of a window handle.</summary>
     public required Func<nint, uint> WindowProcessId { get; init; }
 
+    /// <summary>
+    /// Optional process-name lookup (without <c>.exe</c>) for a PID. When wired,
+    /// foreground ownership matches multi-process siblings by <see cref="WindowsForwardTarget.ProcessNames"/>
+    /// and never falsely accepts an unrelated foreground app such as WeChat.
+    /// </summary>
+    public Func<uint, string?>? WindowProcessName { get; init; }
+
     /// <summary>CF_HDROP write on an STA thread; false when the write was refused.</summary>
     public required Func<IReadOnlyList<string>, bool> WriteFileDropList { get; init; }
 
     /// <summary>CF_UNICODETEXT write on an STA thread; false when refused.</summary>
     public required Func<string, bool> WriteClipboardText { get; init; }
+
+    /// <summary>
+    /// Optional UIPI integrity-level check: true when the foreground target process
+    /// runs at a strictly higher Mandatory Integrity Level than this relay (so
+    /// Windows UIPI will silently drop <c>SendInput</c>).
+    /// </summary>
+    public Func<uint, bool>? IsTargetHigherIntegrity { get; init; }
 
     /// <summary>One physical Ctrl+V through <c>SendInput</c>; false when rejected.</summary>
     public required Func<bool> SendCtrlV { get; init; }
@@ -66,6 +80,7 @@ public sealed record DeliveryEnvironment
     public TimeSpan? ForegroundTimeout { get; init; }
     public TimeSpan? ForegroundPoll { get; init; }
     public TimeSpan? ForegroundSettle { get; init; }
+    public TimeSpan? FocusSettle { get; init; }
     public TimeSpan? BetweenPastes { get; init; }
 
     /// <summary>Best-effort diagnostics sink; never throws, never required.</summary>
@@ -83,6 +98,8 @@ public sealed record DeliveryEnvironment
             Win32.GetWindowThreadProcessId(hwnd, out var pid);
             return pid;
         },
+        WindowProcessName = WindowsTargetResolver.TryGetProcessName,
+        IsTargetHigherIntegrity = Win32.IsTargetHigherIntegrity,
         WriteFileDropList = WindowsClipboard.WriteFileDropList,
         WriteClipboardText = WindowsClipboard.WriteText,
         SendCtrlV = Win32.SendCtrlV,

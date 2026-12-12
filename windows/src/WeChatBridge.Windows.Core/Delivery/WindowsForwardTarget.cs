@@ -44,7 +44,30 @@ public sealed record WindowsForwardTarget(
     /// cannot take what we paste. Doubao gets Ctrl+J (新工作任务): the 工作
     /// composer reads local files, the 对话 one cannot.
     /// </summary>
-    ushort? PrePasteHotkey = null);
+    ushort? PrePasteHotkey = null)
+{
+    /// <summary>
+    /// Whether <paramref name="processName"/> (with or without <c>.exe</c>)
+    /// matches any of <see cref="ProcessNames"/>.
+    /// </summary>
+    public bool MatchesProcessName(string? processName)
+    {
+        if (string.IsNullOrWhiteSpace(processName))
+            return false;
+        var stem = Path.GetFileNameWithoutExtension(processName.Trim());
+        foreach (var candidate in ProcessNames)
+        {
+            if (string.Equals(
+                    Path.GetFileNameWithoutExtension(candidate),
+                    stem,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+}
 
 /// <summary>
 /// A target after resolution: what the OS gave back for a
@@ -62,15 +85,30 @@ public sealed record ResolvedTarget(
     /// Whether <paramref name="hwnd"/>/<paramref name="processId"/> — the pair
     /// <c>GetForegroundWindow</c>/<c>GetWindowThreadProcessId</c> returned —
     /// belongs to this target. A handle match wins because a packaged app's
-    /// process id is not always knowable; when nothing is known (AUMID launch),
-    /// any foreground window that is not ours is accepted — best effort, since
-    /// the user just watched the target open.
+    /// process id is not always knowable; when a process name lookup is
+    /// available and the spec names expected processes, multi-process siblings
+    /// (e.g. Electron browser vs helper PIDs) are accepted while unrelated
+    /// foreground apps like WeChat are strictly rejected.
     /// </summary>
-    public bool OwnsForeground(nint hwnd, uint processId, uint ownProcessId)
+    public bool OwnsForeground(nint hwnd, uint processId, uint ownProcessId) =>
+        OwnsForeground(hwnd, processId, ownProcessId, processName: null, hasProcessNameLookup: false);
+
+    public bool OwnsForeground(
+        nint hwnd,
+        uint processId,
+        uint ownProcessId,
+        string? processName,
+        bool hasProcessNameLookup = true)
     {
         if (MainWindowHandle != 0 && hwnd == MainWindowHandle)
             return true;
-        return ProcessId is { } pid ? processId == (uint)pid : processId != ownProcessId;
+        if (ProcessId is { } pid && processId == (uint)pid)
+            return true;
+        if (Spec.ProcessNames.Count > 0 && hasProcessNameLookup)
+            return Spec.MatchesProcessName(processName);
+        if (ProcessId is null)
+            return processId != ownProcessId;
+        return false;
     }
 }
 
@@ -131,12 +169,15 @@ public static class WindowsForwardTargets
                     "QwenWork.exe",
                 ],
                 ReadsLocalArchives: true),
-            // Verified on device: machine-wide install under Program Files;
-            // WorkBuddy.WorkBuddy is its registered shell AppID.
+            // Verified on device (WorkBuddy 5.12.3 / 5.13.1): C:\Program Files\WorkBuddy\WorkBuddy.exe
+            // is a version launcher stub that spawns versions\<ver>\WorkBuddy-app.exe and exits, so
+            // all live Electron processes run as "WorkBuddy-app". Keep "WorkBuddy" for single-binary
+            // builds; WorkBuddy.WorkBuddy is its registered shell AppID.
             [ShareAction.WorkBuddy] = new(
                 "WorkBuddy",
-                ["WorkBuddy"],
+                ["WorkBuddy-app", "WorkBuddy"],
                 [
+                    @"%ProgramFiles%\WorkBuddy\WorkBuddy.exe",
                     @"C:\Program Files\WorkBuddy\WorkBuddy.exe",
                     @"%LOCALAPPDATA%\Programs\WorkBuddy\WorkBuddy.exe",
                     "WorkBuddy.exe",

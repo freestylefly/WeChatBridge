@@ -67,6 +67,13 @@ public sealed class DeliveryEngine
     public static readonly TimeSpan ForegroundSettle = TimeSpan.FromMilliseconds(350);
 
     /// <summary>
+    /// After <see cref="DeliveryEnvironment.FocusTextInput"/> moves Win32 focus
+    /// to an edit/Chromium control, so the renderer has moved DOM focus before
+    /// Ctrl+V arrives — mirrors macOS's 150 ms <c>focusSettle</c>.
+    /// </summary>
+    public static readonly TimeSpan FocusSettle = TimeSpan.FromMilliseconds(150);
+
+    /// <summary>
     /// Between the two pastes of a prompt-plus-files plan: the target has to
     /// take the first one before the clipboard is rewritten under it.
     /// </summary>
@@ -181,6 +188,19 @@ public sealed class DeliveryEngine
                 $"{targetName} 没有切到前台，已经放弃自动粘贴。", targetName, plan);
         }
 
+        // UIPI guard: SendInput returns success even when Windows silently drops
+        // keystrokes aimed at a higher-integrity (Administrator) foreground window.
+        // Surface an explicit warning instead of falsely recording "Delivered".
+        var activeHwnd = _env.ForegroundWindow();
+        var activePid = activeHwnd != 0 ? _env.WindowProcessId(activeHwnd) : 0;
+        if (activePid != 0 && _env.IsTargetHigherIntegrity?.Invoke(activePid) == true)
+        {
+            _env.Log?.Invoke($"[deliver {batch.Id:N}] UIPI blocked: target pid={activePid} runs at higher integrity level");
+            return Fail(batch, DeliveryFailureKind.KeystrokeRejected,
+                $"{targetName} 以管理员身份运行，系统拦截了自动粘贴；文件已在剪贴板，请直接按 Ctrl+V，或以管理员身份运行微信流。",
+                targetName, plan);
+        }
+
         await _env.DelayAsync(_env.ForegroundSettle ?? ForegroundSettle, ct).ConfigureAwait(false);
 
         // A target that needs a mode switch gets its hotkey first — Doubao's
@@ -198,15 +218,19 @@ public sealed class DeliveryEngine
         // Point the keyboard at the composer before the first paste. Without
         // this a Ctrl+V into an unfocused chat window lands nowhere — the
         // keystroke is accepted but nothing arrives (observed live 2026-09-25).
+        var focusedComposer = false;
         try
         {
             var focused = _env.FocusTextInput?.Invoke(_env.ForegroundWindow());
+            focusedComposer = focused == true;
             _env.Log?.Invoke($"[deliver {batch.Id:N}] focus composer: {focused?.ToString() ?? "skipped"}");
         }
         catch (Exception error)
         {
             _env.Log?.Invoke($"聚焦输入框失败，继续粘贴：{error.Message}");
         }
+        if (focusedComposer)
+            await _env.DelayAsync(_env.FocusSettle ?? FocusSettle, ct).ConfigureAwait(false);
 
         for (var index = 0; index < plan.Count; index++)
         {
@@ -244,17 +268,40 @@ public sealed class DeliveryEngine
         var deadline = Environment.TickCount64 + (long)timeout.TotalMilliseconds;
         nint lastHwnd = -1;
         uint lastPid = 0;
+        uint cachedNamePid = 0;
+        string? cachedProcessName = null;
+        var hasProcessNameLookup = _env.WindowProcessName is not null;
         while (Environment.TickCount64 < deadline)
         {
             ct.ThrowIfCancellationRequested();
             var hwnd = _env.ForegroundWindow();
-            if (hwnd != 0 && target.OwnsForeground(hwnd, _env.WindowProcessId(hwnd), ownPid))
-                return true;
-            if (hwnd != lastHwnd)
+            if (hwnd != 0)
             {
-                lastHwnd = hwnd;
-                lastPid = hwnd == 0 ? 0 : _env.WindowProcessId(hwnd);
-                _env.Log?.Invoke($"[wait-foreground] hwnd={hwnd} pid={lastPid} (want hwnd={target.MainWindowHandle} pid={target.ProcessId?.ToString() ?? "any≠self"})");
+                var pid = _env.WindowProcessId(hwnd);
+                string? processName = null;
+                if (hasProcessNameLookup && target.Spec.ProcessNames.Count > 0)
+                {
+                    if (pid != cachedNamePid)
+                    {
+                        cachedNamePid = pid;
+                        cachedProcessName = _env.WindowProcessName!(pid);
+                    }
+                    processName = cachedProcessName;
+                }
+                if (target.OwnsForeground(hwnd, pid, ownPid, processName, hasProcessNameLookup))
+                    return true;
+                if (hwnd != lastHwnd)
+                {
+                    lastHwnd = hwnd;
+                    lastPid = pid;
+                    _env.Log?.Invoke($"[wait-foreground] hwnd={hwnd} pid={lastPid} proc={processName ?? "?"} (want hwnd={target.MainWindowHandle} pid={target.ProcessId?.ToString() ?? "any≠self"} names=[{string.Join(",", target.Spec.ProcessNames)}])");
+                }
+            }
+            else if (hwnd != lastHwnd)
+            {
+                lastHwnd = 0;
+                lastPid = 0;
+                _env.Log?.Invoke($"[wait-foreground] hwnd=0 pid=0 (want hwnd={target.MainWindowHandle} pid={target.ProcessId?.ToString() ?? "any≠self"})");
             }
             await _env.DelayAsync(poll, ct).ConfigureAwait(false);
         }
