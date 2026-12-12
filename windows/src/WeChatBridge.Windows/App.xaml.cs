@@ -42,7 +42,25 @@ public partial class App : Application
         _paths.EnsureCreated();
 
         var background = e.Args.Any(a => string.Equals(a, "--background", StringComparison.OrdinalIgnoreCase));
-        _mutex = new Mutex(initiallyOwned: true, MutexName, out var createdNew);
+        bool createdNew;
+        try
+        {
+            _mutex = new Mutex(initiallyOwned: true, MutexName, out createdNew);
+        }
+        catch (UnauthorizedAccessException error)
+        {
+            InboxLogger.Write(_paths, "检测到已有更高权限（管理员）微信流实例正在运行，当前实例将退出。", error);
+            if (!background)
+            {
+                MessageBox.Show(
+                    "微信流正在以管理员身份运行，请从系统托盘打开已有窗口。",
+                    "微信流",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+            }
+            Shutdown();
+            return;
+        }
         if (!createdNew)
         {
             // A share that arrives while we are running spawns a second
@@ -144,6 +162,10 @@ public partial class App : Application
 
     private async Task WaitForChangesAsync(CancellationToken cancellationToken)
     {
+        var watcherReader = _paths is null ? null : new InboxReader(_paths);
+        string? lastSnapshotFingerprint = null;
+        var timeoutTicks = 0;
+
         while (!cancellationToken.IsCancellationRequested)
         {
             try
@@ -156,9 +178,32 @@ public partial class App : Application
                 if (signalled == WaitHandle.WaitTimeout)
                 {
                     if (_model?.ImportProgress is not null) Dispatcher.Invoke(() => _model.RefreshImportProgress());
+                    timeoutTicks++;
+                    // Fallback inbox scan (~1.5s): recovers from missed EventWaitHandle signals,
+                    // including UIPI/elevated-host privilege mismatches or compat-layer direct writes.
+                    if (watcherReader is not null && timeoutTicks >= 3)
+                    {
+                        timeoutTicks = 0;
+                        var snapshot = watcherReader.CapturePendingSnapshot();
+                        var changed = snapshot.HasUnprocessedReady
+                            || snapshot.HasFailures
+                            || (lastSnapshotFingerprint is not null
+                                && !string.Equals(snapshot.Fingerprint, lastSnapshotFingerprint, StringComparison.Ordinal));
+                        lastSnapshotFingerprint = snapshot.Fingerprint;
+                        if (changed)
+                        {
+                            Dispatcher.Invoke(() =>
+                            {
+                                if (MainWindow is MainWindow window)
+                                    window.RefreshBatches();
+                            });
+                            lastSnapshotFingerprint = watcherReader.CapturePendingSnapshot().Fingerprint;
+                        }
+                    }
                     continue;
                 }
 
+                timeoutTicks = 0;
                 Dispatcher.Invoke(() =>
                 {
                     // A prefetch hint touches no window — the resident process
@@ -184,13 +229,16 @@ public partial class App : Application
                         CompatLayerStatus.PromptCleanupIfLeftover(window);
                     }
                 });
+                if (watcherReader is not null && signalled is 0 or 1)
+                    lastSnapshotFingerprint = watcherReader.CapturePendingSnapshot().Fingerprint;
             }
             catch (OperationCanceledException) { return; }
             catch (Exception error)
             {
                 if (_paths is not null)
                     InboxLogger.Write(_paths, L10n.Text("监听 Inbox 失败"), error);
-                return;
+                try { await Task.Delay(1000, cancellationToken); }
+                catch (OperationCanceledException) { return; }
             }
         }
     }

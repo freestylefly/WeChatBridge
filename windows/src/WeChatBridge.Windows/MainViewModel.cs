@@ -303,9 +303,21 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     /// </summary>
     internal void DisposeServices() => _scenes?.Dispose();
 
-    private DeliveryEngine Delivery => _delivery ??= new DeliveryEngine(
-        DeliveryEnvironment.Create(message => InboxLogger.Write(_paths, message)),
-        _reader);
+    private DeliveryEngine Delivery => _delivery ??= CreateDeliveryEngine();
+
+    private DeliveryEngine CreateDeliveryEngine()
+    {
+        Action<string> log = message => InboxLogger.Write(_paths, message);
+        var env = DeliveryEnvironment.Create(log);
+        var win32Focus = env.FocusTextInput;
+        return new DeliveryEngine(
+            env with
+            {
+                FocusTextInput = hwnd => UiaComposerFocus.Focus(hwnd, log)
+                    || (win32Focus?.Invoke(hwnd) ?? false),
+            },
+            _reader);
+    }
 
     /// <summary>The retention choice indexes <see cref="AppSettings.RetentionChoices"/>.</summary>
     public int RetentionIndex
@@ -481,6 +493,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         {
             InboxFailure = error.Message;
             InboxLogger.Write(_paths, L10n.Text("主程序读取 Inbox 失败"), error);
+            ToastRequested?.Invoke(L10n.Format($"读取转发记录失败：{error.Message}"), null, null, true);
         }
     }
 
@@ -514,15 +527,39 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                 // itself, and BatchState.Initial already said 已复制.
                 if (intent.Action == ShareAction.Clipboard)
                     return false;
-                Record(BatchOutcomeKind.Expired, batch.Id);
+                Record(BatchOutcomeKind.Expired, batch.Id, L10n.Text("转发等待超时，未自动发送"), intent.TargetDisplayName);
+                ToastRequested?.Invoke(
+                    L10n.Text("转发等待超时，未自动发送；可在记录中点击重试"),
+                    L10n.Text("查看记录"),
+                    () => Navigate(AppTab.History),
+                    true);
                 return true;
             default:
                 if (batch.Action == ShareAction.Clipboard)
                     return false;
-                // A forward whose one-shot request is already gone: consumed by
-                // a run that then died, or never written. Nothing can be carried
-                // out, and the history must not claim otherwise.
-                Record(BatchOutcomeKind.Expired, batch.Id);
+                // Compat-layer fallback (InboxHandoff.cpp) writes Ready/<guid>/manifest.json
+                // without intent.json. When the batch is freshly committed and first-seen,
+                // synthesize a one-shot intent instead of silently dropping it as Expired.
+                if (DateTimeOffset.UtcNow - batch.CreatedAt < BatchIntent.FreshnessWindow)
+                {
+                    InboxLogger.Write(_paths,
+                        $"[ipc] 批次 {batch.Id:N} 缺少 intent.json 但在有效期内（action={batch.Action.RawValue()}），按一次性转发接管。");
+                    EnqueueForward(batch, new BatchIntent
+                    {
+                        Action = batch.Action,
+                        RequestedAt = batch.CreatedAt,
+                        TargetDisplayName = batch.TargetName,
+                    });
+                    return false;
+                }
+                // A stale forward whose one-shot request is already gone: record clearly
+                // and surface a warning so the user can still resend from History.
+                Record(BatchOutcomeKind.Expired, batch.Id, L10n.Text("转发请求已过期或缺失，可在记录中重发"));
+                ToastRequested?.Invoke(
+                    L10n.Text("收到未完成的转发，可在记录中点击重试"),
+                    L10n.Text("查看记录"),
+                    () => Navigate(AppTab.History),
+                    true);
                 return true;
         }
     }
@@ -569,7 +606,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             }
             if (intent.Action != ShareAction.Collect && !intent.IsFresh())
             {
-                Record(BatchOutcomeKind.Expired, batch.Id);
+                Record(BatchOutcomeKind.Expired, batch.Id, L10n.Text("排队等待超时，未自动发送"), intent.TargetDisplayName);
+                ToastRequested?.Invoke(
+                    L10n.Text("转发排队超时，未自动发送；可在记录中点击重试"),
+                    L10n.Text("查看记录"),
+                    () => Navigate(AppTab.History),
+                    true);
                 Reload();
                 return;
             }
@@ -581,9 +623,15 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             catch (Exception error)
             {
                 // A forward that faults must not vanish silently: the batch
-                // needs a recorded outcome and the queue needs to move on.
+                // needs a recorded outcome, the user needs a visible notice,
+                // and the queue needs to move on.
                 InboxLogger.Write(_paths, L10n.Text("转发执行异常"), error);
-                Record(BatchOutcomeKind.Failed, batch.Id, error.Message);
+                Record(BatchOutcomeKind.Failed, batch.Id, error.Message, intent.TargetDisplayName);
+                ToastRequested?.Invoke(
+                    L10n.Format($"转发执行失败：{error.Message}"),
+                    L10n.Text("查看记录"),
+                    () => Navigate(AppTab.History),
+                    true);
                 Reload();
             }
         }
@@ -678,7 +726,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                     target = pick.Target;
                     break;
                 case EntryPickerAnswerKind.Expired:
-                    Record(BatchOutcomeKind.Expired, batch.Id);
+                    Record(BatchOutcomeKind.Expired, batch.Id, L10n.Text("入口选择超时，未自动发送"));
+                    ToastRequested?.Invoke(
+                        L10n.Text("入口选择超时，未自动发送；可在记录中重发"),
+                        L10n.Text("查看记录"),
+                        () => Navigate(AppTab.History),
+                        true);
                     Reload();
                     return;
                 default:
@@ -697,6 +750,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             {
                 CopyItems(batch.Items, false);
                 Record(BatchOutcomeKind.Failed, batch.Id, L10n.Text("入口已停用，文件已在剪贴板"));
+                ToastRequested?.Invoke(L10n.Format($"{action.EntryTitle()} 已在入口设置中停用；文件已复制到剪贴板"), null, null, true);
                 Reload();
                 return;
             }
@@ -747,7 +801,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                     Reload();
                     return;
                 case CustomTargetResolutionKind.Expired:
-                    Record(BatchOutcomeKind.Expired, batch.Id);
+                    Record(BatchOutcomeKind.Expired, batch.Id, L10n.Text("目标选择超时，未自动发送"));
+                    ToastRequested?.Invoke(
+                        L10n.Text("目标选择超时，未自动发送；可在记录中重发"),
+                        L10n.Text("查看记录"),
+                        () => Navigate(AppTab.History),
+                        true);
                     Reload();
                     return;
                 default:
@@ -777,7 +836,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             resolveScenes: resolveScenes);
         if (choice is null)
         {
-            Record(BatchOutcomeKind.Expired, batch.Id);
+            Record(BatchOutcomeKind.Expired, batch.Id, L10n.Text("场景选择超时，未自动发送"));
+            ToastRequested?.Invoke(
+                L10n.Text("场景选择超时，未自动发送；可在记录中重发"),
+                L10n.Text("查看记录"),
+                () => Navigate(AppTab.History),
+                true);
             Reload();
             return;
         }
@@ -858,14 +922,16 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             {
                 ToastRequested?.Invoke(
                     L10n.Format($"{result.Outcome.Detail ?? $"没能发给 {name}"}；文件已在剪贴板"),
-                    null, null, true);
+                    L10n.Text("查看记录"), () => Navigate(AppTab.History), true);
             }
         }
         catch (Exception error)
         {
             CopyItems(batch.Items, pathsOnly);
             Record(BatchOutcomeKind.Failed, batch.Id, error.Message, target?.DisplayName);
-            ToastRequested?.Invoke(L10n.Format($"转发失败：{error.Message}；文件已在剪贴板"), null, null, true);
+            ToastRequested?.Invoke(
+                L10n.Format($"转发失败：{error.Message}；文件已在剪贴板"),
+                L10n.Text("查看记录"), () => Navigate(AppTab.History), true);
             InboxLogger.Write(_paths, L10n.Text("投递引擎异常"), error);
         }
         Reload();

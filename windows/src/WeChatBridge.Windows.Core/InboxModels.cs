@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.IO.Pipes;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -367,14 +369,14 @@ public static class InboxWriter
     private static void ValidateSource(InboxSourceFile source)
     {
         if (string.IsNullOrWhiteSpace(source.SourcePath) || !File.Exists(source.SourcePath))
-            throw new InboxValidationException($"找不到分享文件：{source.DisplayName}");
+            throw new InboxValidationException($"找不到分享文件：{source.DisplayName}，微信可能已清理临时文件，请重新转发。");
         if (Directory.Exists(source.SourcePath))
             throw new InboxValidationException($"分享项不是文件：{source.DisplayName}");
         var attributes = File.GetAttributes(source.SourcePath);
         if ((attributes & FileAttributes.ReparsePoint) != 0)
             throw new InboxValidationException($"不接受符号链接或重解析点：{source.DisplayName}");
         if (!source.DisplayName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
-            throw new InboxValidationException($"PoC 只接收 ZIP：{source.DisplayName}");
+            throw new InboxValidationException($"仅支持微信「合并转发」生成的聊天记录压缩包（.zip），当前文件：{source.DisplayName}");
     }
 
     private static string SanitizeFileName(string name)
@@ -463,5 +465,283 @@ public static class InboxLogger
         {
             // Logging must not break the share path.
         }
+    }
+}
+
+/// <summary>One file sent over the ShareTarget named pipe — paths travel, StorageFile objects cannot.</summary>
+public sealed record ShareIpcItem(
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("contentType")] string? ContentType);
+
+/// <summary>
+/// Request sent from a stub (or the compat-layer shim) to the resident keeper.
+/// <see cref="Action"/> is optional so legacy peers and C++ TransferTargetShim stay wire-compatible.
+/// </summary>
+public sealed record ShareIpcPayload(
+    [property: JsonPropertyName("items")] List<ShareIpcItem>? Items,
+    [property: JsonPropertyName("abort")] string? Abort,
+    [property: JsonPropertyName("action")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? Action = null);
+
+/// <summary>Single-line JSON reply sent by the keeper once the batch is committed or rejected.</summary>
+public sealed record ShareIpcReply(
+    [property: JsonPropertyName("ok")] bool Ok,
+    [property: JsonPropertyName("error")] string? Error);
+
+public enum SharePipeSendStatus
+{
+    Replied,
+    NotListening,
+    AccessDenied,
+    SendFailed,
+    DisconnectedBeforeReply,
+    ReplyTimedOut,
+    InvalidReply,
+}
+
+public sealed record SharePipeSendResult(
+    SharePipeSendStatus Status,
+    ShareIpcReply? Reply = null,
+    Exception? Error = null);
+
+/// <summary>
+/// Named-pipe client/server framing shared by ShareTarget and unit tests.
+/// Preserves the single-line newline-terminated JSON protocol spoken by C++ InboxHandoff.cpp.
+/// </summary>
+public static class SharePipeTransport
+{
+    public static readonly TimeSpan DefaultConnectTimeout = TimeSpan.FromMilliseconds(1500);
+    public static readonly TimeSpan DefaultConnectRetryDelay = TimeSpan.FromMilliseconds(50);
+    /// <summary>Covers two queued 90s picker budgets plus staging slack so concurrent shares do not falsely time out.</summary>
+    public static readonly TimeSpan DefaultReplyTimeout = TimeSpan.FromSeconds(210);
+
+    public static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+
+    public static async Task<SharePipeSendResult> SendAsync(
+        string pipeName,
+        ShareIpcPayload payload,
+        TimeSpan? connectTimeout = null,
+        TimeSpan? replyTimeout = null,
+        TimeSpan? connectRetryDelay = null,
+        CancellationToken cancellationToken = default)
+    {
+        var connectBudget = connectTimeout ?? DefaultConnectTimeout;
+        var retryDelay = connectRetryDelay ?? DefaultConnectRetryDelay;
+        var replyBudget = replyTimeout ?? DefaultReplyTimeout;
+
+        using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        var deadline = Environment.TickCount64 + Math.Max(1, (long)connectBudget.TotalMilliseconds);
+        Exception? lastConnectError = null;
+        var connected = false;
+
+        while (!connected)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var remainingMs = (int)Math.Clamp(deadline - Environment.TickCount64, 1, 250);
+            try
+            {
+                await pipe.ConnectAsync(remainingMs, cancellationToken).ConfigureAwait(false);
+                connected = true;
+            }
+            catch (UnauthorizedAccessException error)
+            {
+                return new SharePipeSendResult(SharePipeSendStatus.AccessDenied, Error: error);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception error) when (error is TimeoutException or IOException or OperationCanceledException)
+            {
+                lastConnectError = error;
+                if (Environment.TickCount64 >= deadline)
+                    return new SharePipeSendResult(SharePipeSendStatus.NotListening, Error: lastConnectError);
+                var sleepMs = (int)Math.Min(Math.Max(1, (long)retryDelay.TotalMilliseconds), Math.Max(1, deadline - Environment.TickCount64));
+                await Task.Delay(sleepMs, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        try
+        {
+            var json = JsonSerializer.Serialize(payload, JsonOptions) + "\n";
+            var bytes = Utf8NoBom.GetBytes(json);
+            await pipe.WriteAsync(bytes, 0, bytes.Length, cancellationToken).ConfigureAwait(false);
+            await pipe.FlushAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (UnauthorizedAccessException error)
+        {
+            return new SharePipeSendResult(SharePipeSendStatus.AccessDenied, Error: error);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception error)
+        {
+            return new SharePipeSendResult(SharePipeSendStatus.SendFailed, Error: error);
+        }
+
+        try
+        {
+            var line = await BoundedLineReader.ReadAsync(pipe, timeout: replyBudget, cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+            if (line is null)
+                return new SharePipeSendResult(SharePipeSendStatus.DisconnectedBeforeReply);
+            var reply = JsonSerializer.Deserialize<ShareIpcReply>(line, JsonOptions);
+            return reply is null
+                ? new SharePipeSendResult(SharePipeSendStatus.InvalidReply)
+                : new SharePipeSendResult(SharePipeSendStatus.Replied, reply);
+        }
+        catch (InboxValidationException error) when (error.Message.Contains("超时", StringComparison.Ordinal))
+        {
+            return new SharePipeSendResult(SharePipeSendStatus.ReplyTimedOut, Error: error);
+        }
+        catch (JsonException error)
+        {
+            return new SharePipeSendResult(SharePipeSendStatus.InvalidReply, Error: error);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception error)
+        {
+            return new SharePipeSendResult(SharePipeSendStatus.DisconnectedBeforeReply, Error: error);
+        }
+    }
+
+    public static async Task WriteReplyAsync(Stream pipe, ShareIpcReply reply, CancellationToken cancellationToken = default)
+    {
+        var bytes = Utf8NoBom.GetBytes(JsonSerializer.Serialize(reply, JsonOptions) + "\n");
+        await pipe.WriteAsync(bytes, 0, bytes.Length, cancellationToken).ConfigureAwait(false);
+        await pipe.FlushAsync(cancellationToken).ConfigureAwait(false);
+    }
+}
+
+/// <summary>
+/// Resolves <c>WeChatBridge.Windows.exe</c> across standard, legacy <c>share-target\</c>,
+/// and custom non-C-drive install layouts so ShareTarget never silently fails to wake the host.
+/// </summary>
+public static class MainProcessLocator
+{
+    public const string MainExecutableName = "WeChatBridge.Windows.exe";
+    public const string AppRegistrySubKey = @"Software\WeChatBridge";
+    public const string RunRegistrySubKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    public const string RunRegistryValueName = "WeChatBridge.Windows";
+
+    public static string? FindExecutable(
+        string? baseDirectory,
+        Func<string, bool>? fileExists = null,
+        Func<string, string, string?>? readHkcuString = null,
+        Func<string?>? getLocalAppData = null)
+    {
+        var exists = fileExists ?? File.Exists;
+        foreach (var candidate in EnumerateCandidates(baseDirectory, readHkcuString, getLocalAppData))
+        {
+            if (!string.IsNullOrWhiteSpace(candidate) && exists(candidate))
+                return candidate;
+        }
+        return null;
+    }
+
+    public static IReadOnlyList<string> EnumerateCandidates(
+        string? baseDirectory,
+        Func<string, string, string?>? readHkcuString = null,
+        Func<string?>? getLocalAppData = null)
+    {
+        var candidates = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void Add(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+                return;
+            var trimmed = path.Trim().Trim('"');
+            if (trimmed.Length == 0)
+                return;
+            if (seen.Add(trimmed))
+                candidates.Add(trimmed);
+        }
+
+        void AddInDirectory(string? directory)
+        {
+            if (string.IsNullOrWhiteSpace(directory))
+                return;
+            var clean = directory.Trim().Trim('"').TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (clean.Length == 0)
+                return;
+            Add(Path.Combine(clean, MainExecutableName));
+        }
+
+        if (!string.IsNullOrWhiteSpace(baseDirectory))
+        {
+            AddInDirectory(baseDirectory);
+            try
+            {
+                var parent = new DirectoryInfo(baseDirectory).Parent?.FullName;
+                AddInDirectory(parent);
+            }
+            catch
+            {
+            }
+        }
+
+        if (readHkcuString is not null)
+        {
+            foreach (var valueName in new[] { "InstallDir", "InstallLocation", "InstallFolder", "AppDir" })
+            {
+                try { AddInDirectory(readHkcuString(AppRegistrySubKey, valueName)); }
+                catch { }
+            }
+
+            try
+            {
+                var runCommand = readHkcuString(RunRegistrySubKey, RunRegistryValueName);
+                Add(ExtractExecutablePathFromCommandLine(runCommand));
+            }
+            catch
+            {
+            }
+        }
+
+        try
+        {
+            var localAppData = getLocalAppData is not null
+                ? getLocalAppData()
+                : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (!string.IsNullOrWhiteSpace(localAppData))
+                AddInDirectory(Path.Combine(localAppData, "WeChatBridge", "App"));
+        }
+        catch
+        {
+        }
+
+        return candidates;
+    }
+
+    public static string? ExtractExecutablePathFromCommandLine(string? commandLine)
+    {
+        if (string.IsNullOrWhiteSpace(commandLine))
+            return null;
+        var span = commandLine.AsSpan().Trim();
+        if (span.Length == 0)
+            return null;
+        if (span[0] == '"')
+        {
+            var endQuote = span.Slice(1).IndexOf('"');
+            return endQuote > 0 ? span.Slice(1, endQuote).ToString().Trim() : null;
+        }
+        var exeIndex = span.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+        if (exeIndex >= 0)
+            return span.Slice(0, exeIndex + 4).ToString().Trim();
+        var space = span.IndexOf(' ');
+        return (space > 0 ? span.Slice(0, space) : span).ToString().Trim();
     }
 }

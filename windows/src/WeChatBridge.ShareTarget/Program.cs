@@ -1,3 +1,4 @@
+using Microsoft.Win32;
 using System.Collections.Specialized;
 using System.Diagnostics;
 using System.IO;
@@ -109,7 +110,20 @@ internal static class Program
     /// </summary>
     private static async Task KeeperMainAsync(InboxPaths paths)
     {
-        _keeperMutex = new Mutex(true, KeeperMutexName, out var isKeeper);
+        var isKeeper = false;
+        try
+        {
+            _keeperMutex = new Mutex(true, KeeperMutexName, out isKeeper);
+        }
+        catch (Exception error)
+        {
+            // E.g. UnauthorizedAccessException when an elevated keeper holds the mutex:
+            // never crash before handling this activation — proceed in one-shot mode.
+            InboxLogger.Write(paths, "无法获取常驻 keeper 互斥体，将以单次模式处理本次分享。", error);
+            _keeperMutex = null;
+            isKeeper = false;
+        }
+
         if (isKeeper)
         {
             _resident = true;
@@ -117,12 +131,12 @@ internal static class Program
         }
         else
         {
-            _keeperMutex.Dispose();
+            _keeperMutex?.Dispose();
             _keeperMutex = null;
         }
 
-        // Unpackaged/debug runs have no activation payload — a throw here must
-        // not fault the keeper task before the dispatcher even settles.
+        // Unpackaged/debug/compat-warmup runs have no activation payload — a throw
+        // here must not fault the keeper task before the dispatcher even settles.
         IActivatedEventArgs? activated = null;
         try
         {
@@ -142,9 +156,9 @@ internal static class Program
     }
 
     /// <summary>
-    /// The accept loop: each connection is one share from a stub. Handling is
-    /// marshalled onto the STA dispatcher — the gate inside serialises it
-    /// against any share already in flight.
+    /// The accept loop: each connection is immediately handed off to a worker
+    /// so the next <see cref="NamedPipeServerStream"/> begins listening with no
+    /// unmonitored gap during client identity checks or payload reads.
     /// </summary>
     private static async Task ServeStubsAsync(InboxPaths paths)
     {
@@ -158,21 +172,61 @@ internal static class Program
                     NamedPipeServerStream.MaxAllowedServerInstances,
                     PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
                 await pipe.WaitForConnectionAsync();
-                if (!IsOwnClient(pipe, paths))
-                {
-                    pipe.Dispose();
-                    continue;
-                }
-                _ = ui.InvokeAsync(async () =>
-                {
-                    using (pipe)
-                        await HandleStubShareAsync(paths, pipe);
-                });
+                _ = Task.Run(() => HandleIncomingPipeAsync(paths, ui, pipe));
+            }
+            catch (UnauthorizedAccessException error)
+            {
+                InboxLogger.Write(paths, "无法创建常驻分享管道（可能被更高权限实例占用），停止管道监听。", error);
+                return;
             }
             catch (Exception error)
             {
                 InboxLogger.Write(paths, "stub 通道异常", error);
                 await Task.Delay(250); // don't hot-loop on a broken pipe
+            }
+        }
+    }
+
+    private static async Task HandleIncomingPipeAsync(InboxPaths paths, Dispatcher ui, NamedPipeServerStream pipe)
+    {
+        using (pipe)
+        {
+            if (!IsOwnClient(pipe, paths))
+            {
+                try
+                {
+                    await SharePipeTransport.WriteReplyAsync(
+                        pipe, new ShareIpcReply(false, "管道客户端身份校验未通过。"));
+                }
+                catch { }
+                return;
+            }
+
+            Trace(paths, "keeper.pipe-accepted");
+            ShareIpcPayload? payload;
+            try
+            {
+                var line = await BoundedLineReader.ReadAsync(pipe);
+                payload = line is null ? null
+                    : JsonSerializer.Deserialize<ShareIpcPayload>(line, StubForwarder.JsonOptions);
+            }
+            catch (Exception error)
+            {
+                var message = $"读取转发请求失败：{error.Message}";
+                ReportShareFailure(paths, ShareAction.Hub, message, error);
+                try { await SharePipeTransport.WriteReplyAsync(pipe, new ShareIpcReply(false, message)); } catch { }
+                return;
+            }
+
+            try
+            {
+                await ui.InvokeAsync(() => HandleStubShareAsync(paths, pipe, payload)).Task.Unwrap();
+            }
+            catch (Exception error)
+            {
+                var message = $"调度转发处理失败：{error.Message}";
+                ReportShareFailure(paths, ShareAction.Hub, message, error);
+                try { await SharePipeTransport.WriteReplyAsync(pipe, new ShareIpcReply(false, message)); } catch { }
             }
         }
     }
@@ -242,13 +296,26 @@ internal static class Program
             var exeName = Path.GetFileName(client.MainModule?.FileName);
             if (exeName is null || !ShimHostImages.Contains(exeName))
                 return false;
-            var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            var trustedRoots = new[]
+            {
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+                AppContext.BaseDirectory,
+                new DirectoryInfo(AppContext.BaseDirectory).Parent?.FullName,
+            }
+            .Where(r => !string.IsNullOrWhiteSpace(r))
+            .Select(r => Path.GetFullPath(r!).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
             foreach (ProcessModule module in client.Modules)
             {
                 var name = module.FileName;
-                if (name is not null
-                    && string.Equals(Path.GetFileName(name), "TransferTargetShim.dll", StringComparison.OrdinalIgnoreCase)
-                    && name.StartsWith(programFiles, StringComparison.OrdinalIgnoreCase))
+                if (name is null
+                    || !string.Equals(Path.GetFileName(name), "TransferTargetShim.dll", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var full = Path.GetFullPath(name);
+                if (trustedRoots.Any(root => full.StartsWith(root, StringComparison.OrdinalIgnoreCase)))
                     return true;
             }
             return false;
@@ -264,46 +331,45 @@ internal static class Program
     private static extern bool GetNamedPipeClientProcessId(SafeHandle handle, out uint clientProcessId);
 
     /// <summary>
-    /// One piped share, handled inside the keeper. The payload line is read
-    /// under byte and time bounds before the serialisation gate is taken — a
-    /// client that connects and stalls must not freeze every share queued
-    /// behind it. The stub's line carries either the files or an abort reason.
+    /// One piped share, handled inside the keeper on the STA dispatcher.
+    /// Payload reading and client authentication already completed off-UI.
     /// </summary>
-    private static async Task HandleStubShareAsync(InboxPaths paths, Stream pipe)
+    private static async Task HandleStubShareAsync(InboxPaths paths, Stream pipe, ShareIpcPayload? payload)
     {
-        Trace(paths, "keeper.pipe-accepted");
-        var writer = new StreamWriter(pipe) { AutoFlush = true };
+        var action = ResolvePipedEntryAction(paths, payload);
         try
         {
-            var line = await BoundedLineReader.ReadAsync(pipe);
-            var payload = line is null ? null
-                : JsonSerializer.Deserialize<StubSharePayload>(line, StubForwarder.JsonOptions);
-
             await ActivationGate.WaitAsync();
             try
             {
-                var action = ResolveEntryAction(paths);
+                if (payload is null || payload.Abort is not null || payload.Items is not { Count: > 0 })
+                {
+                    var reason = payload?.Abort ?? "收到的转发负载为空，未包含有效文件。";
+                    ReportShareFailure(paths, action, reason, null);
+                    await SharePipeTransport.WriteReplyAsync(pipe, new ShareIpcReply(false, reason));
+                    return;
+                }
+
                 var (entryPick, picker) = action == ShareAction.Hub
                     ? AskShareEntry(paths)
                     : (Task.FromResult<EntryPickerAnswer?>(null), null);
                 if (picker is not null)
                     Trace(paths, "share.picker-up");
 
-                if (payload is null || payload.Abort is not null || payload.Items is not { Count: > 0 })
+                try
+                {
+                    var sources = payload.Items.Select((item, index) =>
+                        new InboxSourceFile(item.Path, item.Name, item.ContentType, index, 0)).ToList();
+
+                    await ProcessShareAsync(paths, sources, action, entryPick, picker);
+                    await SharePipeTransport.WriteReplyAsync(pipe, new ShareIpcReply(true, null));
+                }
+                catch (Exception error)
                 {
                     picker?.Close();
-                    await writer.WriteLineAsync(JsonSerializer.Serialize(
-                        new StubShareReply(false, payload?.Abort ?? "空分享负载。"),
-                        StubForwarder.JsonOptions));
-                    return;
+                    ReportShareFailure(paths, action, error.Message, error);
+                    await SharePipeTransport.WriteReplyAsync(pipe, new ShareIpcReply(false, error.Message));
                 }
-
-                var sources = payload.Items.Select((item, index) =>
-                    new InboxSourceFile(item.Path, item.Name, item.ContentType, index, 0)).ToList();
-
-                await ProcessShareAsync(paths, sources, action, entryPick, picker);
-                await writer.WriteLineAsync(JsonSerializer.Serialize(
-                    new StubShareReply(true, null), StubForwarder.JsonOptions));
             }
             finally
             {
@@ -312,11 +378,10 @@ internal static class Program
         }
         catch (Exception error)
         {
-            InboxLogger.Write(paths, "stub 分享处理失败", error);
+            ReportShareFailure(paths, action, error.Message, error);
             try
             {
-                await writer.WriteLineAsync(JsonSerializer.Serialize(
-                    new StubShareReply(false, error.Message), StubForwarder.JsonOptions));
+                await SharePipeTransport.WriteReplyAsync(pipe, new ShareIpcReply(false, error.Message));
             }
             catch { }
         }
@@ -332,9 +397,10 @@ internal static class Program
         await ActivationGate.WaitAsync();
         try
         {
-            if (activated is null)
+            if (activated is null || activated.Kind == ActivationKind.Launch)
             {
-                InboxLogger.Write(paths, "未取得 Share Target 激活参数。");
+                // Normal for compat-layer ShellExecuteW warm-up or unpackaged dev runs.
+                InboxLogger.Write(paths, $"无 Share Target 负载（kind={activated?.Kind.ToString() ?? "null"}），保持常驻等待管道请求。");
                 return;
             }
 
@@ -348,7 +414,8 @@ internal static class Program
             // IShareTargetActivatedEventArgs.
             if (activated is not IShareTargetActivatedEventArgs shareArgs)
             {
-                InboxLogger.Write(paths, $"Share Target 激活参数类型不匹配：{activated.GetType().FullName}");
+                var message = $"Share Target 激活参数类型不匹配：{activated.GetType().FullName}";
+                ReportShareFailure(paths, ShareAction.Hub, message, null);
                 return;
             }
 
@@ -356,19 +423,23 @@ internal static class Program
             // Reports tolerate duplicates: a stub that fell back to local
             // handling already issued Started/DataRetrieved on this operation.
             StubForwarder.ShareReports.Started(operation);
-            var action = ResolveEntryAction(paths);
-            var (entryPick, picker) = action == ShareAction.Hub
-                ? AskShareEntry(paths)
-                : (Task.FromResult<EntryPickerAnswer?>(null), null);
-            if (picker is not null)
-                Trace(paths, "share.picker-up");
+            var action = TryResolvePackagedEntryAction(paths) ?? ShareAction.Hub;
+            EntryPickerWindow? picker = null;
 
             try
             {
                 if (!operation.Data.Contains(StandardDataFormats.StorageItems))
-                    throw new InboxValidationException("PoC 只接收文件型分享，当前分享不包含 StorageItems。");
+                    throw new InboxValidationException(StubForwarder.DescribeUnsupportedFormats(operation.Data));
                 var sources = await SourcesAsync(operation);
                 StubForwarder.ShareReports.DataRetrieved(operation);
+
+                var (entryPick, createdPicker) = action == ShareAction.Hub
+                    ? AskShareEntry(paths)
+                    : (Task.FromResult<EntryPickerAnswer?>(null), null);
+                picker = createdPicker;
+                if (picker is not null)
+                    Trace(paths, "share.picker-up");
+
                 await ProcessShareAsync(paths, sources, action, entryPick, picker);
                 StubForwarder.ShareReports.Completed(operation);
             }
@@ -377,13 +448,13 @@ internal static class Program
                 // A panel raised before the failure must not linger showing
                 // its receiving strip until the deadline.
                 picker?.Close();
-                InboxLogger.Write(paths, "Share Target 处理失败", error);
+                ReportShareFailure(paths, action, error.Message, error);
                 StubForwarder.ShareReports.Failed(operation, error.Message);
             }
         }
         catch (Exception error)
         {
-            InboxLogger.Write(paths, "Share Target 激活初始化失败", error);
+            ReportShareFailure(paths, ShareAction.Hub, $"分享激活初始化失败：{error.Message}", error);
         }
         finally
         {
@@ -450,7 +521,7 @@ internal static class Program
                 var (resolved, _) = ResolveForward(action, choice);
                 if (resolved?.Action != ShareAction.Collect) return;
                 receipt = new CollectionImportSession(paths);
-                try { StartMainProcess(paths, Guid.Empty); }
+                try { EnsureMainProcessRunning(paths, Guid.Empty, throwOnFailure: false); }
                 catch (Exception error) { InboxLogger.Write(paths, "保存进度唤醒主程序失败", error); }
             }
             catch (OperationCanceledException) { }
@@ -483,8 +554,8 @@ internal static class Program
                 && TryWriteClipboard(committed.Manifest.Items, committed.BatchDirectory, paths);
             Trace(paths, $"share.clipboard ok={clipboardWritten}");
             receipt?.Finish(true);
-            SignalMainProcess();
-            StartMainProcess(paths, committed.BatchId);
+            SignalMainProcess(paths);
+            EnsureMainProcessRunning(paths, committed.BatchId, throwOnFailure: true);
             InboxLogger.Write(paths, $"分享批次已提交：{committed.BatchId}; action={action.RawValue()}; intent={intent?.Action.RawValue() ?? "none"}; clipboard={clipboardWritten}");
         }
         finally
@@ -643,17 +714,12 @@ internal static class Program
     }
 
     /// <summary>
-    /// Which share-menu entry invoked us. The sparse package now declares a
-    /// single <c>&lt;Application&gt;</c> — Share.Hub, shown to WeChat as 「微信流」 —
-    /// whose <c>{PackageFamilyName}!Share.Hub</c> AUMID is what
-    /// <c>AppInfo.Current</c> reports here. The legacy per-entry ids are still
-    /// recognised so a batch written by the old nine-application package keeps
-    /// its intended destination.
-    /// An unresolved AUMID — an unpackaged debug run, or a manifest older than
-    /// either scheme — degrades to 复制到剪贴板, the entry whose work the
-    /// helper finishes itself.
+    /// Resolves which share-menu entry invoked this process from package AUMID.
+    /// Returns null when running unpackaged (e.g. launched via ShellExecuteW by
+    /// the compat layer) so callers default to <see cref="ShareAction.Hub"/>
+    /// rather than silently degrading to Clipboard.
     /// </summary>
-    private static ShareAction ResolveEntryAction(InboxPaths paths)
+    internal static ShareAction? TryResolvePackagedEntryAction(InboxPaths paths)
     {
         try
         {
@@ -665,14 +731,49 @@ internal static class Program
                 if (string.Equals(appId, action.ShareEntryId(), StringComparison.Ordinal))
                     return action;
             }
-            InboxLogger.Write(paths, $"未识别的分享入口 AUMID：{aumid}，按复制到剪贴板处理。");
+            InboxLogger.Write(paths, $"未识别的分享入口 AUMID：{aumid}");
         }
         catch (Exception error)
         {
-            // No package identity at all (plain exe run) — clipboard is correct.
-            InboxLogger.Write(paths, "读取应用身份失败，按复制到剪贴板处理。", error);
+            InboxLogger.Write(paths, "当前进程无打包身份（如兼容层拉起），将按默认入口微信流处理。", error);
         }
-        return ShareAction.Clipboard;
+        return null;
+    }
+
+    private static ShareAction ResolvePipedEntryAction(InboxPaths paths, ShareIpcPayload? payload)
+    {
+        if (payload?.Action is { Length: > 0 } raw && ShareActions.FromRawValue(raw) is { } explicitAction)
+            return explicitAction;
+        return TryResolvePackagedEntryAction(paths) ?? ShareAction.Hub;
+    }
+
+    /// <summary>
+    /// Persists a user-visible failure report to <c>Inbox\Failures\</c>, wakes the
+    /// main app so it surfaces a tray balloon / toast immediately, and falls back
+    /// to a local warning dialog if the main app cannot be reached at all.
+    /// </summary>
+    internal static void ReportShareFailure(InboxPaths paths, ShareAction action, string message, Exception? error)
+    {
+        var display = string.IsNullOrWhiteSpace(message) ? "分享处理失败，请重试。" : message;
+        InboxLogger.Write(paths, $"[share-failure] action={action.RawValue()} message={display}", error);
+        ShareFailure.Record(new ShareFailure(DateTimeOffset.UtcNow, action, display), paths);
+        SignalMainProcess(paths);
+        var hostReachable = EnsureMainProcessRunning(paths, Guid.Empty, throwOnFailure: false);
+        if (!hostReachable)
+        {
+            try
+            {
+                MessageBox.Show(
+                    $"微信流未能完成此次转发：\n{display}\n\n同时未能自动启动微信流主程序，请手动打开微信流查看记录或重新安装。",
+                    "微信流",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+            }
+            catch (Exception dialogError)
+            {
+                InboxLogger.Write(paths, "显示本地错误提示框失败。", dialogError);
+            }
+        }
     }
 
     private static bool TryWriteClipboard(
@@ -738,61 +839,161 @@ internal static class Program
         }
     }
 
-    private static void SignalMainProcess()
+    private static bool SignalMainProcess(InboxPaths paths)
     {
         try
         {
             using var signal = new EventWaitHandle(false, EventResetMode.AutoReset, ChangeEventName);
-            signal.Set();
+            return signal.Set();
         }
-        catch
+        catch (UnauthorizedAccessException error)
         {
-            // The main process will discover Ready batches during its next scan.
+            InboxLogger.Write(paths, "无法向主进程发送事件信号（权限不足，主进程可能以管理员运行），等待主进程目录轮询接管。", error);
+            return false;
+        }
+        catch (Exception error)
+        {
+            InboxLogger.Write(paths, "发送 InboxChanged 信号失败。", error);
+            return false;
         }
     }
 
-    private static void StartMainProcess(InboxPaths paths, Guid batchId)
+    private static string? ReadHkcuString(string subKey, string valueName)
     {
-        var root = AppContext.BaseDirectory;
-        var mainPath = Path.Combine(root, "WeChatBridge.Windows.exe");
-        if (!File.Exists(mainPath))
-        {
-            // Installs that kept the helper under share-target\ resolved the
-            // host one level up. (DirectoryInfo rather than GetParent:
-            // BaseDirectory's trailing separator makes GetParent return the
-            // directory itself.)
-            root = new DirectoryInfo(root).Parent?.FullName;
-            if (root is null)
-                return;
-            mainPath = Path.Combine(root, "WeChatBridge.Windows.exe");
-            if (!File.Exists(mainPath))
-                return;
-        }
-
-        // A resident instance only needs the InboxChanged signal, which
-        // SignalMainProcess already sent — spawning a process that loses the
-        // mutex and exits just burns ~100 ms of process creation per share.
         try
         {
-            using var _ = Mutex.OpenExisting(MainMutexName);
-            Trace(paths, "share.main-resident skip-launch");
-            return;
-        }
-        catch (WaitHandleCannotBeOpenedException)
-        {
+            using var key = Registry.CurrentUser.OpenSubKey(subKey);
+            return key?.GetValue(valueName) as string;
         }
         catch
         {
-            // Probe inconclusive — launching anyway is the harmless side.
+            return null;
+        }
+    }
+
+    private enum MainMutexProbe
+    {
+        NotRunning,
+        Running,
+        ElevatedRunning,
+    }
+
+    private static MainMutexProbe ProbeMainMutex()
+    {
+        try
+        {
+            using var _ = Mutex.OpenExisting(MainMutexName);
+            return MainMutexProbe.Running;
+        }
+        catch (WaitHandleCannotBeOpenedException)
+        {
+            return MainMutexProbe.NotRunning;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return MainMutexProbe.ElevatedRunning;
+        }
+        catch
+        {
+            return MainMutexProbe.NotRunning;
+        }
+    }
+
+    private static bool EnsureMainProcessRunning(InboxPaths paths, Guid batchId, bool throwOnFailure)
+    {
+        var probe = ProbeMainMutex();
+        if (probe == MainMutexProbe.Running)
+        {
+            Trace(paths, "share.main-resident skip-launch");
+            SignalMainProcess(paths);
+            return true;
+        }
+        if (probe == MainMutexProbe.ElevatedRunning)
+        {
+            InboxLogger.Write(paths, "检测到微信流主进程正以更高权限（管理员）运行，跳过重复拉起并依赖 Inbox 自动扫描接管。");
+            SignalMainProcess(paths);
+            return true;
         }
 
-        Process.Start(new ProcessStartInfo
+        var mainPath = MainProcessLocator.FindExecutable(
+            AppContext.BaseDirectory,
+            readHkcuString: ReadHkcuString);
+        if (mainPath is null)
         {
-            FileName = mainPath,
-            Arguments = $"--background --batch-id {batchId:D}",
-            WorkingDirectory = root,
-            UseShellExecute = true
-        });
+            var message = "未找到微信流主程序（WeChatBridge.Windows.exe），请检查安装目录或重新安装。";
+            InboxLogger.Write(paths, message);
+            if (throwOnFailure)
+                throw new FileNotFoundException(message, MainProcessLocator.MainExecutableName);
+            return false;
+        }
+
+        var workingDir = Path.GetDirectoryName(mainPath) ?? AppContext.BaseDirectory;
+        var args = batchId == Guid.Empty ? "--background" : $"--background --batch-id {batchId:D}";
+        Process? started;
+        try
+        {
+            started = Process.Start(new ProcessStartInfo
+            {
+                FileName = mainPath,
+                Arguments = args,
+                WorkingDirectory = workingDir,
+                UseShellExecute = false,
+            });
+        }
+        catch (Exception error)
+        {
+            var message = $"无法启动微信流主程序（{mainPath}）：{error.Message}";
+            InboxLogger.Write(paths, message, error);
+            if (throwOnFailure)
+                throw new InvalidOperationException(message, error);
+            return false;
+        }
+
+        if (started is null)
+        {
+            var message = $"未能拉起微信流主程序（{mainPath}）。";
+            InboxLogger.Write(paths, message);
+            if (throwOnFailure)
+                throw new InvalidOperationException(message);
+            return false;
+        }
+
+        using (started)
+        {
+            var deadline = Environment.TickCount64 + 3000;
+            while (Environment.TickCount64 < deadline)
+            {
+                var current = ProbeMainMutex();
+                if (current is MainMutexProbe.Running or MainMutexProbe.ElevatedRunning)
+                {
+                    Trace(paths, "share.main-launched ready");
+                    SignalMainProcess(paths);
+                    return true;
+                }
+                if (started.HasExited)
+                {
+                    // A clean 0 exit can happen if another instance won the mutex race; re-probe once.
+                    var afterExit = ProbeMainMutex();
+                    if (afterExit is MainMutexProbe.Running or MainMutexProbe.ElevatedRunning)
+                    {
+                        SignalMainProcess(paths);
+                        return true;
+                    }
+                    var message = $"微信流主程序启动后异常退出（退出码 {started.ExitCode}），请手动打开微信流并在记录中重试。";
+                    InboxLogger.Write(paths, message);
+                    if (throwOnFailure)
+                        throw new InvalidOperationException(message);
+                    return false;
+                }
+                Thread.Sleep(100);
+            }
+        }
+
+        // Still starting up after 3s — OnStartup drains Ready/Failures on first frame,
+        // and we send one final signal in case its event handle just opened.
+        Trace(paths, "share.main-launched pending");
+        SignalMainProcess(paths);
+        return true;
     }
 
     /// <summary>
@@ -811,7 +1012,7 @@ internal static class Program
             };
             var window = new EntryPickerWindow(probe);
             window.Close();
-            _ = JsonSerializer.Serialize(new StubShareReply(true, null), StubForwarder.JsonOptions);
+            _ = JsonSerializer.Serialize(new ShareIpcReply(true, null), StubForwarder.JsonOptions);
             _ = JsonSerializer.Serialize(
                 new BatchManifest(BatchManifest.CurrentSchemaVersion,
                     Guid.NewGuid(), DateTimeOffset.UtcNow, "warmup", []),

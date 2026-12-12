@@ -141,7 +141,9 @@ public sealed class TrayIconService : IDisposable
     private readonly HwndSource _source;
     private readonly IntPtr _hwnd;
     private readonly IntPtr _icon;
+    private readonly uint _taskbarCreatedMessage;
     private bool _added;
+    private bool _useGuid;
     private bool _menuOpen;
     private long _menuShownAt = -MenuDebounceMs;
 
@@ -185,38 +187,68 @@ public sealed class TrayIconService : IDisposable
         _hwnd = _source.Handle;
 
         _icon = LoadTrayIcon();
-        var data = IconData(Native.NifMessage | Native.NifIcon | Native.NifTip | Native.NifGuid);
+        _taskbarCreatedMessage = Native.RegisterWindowMessage("TaskbarCreated");
+        TryRegisterIcon();
+
+        // The macOS toast is a floating capsule that exists whether or not a
+        // window does. The in-window capsule covers the visible case; when the
+        // window is hidden, minimised or obscured behind WeChat, a tray balloon
+        // says it instead so no failure goes unnoticed.
+        _model.ToastRequested += OnToastRequested;
+        _model.DeliveryNotificationRequested += OnDeliveryNotification;
+    }
+
+    private bool TryRegisterIcon()
+    {
+        // Try GUID-identified registration first; if Windows rejects it (for example
+        // after moving the installation to another drive/path where Explorer still
+        // binds IconGuid to the old executable path), fall back to (hWnd, uID) mode.
+        _useGuid = true;
+        var data = IconData(Native.NifMessage | Native.NifIcon | Native.NifTip);
         data.uCallbackMessage = Native.WmTrayIcon;
         data.hIcon = _icon;
         data.szTip = "微信流";
         _added = Native.Shell_NotifyIcon(Native.NimAdd, ref data);
+        if (!_added)
+        {
+            _useGuid = false;
+            data = IconData(Native.NifMessage | Native.NifIcon | Native.NifTip);
+            data.uCallbackMessage = Native.WmTrayIcon;
+            data.hIcon = _icon;
+            data.szTip = "微信流";
+            _added = Native.Shell_NotifyIcon(Native.NimAdd, ref data);
+        }
+
         var versioned = false;
         if (_added)
         {
             // Version 4 gives NIN_* notifications and per-event coordinates.
-            var version = IconData(Native.NifVersion);
+            // NIM_SETVERSION takes uFlags=0 (or NIF_GUID iff NIM_ADD used NIF_GUID);
+            // passing 0x8 (NIF_STATE) causes Shell_NotifyIcon to reject it.
+            var version = IconData(0);
             version.uTimeoutOrVersion = Native.NotifyIconVersion4;
             versioned = Native.Shell_NotifyIcon(Native.NimSetVersion, ref version);
         }
-
-        // The macOS toast is a floating capsule that exists whether or not a
-        // window does. The in-window capsule covers the visible case; when the
-        // window is hidden — the resident app's normal state — a tray balloon
-        // says it instead, or a failure would go unnoticed.
-        _model.ToastRequested += OnToastRequested;
-        _model.DeliveryNotificationRequested += OnDeliveryNotification;
-
-        InboxLogger.Write(new InboxPaths(), $"tray icon registered: {_added}, v4={versioned}, hwnd={_hwnd}");
+        InboxLogger.Write(new InboxPaths(),
+            $"tray icon registered: {_added}, guid={_useGuid}, v4={versioned}, hwnd={_hwnd}");
+        return _added;
     }
 
     // MARK: - Window procedure
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        if (_taskbarCreatedMessage != 0 && (uint)msg == _taskbarCreatedMessage)
+        {
+            TryRegisterIcon();
+            handled = true;
+            return IntPtr.Zero;
+        }
         if (msg == Native.WmTrayIcon)
         {
             var notifyCode = (uint)lParam.ToInt64() & 0xFFFF;
-            InboxLogger.Write(new InboxPaths(), $"tray event 0x{notifyCode:x4}");
+            if (notifyCode != Native.WmMouseMove)
+                InboxLogger.Write(new InboxPaths(), $"tray event 0x{notifyCode:x4}");
             switch (notifyCode)
             {
                 // Left click opens the window, exactly like the macOS status item.
@@ -306,24 +338,56 @@ public sealed class TrayIconService : IDisposable
     private void OnDeliveryNotification(string message, string actionTitle, Action action) =>
         ShowNotification(message, actionTitle, action, false);
 
+    /// <summary>
+    /// Decides whether a toast must also surface as a system tray balloon.
+    /// Hidden/minimised windows always need a balloon; warning/error toasts also
+    /// need a balloon when the window is open behind WeChat or another active app
+    /// so a brief in-window capsule is never missed.
+    /// </summary>
+    internal static bool ShouldShowBalloon(bool windowVisible, bool windowMinimized, bool windowActive, bool warning) =>
+        !windowVisible || windowMinimized || (warning && !windowActive);
+
+    /// <summary>Formats balloon body text within NOTIFYICONDATA.szInfo's 255-char limit.</summary>
+    internal static string FormatBalloonInfo(string message, string? actionTitle)
+    {
+        var text = actionTitle is null ? message : L10n.Format($"{message}（点击：{actionTitle}）");
+        return text.Length <= 255 ? text : text[..252] + "...";
+    }
+
+    /// <summary>Computes uFlags consistently with whether NIM_ADD used NIF_GUID.</summary>
+    internal static uint BuildNotifyFlags(uint flags, bool useGuid) =>
+        useGuid ? (flags | Native.NifGuid) : (flags & ~Native.NifGuid);
+
     private void OnToastRequested(string message, string? actionTitle, Action? action, bool warning)
     {
-        if (_window()?.IsVisible == true) return;
+        var window = _window();
+        var visible = window?.IsVisible == true;
+        var minimized = window?.WindowState == WindowState.Minimized;
+        var active = window?.IsActive == true;
+        if (!ShouldShowBalloon(visible, minimized, active, warning))
+            return;
         ShowNotification(message, actionTitle, action, warning);
     }
 
     private void ShowNotification(string message, string? actionTitle, Action? action, bool warning)
     {
-        if (!_added)
+        if (!_added && !TryRegisterIcon())
+        {
+            InboxLogger.Write(new InboxPaths(), $"无法显示托盘通知（托盘图标未注册）：{message}");
             return;
+        }
         _balloonAction = action;
         _balloonRequestedAt = Environment.TickCount64;
         var data = IconData(Native.NifInfo);
         data.szInfoTitle = "微信流";
-        data.szInfo = actionTitle is null ? message : L10n.Format($"{message}（点击：{actionTitle}）");
+        data.szInfo = FormatBalloonInfo(message, actionTitle);
         data.dwInfoFlags = warning ? Native.NiifWarning : Native.NiifInfo;
         if (!Native.Shell_NotifyIcon(Native.NimModify, ref data))
+        {
+            InboxLogger.Write(new InboxPaths(),
+                $"托盘气泡发送失败（guid={_useGuid}, warning={warning}）：{message}");
             _balloonAction = null;
+        }
     }
 
     // MARK: - Context menu
@@ -572,8 +636,8 @@ public sealed class TrayIconService : IDisposable
         cbSize = Marshal.SizeOf<Native.NOTIFYICONDATA>(),
         hWnd = _hwnd,
         uID = 1,
-        uFlags = flags,
-        guidItem = IconGuid,
+        uFlags = BuildNotifyFlags(flags, _useGuid),
+        guidItem = _useGuid ? IconGuid : Guid.Empty,
         szTip = string.Empty,
         szInfo = string.Empty,
         szInfoTitle = string.Empty,
@@ -585,6 +649,7 @@ public sealed class TrayIconService : IDisposable
     {
         public const uint WmNull = 0x0000;
         public const uint WmContextMenu = 0x007B;
+        public const uint WmMouseMove = 0x0200;
         public const uint WmLButtonUp = 0x0202;
         public const uint WmLButtonDblClk = 0x0203;
         public const uint WmRButtonUp = 0x0205;
@@ -668,6 +733,9 @@ public sealed class TrayIconService : IDisposable
 
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
         public static extern bool Shell_NotifyIcon(uint dwMessage, ref NOTIFYICONDATA lpData);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        public static extern uint RegisterWindowMessage(string lpString);
 
         [DllImport("user32.dll")]
         public static extern IntPtr CreatePopupMenu();

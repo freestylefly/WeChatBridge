@@ -165,6 +165,7 @@ public sealed partial class MainViewModel
         async Task Run()
         {
             var succeeded = false;
+            var toasted = false;
             var detail = L10n.Text("交付未完成，原始文件已保留。");
             try
             {
@@ -219,11 +220,17 @@ public sealed partial class MainViewModel
                     detail = succeeded ? L10n.Text("已执行粘贴，请在目标确认附件。") : result.Outcome.Detail ?? detail;
                     if (succeeded) foreach (var memberChoice in choices) Scenes.CompleteForward(memberChoice);
                 }
+                if (!succeeded)
+                {
+                    toasted = true;
+                    ShowToast(L10n.Format($"{detail}；原始文件已保留，可重试。"), warning: true);
+                }
             }
             catch (Exception error)
             {
                 detail = error.Message;
-                ShowToast(L10n.Format($"{detail}；原始文件已保留，可重试。"), warning: true);
+                if (!toasted)
+                    ShowToast(L10n.Format($"{detail}；原始文件已保留，可重试。"), warning: true);
             }
             finally
             {

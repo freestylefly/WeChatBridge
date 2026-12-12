@@ -43,15 +43,20 @@ public sealed record ShareFailure(DateTimeOffset At, ShareAction Action, string 
         {
             var directory = Path.Combine(paths.Root, "Failures");
             Directory.CreateDirectory(directory);
-            File.WriteAllText(
-                Path.Combine(directory, $"{Guid.NewGuid():D}.json"),
-                JsonSerializer.Serialize(failure, BatchManifest.JsonOptions));
+            var target = Path.Combine(directory, $"{Guid.NewGuid():D}.json");
+            var temp = target + ".tmp";
+            File.WriteAllText(temp, JsonSerializer.Serialize(failure, BatchManifest.JsonOptions));
+            File.Move(temp, target, overwrite: true);
         }
-        catch
+        catch (Exception error)
         {
+            InboxLogger.Write(paths, "写入分享失败报告异常", error);
         }
     }
 }
+
+/// <summary>Lightweight snapshot of pending work in Inbox so the host can recover from missed OS events.</summary>
+public sealed record InboxPendingSnapshot(bool HasUnprocessedReady, bool HasFailures, string Fingerprint);
 
 /// <summary>What consuming a batch's intent.json found.</summary>
 public sealed record ConsumedIntent(ConsumedIntentKind Kind, BatchIntent? Intent)
@@ -158,6 +163,55 @@ public sealed class InboxReader
             state.SceneID,
             state.SceneName,
             firstSeen && initializing);
+    }
+
+    /// <summary>
+    /// Fast, read-only directory scan used as a fallback behind EventWaitHandle.
+    /// Detects newly committed Ready batches (missing state.json or carrying an unconsumed intent.json)
+    /// and unread Failures/*.json reports even across UIPI/elevated privilege boundaries.
+    /// </summary>
+    public InboxPendingSnapshot CapturePendingSnapshot()
+    {
+        var readyEntries = new List<string>();
+        var hasUnprocessedReady = false;
+        if (Directory.Exists(_paths.Ready))
+        {
+            try
+            {
+                foreach (var dir in Directory.EnumerateDirectories(_paths.Ready))
+                {
+                    var name = Path.GetFileName(dir);
+                    var hasManifest = File.Exists(Path.Combine(dir, "manifest.json"));
+                    var hasState = File.Exists(Path.Combine(dir, BatchState.FileName));
+                    var hasIntent = File.Exists(Path.Combine(dir, BatchIntent.FileName));
+                    if (hasManifest && (!hasState || hasIntent))
+                        hasUnprocessedReady = true;
+                    readyEntries.Add($"{name}:{(hasManifest ? 1 : 0)}{(hasState ? 1 : 0)}{(hasIntent ? 1 : 0)}");
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        var failureEntries = new List<string>();
+        var failuresDir = Path.Combine(_paths.Root, "Failures");
+        if (Directory.Exists(failuresDir))
+        {
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(failuresDir, "*.json"))
+                    failureEntries.Add(Path.GetFileName(file));
+            }
+            catch
+            {
+            }
+        }
+
+        readyEntries.Sort(StringComparer.OrdinalIgnoreCase);
+        failureEntries.Sort(StringComparer.OrdinalIgnoreCase);
+        var fingerprint = string.Join('|', readyEntries) + "#" + string.Join('|', failureEntries);
+        return new InboxPendingSnapshot(hasUnprocessedReady, failureEntries.Count > 0, fingerprint);
     }
 
     /// <summary>Bytes of payload on disk — what settings reports as 占用.</summary>

@@ -1,8 +1,6 @@
 using System.Diagnostics;
 using System.IO;
-using System.IO.Pipes;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using WeChatBridge.Windows.Core;
 using Windows.ApplicationModel;
 using Windows.ApplicationModel.Activation;
@@ -11,22 +9,6 @@ using Windows.ApplicationModel.DataTransfer.ShareTarget;
 using Windows.Storage;
 
 namespace WeChatBridge.ShareTarget;
-
-/// <summary>One file the stub handed to the keeper — paths travel, StorageFile objects cannot.</summary>
-internal sealed record StubShareItem(
-    [property: JsonPropertyName("path")] string Path,
-    [property: JsonPropertyName("name")] string Name,
-    [property: JsonPropertyName("contentType")] string? ContentType);
-
-/// <summary>What a stub sends: the share's file list, or an abort reason when validation failed.</summary>
-internal sealed record StubSharePayload(
-    [property: JsonPropertyName("items")] List<StubShareItem>? Items,
-    [property: JsonPropertyName("abort")] string? Abort);
-
-/// <summary>What the keeper sends back once the batch is committed (or failed).</summary>
-internal sealed record StubShareReply(
-    [property: JsonPropertyName("ok")] bool Ok,
-    [property: JsonPropertyName("error")] string? Error);
 
 /// <summary>
 /// The fast path for share activations once a keeper process is resident.
@@ -37,21 +19,13 @@ internal sealed record StubShareReply(
 /// </summary>
 internal static class StubForwarder
 {
-    /// <summary>A resident keeper answers in well under this; longer means there is none.</summary>
-    private const int ConnectTimeoutMs = 400;
-
-    /// <summary>Reply deadline — the picker's own 90s budget plus slack.</summary>
-    private const int ReplyTimeoutMs = 120_000;
-
-    public static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
+    public static readonly JsonSerializerOptions JsonOptions = SharePipeTransport.JsonOptions;
 
     /// <summary>
     /// Returns true when this activation was fully brokered through the
-    /// keeper and the stub may exit; false when there is no keeper (or it
-    /// wedged mid-share) and this process must handle the activation itself.
+    /// keeper (or rejected with a user-visible failure) and the stub may exit;
+    /// false when there is no keeper (or it could not be reached) and this
+    /// process must handle the activation locally.
     /// </summary>
     public static bool TryForward(InboxPaths paths)
     {
@@ -71,73 +45,66 @@ internal static class StubForwarder
             return false;
 
         var operation = shareArgs.ShareOperation;
+        var resolvedAction = Program.TryResolvePackagedEntryAction(paths);
+        var effectiveAction = resolvedAction ?? ShareAction.Hub;
+
         // Report before probing the pipe so WeChat's progress affordance is
-        // live even while the (sub-second) keeper lookup is in flight.
+        // live even while the keeper lookup is in flight.
         ShareReports.Started(operation);
         Trace(paths, "stub.args");
 
-        using var pipe = new NamedPipeClientStream(
-            ".", Program.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
-        try
+        var abort = ValidateAndCollect(operation, out var items);
+        if (abort is not null)
         {
-            pipe.Connect(ConnectTimeoutMs);
-            Trace(paths, "stub.connected");
-        }
-        catch
-        {
-            return false; // no keeper listening — become it
-        }
-
-        try
-        {
-            var writer = new StreamWriter(pipe) { AutoFlush = true };
-            var reader = new StreamReader(pipe);
-
-            var abort = ValidateAndCollect(operation, out var items);
-            if (abort is not null)
-            {
-                writer.WriteLine(JsonSerializer.Serialize(
-                    new StubSharePayload(null, abort), JsonOptions));
-                _ = reader.ReadLineAsync();
-                ShareReports.Failed(operation, abort);
-                return true;
-            }
-
-            ShareReports.DataRetrieved(operation);
-            Trace(paths, $"stub.items count={items.Count}");
-            writer.WriteLine(JsonSerializer.Serialize(
-                new StubSharePayload(items, null), JsonOptions));
-            Trace(paths, "stub.payload-sent");
-
-            // The keeper may leave the picker open for the full 90s budget —
-            // the reply can legitimately take that long. PipeStream has no
-            // ReadTimeout without extra plumbing, so the wait is a task race.
-            var replyTask = reader.ReadLineAsync();
-            if (Task.WhenAny(replyTask, Task.Delay(ReplyTimeoutMs))
-                    .GetAwaiter().GetResult() != replyTask)
-                throw new TimeoutException("keeper 未在时限内应答。");
-            var reply = replyTask.Result is null ? null
-                : JsonSerializer.Deserialize<StubShareReply>(replyTask.Result, JsonOptions);
-            Trace(paths, $"stub.reply ok={reply?.Ok}");
-            if (reply is { Ok: true })
-            {
-                ShareReports.Completed(operation);
-                InboxLogger.Write(paths, "已转交常驻 keeper 处理。");
-            }
-            else
-            {
-                ShareReports.Failed(operation, reply?.Error ?? "keeper 未确认。");
-            }
+            Program.ReportShareFailure(paths, effectiveAction, abort, null);
+            ShareReports.Failed(operation, abort);
             return true;
         }
-        catch (Exception error)
+
+        ShareReports.DataRetrieved(operation);
+        Trace(paths, $"stub.items count={items.Count}");
+
+        var payload = new ShareIpcPayload(items, null, resolvedAction?.RawValue());
+        var result = SharePipeTransport.SendAsync(Program.PipeName, payload).GetAwaiter().GetResult();
+        Trace(paths, $"stub.pipe-result status={result.Status} ok={result.Reply?.Ok}");
+
+        switch (result.Status)
         {
-            // The keeper wedged or died mid-share. Clear it so the next
-            // activation starts clean, then handle this one locally — the
-            // ShareOperation is still valid in this process.
-            InboxLogger.Write(paths, "keeper 转发失败，改为本进程处理。", error);
-            KillOtherHelpers();
-            return false;
+            case SharePipeSendStatus.Replied when result.Reply is { Ok: true }:
+                ShareReports.Completed(operation);
+                InboxLogger.Write(paths, "已转交常驻 keeper 处理。");
+                return true;
+
+            case SharePipeSendStatus.Replied:
+                var keeperError = result.Reply?.Error ?? "常驻分享服务未确认本次转发。";
+                InboxLogger.Write(paths, $"keeper 返回失败：{keeperError}");
+                ShareReports.Failed(operation, keeperError);
+                return true;
+
+            case SharePipeSendStatus.NotListening:
+                // No keeper listening — this process becomes the keeper and handles locally.
+                return false;
+
+            case SharePipeSendStatus.AccessDenied:
+                // Likely an elevated/UIPI mismatch with an existing keeper: do NOT try to kill it;
+                // fall back cleanly to local handling so the share still completes.
+                InboxLogger.Write(paths, "连接常驻 keeper 管道被拒绝（可能存在管理员权限隔离），改为本进程处理。", result.Error);
+                return false;
+
+            case SharePipeSendStatus.ReplyTimedOut:
+                // Keeper already received the payload and may still be showing a picker or
+                // draining a prior queued share — killing it would destroy an active share.
+                var timeoutMessage = "转发等待超时，请检查是否有未关闭的微信流选择弹窗，或在微信流记录中重试。";
+                Program.ReportShareFailure(paths, effectiveAction, timeoutMessage, result.Error);
+                ShareReports.Failed(operation, timeoutMessage);
+                return true;
+
+            default:
+                // Keeper died or disconnected mid-handoff. Clear stale helpers so this process
+                // can take over and complete the ShareOperation locally.
+                InboxLogger.Write(paths, $"keeper 转发失败（{result.Status}），改为本进程处理。", result.Error);
+                KillOtherHelpers();
+                return false;
         }
     }
 
@@ -146,26 +113,41 @@ internal static class StubForwarder
     /// actually placed get a path worth forwarding.
     /// </summary>
     private static string? ValidateAndCollect(
-        ShareOperation operation, out List<StubShareItem> items)
+        ShareOperation operation, out List<ShareIpcItem> items)
     {
-        items = new List<StubShareItem>();
+        items = new List<ShareIpcItem>();
         if (!operation.Data.Contains(StandardDataFormats.StorageItems))
-            return "PoC 只接收文件型分享，当前分享不包含 StorageItems。";
+            return DescribeUnsupportedFormats(operation.Data);
 
         var storageItems = operation.Data.GetStorageItemsAsync()
             .AsTask().GetAwaiter().GetResult();
         if (storageItems.Count == 0)
-            return "分享中没有文件。";
+            return "微信未提供可读取的转发文件，请重新选择聊天记录后转发。";
 
         foreach (var item in storageItems)
         {
             if (item is not StorageFile file)
-                return "分享项不是可读取的文件。";
+                return "转发内容包含非文件项，请使用微信「合并转发」生成聊天记录压缩包后再转发。";
             if (string.IsNullOrWhiteSpace(file.Path))
-                return $"无法读取分享文件：{file.Name}";
-            items.Add(new StubShareItem(file.Path, file.Name, file.ContentType));
+                return $"无法读取转发文件路径：{file.Name}";
+            items.Add(new ShareIpcItem(file.Path, file.Name, file.ContentType));
         }
         return null;
+    }
+
+    /// <summary>Builds a clear user-facing explanation when WeChat shares a non-file DataPackage.</summary>
+    internal static string DescribeUnsupportedFormats(DataPackageView data)
+    {
+        try
+        {
+            var formats = data.AvailableFormats?.Where(f => !string.IsNullOrWhiteSpace(f)).Take(4).ToArray();
+            if (formats is { Length: > 0 })
+                return $"当前转发内容不包含文件（收到格式：{string.Join("、", formats)}），请在微信中使用「合并转发」生成聊天记录后再转发给微信流。";
+        }
+        catch
+        {
+        }
+        return "当前转发内容不包含文件，请在微信中使用「合并转发」生成聊天记录后再转发给微信流。";
     }
 
     /// <summary>
