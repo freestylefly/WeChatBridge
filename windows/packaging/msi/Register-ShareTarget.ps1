@@ -1,11 +1,186 @@
-[CmdletBinding()]
-param([string]$InstallRoot, [switch]$TrustCertificateOnly, [switch]$CertificateTrustPrepared, [switch]$RemoveCertificateOnly)
+﻿[CmdletBinding()]
+param(
+    [string]$InstallRoot,
+    [switch]$TrustCertificateOnly,
+    [switch]$CertificateTrustPrepared,
+    [switch]$RemoveCertificateOnly,
+    [switch]$ValidateLocationOnly
+)
 
 $ErrorActionPreference = 'Stop'
+
+function Resolve-LongPath([string]$path) {
+    if (-not (Test-Path -LiteralPath $path)) { return $path }
+    if (-not ([System.Management.Automation.PSTypeName]'WeChatBridgePathNative').Type) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class WeChatBridgePathNative {
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern uint GetLongPathNameW(string lpszShortPath, StringBuilder lpszLongPath, uint cchBuffer);
+}
+'@
+    }
+    $buffer = New-Object System.Text.StringBuilder 32768
+    $len = [WeChatBridgePathNative]::GetLongPathNameW($path, $buffer, [uint32]$buffer.Capacity)
+    if ($len -gt 0 -and $len -lt $buffer.Capacity) {
+        return $buffer.ToString()
+    }
+    return $path
+}
+
+function Resolve-NormalizedInstallRoot([string]$rawPath) {
+    if ([string]::IsNullOrWhiteSpace($rawPath)) {
+        $rawPath = Split-Path -Parent $MyInvocation.MyCommand.Path
+    }
+    $cleaned = $rawPath.Trim().Trim('"')
+    $full = [IO.Path]::GetFullPath($cleaned)
+    if ($full -notmatch '^\\\\') {
+        $full = Resolve-LongPath $full
+    }
+    $trimmed = $full.TrimEnd('\', '/')
+    if ($trimmed -match '^[A-Za-z]:$') {
+        return $trimmed + '\'
+    }
+    return $trimmed
+}
+
+function Format-QuotedPathArg([string]$path) {
+    # Windows command-line parsing treats a trailing \" as a literal quote,
+    # eating the closing delimiter (e.g. -InstallRoot "D:\"). Appending '.'
+    # preserves the same directory while keeping the closing quote intact.
+    if ($path.EndsWith('\')) { return $path + '.' }
+    return $path
+}
+
+function Test-IsDriveRoot([string]$path) {
+    $root = [IO.Path]::GetPathRoot($path)
+    if ([string]::IsNullOrEmpty($root)) { return $false }
+    return [string]::Equals($root.TrimEnd('\'), $path.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)
+}
+
+function Assert-AppxExternalLocationSupported([string]$path) {
+    if ($path -match '^\\\\') {
+        throw "Install location '$path' is a UNC/network path. Windows MSIX sparse-package registration requires a local NTFS drive."
+    }
+    $root = [IO.Path]::GetPathRoot($path)
+    if ([string]::IsNullOrEmpty($root) -or $root -notmatch '^[A-Za-z]:\\$') {
+        throw "Install location '$path' must be on a local NTFS drive (for example C:\ or D:\)."
+    }
+    $drive = [IO.DriveInfo]::new($root)
+    if (-not $drive.IsReady) {
+        throw "Target drive '$root' is not ready for installation."
+    }
+    if ($drive.DriveType -eq [IO.DriveType]::Network) {
+        throw "Install location '$path' is on a network drive ($root). Windows MSIX sparse-package registration requires a local NTFS drive."
+    }
+    if (-not [string]::Equals($drive.DriveFormat, 'NTFS', [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Target drive '$root' uses $($drive.DriveFormat) instead of NTFS. Windows MSIX sparse-package registration requires an NTFS volume."
+    }
+    return [pscustomobject]@{
+        DriveRoot   = $root
+        DriveType   = $drive.DriveType.ToString()
+        DriveFormat = $drive.DriveFormat
+    }
+}
+
+function Ensure-SidReadExecuteOnDirectory([string]$directoryPath, [string]$sidValue) {
+    $sid = [Security.Principal.SecurityIdentifier]::new($sidValue)
+    $acl = [IO.Directory]::GetAccessControl($directoryPath)
+    $desiredRights = [Security.AccessControl.FileSystemRights]::ReadAndExecute
+    $desiredInherit = [Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit
+    $hasRule = $false
+    foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+        if ($rule.IdentityReference -eq $sid -and
+            $rule.AccessControlType -eq [Security.AccessControl.AccessControlType]::Allow -and
+            (($rule.FileSystemRights -band $desiredRights) -eq $desiredRights) -and
+            (($rule.InheritanceFlags -band $desiredInherit) -eq $desiredInherit)) {
+            $hasRule = $true
+            break
+        }
+    }
+    if (-not $hasRule) {
+        $accessRule = [Security.AccessControl.FileSystemAccessRule]::new(
+            $sid,
+            $desiredRights,
+            $desiredInherit,
+            [Security.AccessControl.PropagationFlags]::None,
+            [Security.AccessControl.AccessControlType]::Allow)
+        $acl.AddAccessRule($accessRule)
+        [IO.Directory]::SetAccessControl($directoryPath, $acl)
+        return $true
+    }
+    return $false
+}
+
+function Ensure-SidReadExecuteOnFile([string]$filePath, [string]$sidValue) {
+    $sid = [Security.Principal.SecurityIdentifier]::new($sidValue)
+    $acl = [IO.File]::GetAccessControl($filePath)
+    $desiredRights = [Security.AccessControl.FileSystemRights]::ReadAndExecute
+    foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+        if ($rule.IdentityReference -eq $sid -and
+            $rule.AccessControlType -eq [Security.AccessControl.AccessControlType]::Allow -and
+            (($rule.FileSystemRights -band $desiredRights) -eq $desiredRights)) {
+            return $false
+        }
+    }
+    $accessRule = [Security.AccessControl.FileSystemAccessRule]::new(
+        $sid,
+        $desiredRights,
+        [Security.AccessControl.AccessControlType]::Allow)
+    $acl.AddAccessRule($accessRule)
+    [IO.File]::SetAccessControl($filePath, $acl)
+    return $true
+}
+
+function Ensure-ExternalLocationPermissions([string]$path) {
+    # Windows Shell / AppContainer hosts (S-1-15-2-1, ALL APPLICATION PACKAGES)
+    # and AppXSvc (S-1-5-18, SYSTEM) resolve manifest assets and resources.pri
+    # from the external location. User-created folders on non-C drives often
+    # lack S-1-15-2-1 read/execute rights. Never touch bare drive root ACLs.
+    if (Test-IsDriveRoot $path) {
+        Log "skip ACL adjustment on bare drive root: $path"
+        return $false
+    }
+    if (-not (Test-Path -LiteralPath $path -PathType Container)) {
+        return $false
+    }
+    $changed = $false
+    try {
+        if (Ensure-SidReadExecuteOnDirectory $path 'S-1-15-2-1') {
+            Log "granted S-1-15-2-1 (ALL APPLICATION PACKAGES) RX on $path"
+            $changed = $true
+        }
+        if (Ensure-SidReadExecuteOnDirectory $path 'S-1-5-18') {
+            Log "granted S-1-5-18 (SYSTEM) RX on $path"
+            $changed = $true
+        }
+        $assetsDir = Join-Path $path 'Assets'
+        if (Test-Path -LiteralPath $assetsDir -PathType Container) {
+            if (Ensure-SidReadExecuteOnDirectory $assetsDir 'S-1-15-2-1') {
+                Log "granted S-1-15-2-1 RX on $assetsDir"
+                $changed = $true
+            }
+        }
+        $priFile = Join-Path $path 'resources.pri'
+        if (Test-Path -LiteralPath $priFile -PathType Leaf) {
+            if (Ensure-SidReadExecuteOnFile $priFile 'S-1-15-2-1') {
+                Log "granted S-1-15-2-1 RX on $priFile"
+                $changed = $true
+            }
+        }
+    }
+    catch {
+        Log "warning: best-effort ACL check/repair on $path failed: $($_.Exception.Message)"
+    }
+    return $changed
+}
+
 if (-not $InstallRoot) {
     $InstallRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 }
-$InstallRoot = [IO.Path]::GetFullPath($InstallRoot)
+$InstallRoot = Resolve-NormalizedInstallRoot $InstallRoot
 $logDirectory = Join-Path $env:LOCALAPPDATA 'WeChatBridge\Logs\Install'
 New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
 $log = Join-Path $logDirectory ("register-sharetarget-{0}-{1}.log" -f (Get-Date -Format 'yyyyMMdd-HHmmss'), $PID)
@@ -15,7 +190,23 @@ function Log([string]$m) {
 }
 
 try {
-    Log "user=$([Security.Principal.WindowsIdentity]::GetCurrent().User.Value) installRoot=$InstallRoot trustOnly=$TrustCertificateOnly"
+    Log "user=$([Security.Principal.WindowsIdentity]::GetCurrent().User.Value) installRoot=$InstallRoot trustOnly=$TrustCertificateOnly certPrepared=$CertificateTrustPrepared removeOnly=$RemoveCertificateOnly validateOnly=$ValidateLocationOnly"
+    if ($ValidateLocationOnly) {
+        $volume = Assert-AppxExternalLocationSupported $InstallRoot
+        $aclChanged = Ensure-ExternalLocationPermissions $InstallRoot
+        $result = [ordered]@{
+            InstallRoot          = $InstallRoot
+            QuotedInstallRootArg = (Format-QuotedPathArg $InstallRoot)
+            DriveRoot            = $volume.DriveRoot
+            DriveType            = $volume.DriveType
+            DriveFormat          = $volume.DriveFormat
+            IsDriveRoot          = (Test-IsDriveRoot $InstallRoot)
+            PermissionsEnsured   = $true
+            AclModified          = $aclChanged
+        }
+        Write-Output ($result | ConvertTo-Json -Compress)
+        exit 0
+    }
     $msix = Join-Path $InstallRoot 'WeChatBridge.ShareTarget.msix'
     $certDir = Join-Path $InstallRoot 'certs'
 
@@ -128,16 +319,21 @@ try {
             throw 'Signing certificate is not trusted. Run the complete Setup.exe to prepare certificate trust before MSI installation.'
         }
         $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-        $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -InstallRoot "{1}" -TrustCertificateOnly' -f $PSCommandPath, $InstallRoot
+        $quotedRootArg = Format-QuotedPathArg $InstallRoot
+        $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -InstallRoot "{1}" -TrustCertificateOnly' -f $PSCommandPath, $quotedRootArg
         if (Test-IsAdmin) {
-            & $powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File $PSCommandPath -InstallRoot $InstallRoot -TrustCertificateOnly
+            & $powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File $PSCommandPath -InstallRoot $quotedRootArg -TrustCertificateOnly
             if ($LASTEXITCODE -ne 0) { throw "Certificate import failed: $LASTEXITCODE" }
         } else {
             $process = Start-Process -FilePath $powershell -ArgumentList $arguments -Verb RunAs -WindowStyle Hidden -Wait -PassThru
             if ($process.ExitCode -ne 0) { throw "Certificate import failed or was cancelled: $($process.ExitCode)" }
         }
     }
-    $signature = Get-AuthenticodeSignature -FilePath $msix
+    $volume = Assert-AppxExternalLocationSupported $InstallRoot
+    Log "targetVolume drive=$($volume.DriveRoot) type=$($volume.DriveType) fs=$($volume.DriveFormat)"
+    Ensure-ExternalLocationPermissions $InstallRoot | Out-Null
+
+    $signature = Get-AuthenticodeSignature -LiteralPath $msix
     if ($signature.Status -ne 'Valid') { throw "MSIX signature is not trusted: $($signature.Status)" }
 
     foreach ($applicationFile in @(
@@ -158,7 +354,25 @@ try {
     Get-AppxPackage -ErrorAction SilentlyContinue |
         Where-Object { $_.Name -in 'WeChatBridge.Windows.ShareTarget', 'ChatBridge.Windows.ShareTarget' } |
         Remove-AppxPackage -ErrorAction SilentlyContinue
-    Add-AppxPackage -Path $msix -ExternalLocation $InstallRoot
+    try {
+        Add-AppxPackage -Path $msix -ExternalLocation $InstallRoot
+    }
+    catch {
+        $hresult = ('0x{0:X8}' -f ($_.Exception.HResult -band 0xffffffff))
+        $errText = "$($_.Exception.Message) $($_.ErrorDetails.Message)"
+        Log "Add-AppxPackage failed hr=$hresult installRoot=$InstallRoot fs=$($volume.DriveFormat) detail=$errText"
+        if ($errText -match 'ActivityId\s+([0-9a-fA-F-]+)') {
+            $activityId = $Matches[1]
+            try {
+                foreach ($entry in (Get-AppxLog -ActivityID $activityId -ErrorAction SilentlyContinue)) {
+                    Log "AppxLog [$($entry.ID)] $($entry.Message)"
+                }
+            } catch {
+                Log "Get-AppxLog failed for ${activityId}: $($_.Exception.Message)"
+            }
+        }
+        throw "Add-AppxPackage failed ($hresult) at '$InstallRoot' ($($volume.DriveFormat)): $($_.Exception.Message)"
+    }
     $registered = Get-AppxPackage -Name 'WeChatBridge.Windows.ShareTarget' -ErrorAction SilentlyContinue
     if (-not $registered) { throw 'Package registration did not stick.' }
     if ($registered.Status -ne 'Ok') { throw "Registered package is unhealthy: $($registered.Status)" }
@@ -167,6 +381,7 @@ try {
     $start = New-Object Diagnostics.ProcessStartInfo
     $start.FileName = Join-Path $InstallRoot 'WeChatBridge.ShareTarget.exe'
     $start.Arguments = '--registration-check'
+    $start.WorkingDirectory = $InstallRoot
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
     $start.RedirectStandardOutput = $true

@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
     [string]$InstallRoot,
@@ -6,8 +6,24 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$installRoot = [IO.Path]::GetFullPath($InstallRoot)
-$installRoot = New-Item -ItemType Directory -Force -Path $installRoot | Select-Object -ExpandProperty FullName
+$installRoot = [IO.Path]::GetFullPath($InstallRoot.Trim().Trim('"'))
+$trimmedRoot = $installRoot.TrimEnd('\', '/')
+if ($trimmedRoot -match '^[A-Za-z]:$') {
+    $installRoot = $trimmedRoot + '\'
+} else {
+    $installRoot = $trimmedRoot
+}
+if ($installRoot -match '^\\\\') {
+    throw "InstallRoot '$installRoot' is a UNC/network path. MSIX sparse-package registration requires a local NTFS drive."
+}
+$driveRoot = [IO.Path]::GetPathRoot($installRoot)
+$driveInfo = [IO.DriveInfo]::new($driveRoot)
+if ($driveInfo.DriveType -eq [IO.DriveType]::Network -or
+    -not [string]::Equals($driveInfo.DriveFormat, 'NTFS', [StringComparison]::OrdinalIgnoreCase)) {
+    throw "InstallRoot '$installRoot' requires a local NTFS volume (found DriveType=$($driveInfo.DriveType), DriveFormat=$($driveInfo.DriveFormat))."
+}
+$installRoot = (New-Item -ItemType Directory -Force -Path $installRoot | Select-Object -ExpandProperty FullName).TrimEnd('\')
+if ($installRoot -match '^[A-Za-z]:$') { $installRoot += '\' }
 $registrationLog = Join-Path $installRoot 'registration.log'
 function Write-RegistrationLog([string]$message) {
     Add-Content -Path $registrationLog -Value ("{0:O} {1}" -f [DateTimeOffset]::UtcNow, $message)
@@ -67,9 +83,24 @@ $signToolPath = if ($signTool.FullName) { $signTool.FullName } else { $signTool.
 & $signToolPath sign /fd SHA256 /sha1 $CertificateThumbprint /tr http://timestamp.digicert.com /td sha256 $packagePath
 if ($LASTEXITCODE -ne 0) { throw "SignTool failed with exit code $LASTEXITCODE." }
 
-$signature = Get-AuthenticodeSignature -FilePath $packagePath
+$signature = Get-AuthenticodeSignature -LiteralPath $packagePath
 if ($signature.Status -ne 'Valid') {
     throw "The MSIX signature is not trusted ($($signature.Status): $($signature.StatusMessage)). Import the leaf .cer into Cert:\LocalMachine\TrustedPeople (elevated) and retry."
+}
+
+# Best-effort ACL check for non-C drives so AppContainer shell hosts can read external assets.
+if (-not [string]::Equals([IO.Path]::GetPathRoot($installRoot).TrimEnd('\'), $installRoot.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)) {
+    try {
+        $sid = [Security.Principal.SecurityIdentifier]::new('S-1-15-2-1')
+        $acl = [IO.Directory]::GetAccessControl($installRoot)
+        $rights = [Security.AccessControl.FileSystemRights]::ReadAndExecute
+        $inherit = [Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit
+        $rule = [Security.AccessControl.FileSystemAccessRule]::new($sid, $rights, $inherit, [Security.AccessControl.PropagationFlags]::None, [Security.AccessControl.AccessControlType]::Allow)
+        $acl.AddAccessRule($rule)
+        [IO.Directory]::SetAccessControl($installRoot, $acl)
+    } catch {
+        Write-RegistrationLog "提示：设置 ALL APPLICATION PACKAGES 权限失败（已跳过）：$($_.Exception.Message)"
+    }
 }
 
 Get-AppxPackage -ErrorAction SilentlyContinue |
@@ -80,7 +111,14 @@ try {
 }
 catch {
     $hresult = ('0x{0:X8}' -f ($_.Exception.HResult -band 0xffffffff))
-    throw "Add-AppxPackage failed ($hresult): $($_.Exception.Message)"
+    $errText = "$($_.Exception.Message) $($_.ErrorDetails.Message)"
+    if ($errText -match 'ActivityId\s+([0-9a-fA-F-]+)') {
+        $activityId = $Matches[1]
+        foreach ($entry in (Get-AppxLog -ActivityID $activityId -ErrorAction SilentlyContinue)) {
+            Write-RegistrationLog "AppxLog [$($entry.ID)] $($entry.Message)"
+        }
+    }
+    throw "Add-AppxPackage failed ($hresult) at '$installRoot': $($_.Exception.Message)"
 }
 $registered = Get-AppxPackage -Name 'WeChatBridge.Windows.ShareTarget' -ErrorAction SilentlyContinue
 if (-not $registered) { throw 'Add-AppxPackage returned but the package is not registered.' }

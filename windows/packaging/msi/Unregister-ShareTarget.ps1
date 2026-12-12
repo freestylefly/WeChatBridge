@@ -1,6 +1,17 @@
-[CmdletBinding()]
-param()
+﻿[CmdletBinding()]
+param([string]$InstallRoot)
 $ErrorActionPreference = 'Stop'
+if (-not $InstallRoot) {
+    $InstallRoot = $PSScriptRoot
+}
+$InstallRoot = [IO.Path]::GetFullPath($InstallRoot.Trim().Trim('"'))
+$rootWithoutSlash = $InstallRoot.TrimEnd('\', '/')
+if ($rootWithoutSlash -match '^[A-Za-z]:$') {
+    $InstallRoot = $rootWithoutSlash + '\'
+} else {
+    $InstallRoot = $rootWithoutSlash
+}
+
 $logDirectory = Join-Path $env:LOCALAPPDATA 'WeChatBridge\Logs\Install'
 New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
 $log = Join-Path $logDirectory ("unregister-sharetarget-{0}-{1}.log" -f (Get-Date -Format 'yyyyMMdd-HHmmss'), $PID)
@@ -10,7 +21,7 @@ function Log([string]$m) {
 }
 
 try {
-    Log "user=$([Security.Principal.WindowsIdentity]::GetCurrent().User.Value) installRoot=$PSScriptRoot"
+    Log "user=$([Security.Principal.WindowsIdentity]::GetCurrent().User.Value) installRoot=$InstallRoot scriptRoot=$PSScriptRoot"
     Get-Process -Name 'WeChatBridge.ShareTarget', 'WeChatBridge.Windows' -ErrorAction SilentlyContinue |
         Stop-Process -Force -ErrorAction SilentlyContinue
     $packages = Get-AppxPackage -ErrorAction SilentlyContinue |
@@ -28,11 +39,13 @@ try {
     if ($command -is [string] -and $command.Length -gt 0) {
         $exe = $command.Trim()
         $exe = if ($exe.StartsWith('"')) { ($exe.Substring(1) -split '"')[0] } else { ($exe -split ' ')[0] }
-        if ($exe.StartsWith($PSScriptRoot.TrimEnd('\'), [System.StringComparison]::OrdinalIgnoreCase)) {
+        $normalizedExe = try { [IO.Path]::GetFullPath($exe) } catch { $exe }
+        $rootPrefix = $InstallRoot.TrimEnd('\', '/') + '\'
+        if ($normalizedExe.StartsWith($rootPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
             Remove-ItemProperty -Path $runKey -Name $runValue -ErrorAction SilentlyContinue
-            Log "removed HKCU Run value $runValue ($exe)"
+            Log "removed HKCU Run value $runValue ($normalizedExe)"
         } else {
-            Log "kept HKCU Run value $runValue — points outside install root ($exe)"
+            Log "kept HKCU Run value $runValue — points outside install root ($normalizedExe)"
         }
     }
     Log "done"

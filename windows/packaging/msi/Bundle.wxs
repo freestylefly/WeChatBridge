@@ -18,14 +18,20 @@
           UpgradeCode="{7E2C1F44-9B51-4F2C-8C1F-8C1D5B8C6E61}"
           IconSourceFile="$(var.IconFile)">
 
+    <Variable Name="InstallFolder"
+              Type="formatted"
+              Value="[LocalAppDataFolder]WeChatBridge\App"
+              Persisted="yes"
+              bal:Overridable="yes" />
+
     <BootstrapperApplication>
       <bal:WixStandardBootstrapperApplication Theme="hyperlinkLicense"
           LicenseUrl=""
           LogoFile="$(var.LogoFile)"
           ThemeFile="$(var.ThemeFile)"
           LocalizationFile="$(var.LocalizationFile)"
-          SuppressOptionsUI="yes" SupportCacheOnly="yes"
-          LaunchTarget="[LocalAppDataFolder]WeChatBridge\App\WeChatBridge.Windows.exe"
+          SupportCacheOnly="yes"
+          LaunchTarget="[InstallFolder]\WeChatBridge.Windows.exe"
           ShowVersion="yes" />
       <Payload SourceFile="$(var.IconFile)" Name="AppIcon.ico" />
     </BootstrapperApplication>
@@ -66,7 +72,10 @@
             Hash="$(var.RuntimeHash)" Size="$(var.RuntimeSize)" Version="$(var.RuntimeVersion)" />
       </ExePackage>
       <?endif?>
-      <MsiPackage Id="WeChatBridgeMsi" SourceFile="$(var.MsiPath)" Vital="yes" Visible="yes" />
+      <MsiPackage Id="WeChatBridgeMsi" SourceFile="$(var.MsiPath)" Vital="yes" Visible="yes">
+        <MsiProperty Name="INSTALLFOLDER" Value="[InstallFolder]" />
+        <MsiProperty Name="CERTIFICATETRUSTPREPARED" Value="1" />
+      </MsiPackage>
     </Chain>
   </Bundle>
 </Wix>
