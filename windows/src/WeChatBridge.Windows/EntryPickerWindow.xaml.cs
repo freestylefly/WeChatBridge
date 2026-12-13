@@ -60,6 +60,30 @@ public partial class EntryPickerWindow : Window
     [ThreadStatic] private static EntryPickerWindow? _pooled;
     private static DateTime? _languageStamp;
 
+    /// <summary>Whether a prewarmed instance is currently held in the thread-local pool.</summary>
+    internal static bool HasPooledWindow => _pooled is { _closed: false };
+
+    /// <summary>Dismisses the panel as cancelled, returning it to the reuse pool when possible.</summary>
+    internal void Dismiss()
+    {
+        if (Dispatcher.CheckAccess())
+            Finish(EntryPickerAnswer.Cancelled);
+        else
+            Dispatcher.BeginInvoke(() => Finish(EntryPickerAnswer.Cancelled));
+    }
+
+    /// <summary>Disposes any pooled instance on the current dispatcher thread (used by tests).</summary>
+    internal static void ClearPoolForTest()
+    {
+        if (_pooled is { } pooled)
+        {
+            _pooled = null;
+            pooled._reusable = false;
+            if (!pooled._closed)
+                pooled.Close();
+        }
+    }
+
     /// <summary>The share's payload as one line under the title — file name and size.</summary>
     public static readonly DependencyProperty ContextLineProperty =
         DependencyProperty.Register(
@@ -329,7 +353,7 @@ public partial class EntryPickerWindow : Window
 internal static class FloatingPicker
 {
     private static readonly Uri ThemeSource =
-        new("pack://application:,,,/Themes/AppTheme.xaml", UriKind.Absolute);
+        new("pack://application:,,,/WeChatBridge.Windows;component/Themes/AppTheme.xaml", UriKind.Absolute);
     private static readonly object PrewarmTag = new();
 
     [ThreadStatic] private static ResourceDictionary? _theme;

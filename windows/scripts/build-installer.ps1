@@ -59,21 +59,28 @@ if (-not $SkipPublish) {
     # and real-device validation — do not just parameterize this RID.
     & dotnet publish (Join-Path $repositoryRoot 'windows\src\WeChatBridge.Windows\WeChatBridge.Windows.csproj') -c Release -r win-x64 --self-contained true "-p:Version=$Version" -o $payload --nologo
     if ($LASTEXITCODE -ne 0) { throw 'Main publish failed.' }
-    # The helper installs next to the main exe so both hosts share a single copy
-    # of the self-contained runtime — a share-target subdirectory would carry a
-    # second ~195MB runtime. Only its own application files move into the payload.
+    # The ShareTarget helper is a pure native C++ (Win32 + C++/WinRT, /MT)
+    # executable with zero .NET / WPF / VCRT runtime dependencies.
     $shareTargetStage = Join-Path $buildDirectory 'share-target'
-    & dotnet publish (Join-Path $repositoryRoot 'windows\src\WeChatBridge.ShareTarget\WeChatBridge.ShareTarget.csproj') -c Release -r win-x64 --self-contained true "-p:Version=$Version" "-p:ApplicationManifest=$helperManifestPath" -o $shareTargetStage --nologo
-    if ($LASTEXITCODE -ne 0) { throw 'ShareTarget publish failed.' }
-    Get-ChildItem -LiteralPath $shareTargetStage -Filter 'WeChatBridge.ShareTarget.*' -File | Copy-Item -Destination $payload -Force
+    & (Join-Path $repositoryRoot 'windows\src\WeChatBridge.ShareTarget\build.cmd') "$Version.0" $helperManifestPath $shareTargetStage
+    if ($LASTEXITCODE -ne 0) { throw 'ShareTarget native build failed.' }
+    Copy-Item -LiteralPath (Join-Path $shareTargetStage 'WeChatBridge.ShareTarget.exe') -Destination $payload -Force
 }
-# Stale helpers from builds that predated the single-directory layout must not
+# Stale helpers from builds that predated the single-directory or native C++ layout must not
 # reach the installer: the payload is reused incrementally between versions.
 Remove-Item -LiteralPath (Join-Path $payload 'share-target') -Recurse -Force -ErrorAction SilentlyContinue
+foreach ($staleShareTargetFile in @(
+    'WeChatBridge.ShareTarget.dll',
+    'WeChatBridge.ShareTarget.deps.json',
+    'WeChatBridge.ShareTarget.runtimeconfig.json',
+    'WeChatBridge.ShareTarget.pdb'
+)) {
+    Remove-Item -LiteralPath (Join-Path $payload $staleShareTargetFile) -Force -ErrorAction SilentlyContinue
+}
 # A self-contained payload must not silently become a framework-dependent installer.
 foreach ($applicationFile in @(
     'WeChatBridge.Windows.exe', 'WeChatBridge.Windows.dll', 'WeChatBridge.Windows.Core.dll',
-    'WeChatBridge.ShareTarget.exe', 'WeChatBridge.ShareTarget.dll'
+    'WeChatBridge.ShareTarget.exe'
 )) {
     $file = Get-Item -LiteralPath (Join-Path $payload $applicationFile)
     if ([version]$file.VersionInfo.FileVersion -ne [version]"$Version.0") {

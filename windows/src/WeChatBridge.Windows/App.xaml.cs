@@ -35,6 +35,7 @@ public partial class App : Application
     private InboxPaths? _paths;
     private MainViewModel? _model;
     private TrayIconService? _tray;
+    private SharePipeServer? _sharePipeServer;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -42,6 +43,15 @@ public partial class App : Application
         base.OnStartup(e);
         _paths = new InboxPaths();
         _paths.EnsureCreated();
+
+        // Dev/self-test hook: `WeChatBridge.Windows.exe --picker-preview` opens
+        // a sample EntryPickerWindow without contending for the single-instance mutex.
+        if (e.Args.Any(a => string.Equals(a, "--picker-preview", StringComparison.OrdinalIgnoreCase)))
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            _ = RunPickerPreviewAsync(_paths);
+            return;
+        }
 
         var background = e.Args.Any(a => string.Equals(a, "--background", StringComparison.OrdinalIgnoreCase));
         bool createdNew;
@@ -96,6 +106,16 @@ public partial class App : Application
         // Closing the window hides it to the tray; the share relay must stay
         // resident, so only the tray's 退出 really ends the process.
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        // Start listening on the share pipe immediately so a cold --background
+        // launch triggered by WeChatBridge.ShareTarget.exe accepts the share
+        // with minimal wait.
+        _sharePipeServer = new SharePipeServer(
+            _paths,
+            Dispatcher,
+            onRefreshBatches: () => window.RefreshBatches(),
+            onPrefetchStaged: staged => model.PrefetchStaged(staged),
+            onRefreshImportProgress: () => model.RefreshImportProgress());
+        _sharePipeServer.Start();
         // The share helper launches us with --background purely so the fresh
         // intent is consumed and the forward runs. Showing the window here
         // would fight the target app for the foreground — and the guide must
@@ -130,11 +150,14 @@ public partial class App : Application
             }
             PerfTrace.Mark("main.ready");
             // Once idle: sync the skill library (scene prompts point agents at
-            // it) and pay the scene panel's cold open before a share needs it.
+            // it) and pay both the entry and scene panels' cold open before a
+            // share needs them.
             Dispatcher.BeginInvoke(() =>
             {
                 _ = model.Skills;
+                EntryPickerWindow.Prewarm();
                 ScenePickerWindow.Prewarm();
+                SharePipeServer.WarmSerializers();
             }, DispatcherPriority.ApplicationIdle);
         });
         _ = WaitForChangesAsync(_paths, _shutdown.Token);
@@ -160,6 +183,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _sharePipeServer?.Dispose();
         _tray?.Dispose();
         _model?.DisposeServices();
         _shutdown?.Cancel();
@@ -262,6 +286,37 @@ public partial class App : Application
             signal.Set();
         }
         catch (WaitHandleCannotBeOpenedException) { }
+    }
+
+    private async Task RunPickerPreviewAsync(InboxPaths paths)
+    {
+        try
+        {
+            var demo = new List<EntryPickerOption>
+            {
+                new(ShareAction.Codex, null, "激活 ChatGPT 并直接粘贴到输入框。"),
+                new(ShareAction.Claude, null, "激活 Claude 并直接粘贴到输入框。"),
+                new(ShareAction.Doubao, null, "激活豆包，把压缩包路径粘贴到输入框。"),
+                new(ShareAction.Obsidian, null, "知识库：Notes"),
+                new(ShareAction.Clipboard, null, "只复制，不自动粘贴"),
+                new(ShareAction.Custom, new ForwardTarget("com.example.work", "工作台", DateTimeOffset.UtcNow), "com.example.work"),
+            };
+            var window = new EntryPickerWindow(demo)
+            {
+                ContextLine = "聊天记录_产品讨论组.zip · 203 KB",
+            };
+            var answer = await window.ShowAndAwait();
+            InboxLogger.Write(paths,
+                $"picker-preview: kind={answer.Kind} action={answer.Action?.RawValue() ?? "null"} target={answer.Target?.DisplayName ?? "null"}");
+        }
+        catch (Exception error)
+        {
+            InboxLogger.Write(paths, "picker-preview 运行失败。", error);
+        }
+        finally
+        {
+            Shutdown();
+        }
     }
 
     private static string? ReadArgument(string[] args, string name)

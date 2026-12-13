@@ -177,49 +177,23 @@ namespace ttshim
         return found;
     }
 
-    // Each install root (plus the WindowsApps view) in both layouts: the
-    // single-directory one and the older share-target\ subfolder.
-    static std::vector<std::wstring> HelperExeCandidates(std::wstring const& aumid)
-    {
-        std::vector<std::wstring> found;
-        auto pushBoth = [&](std::wstring const& root)
-        {
-            PushUnique(found, root + L"\\WeChatBridge.ShareTarget.exe");
-            PushUnique(found, root + L"\\share-target\\WeChatBridge.ShareTarget.exe");
-        };
-        for (auto const& root : InstallRoots(aumid))
-            pushBoth(root);
-        constexpr const wchar_t* apps = L"C:\\Program Files\\WindowsApps\\WeChatBridge.Windows.ShareTarget_*";
-        WIN32_FIND_DATAW fd{};
-        winrt::file_handle f{ ::FindFirstFileW(apps, &fd) };
-        if (f)
-        {
-            do
-            {
-                if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
-                    pushBoth(std::wstring(L"C:\\Program Files\\WindowsApps\\") + fd.cFileName);
-            } while (::FindNextFileW(f.get(), &fd));
-        }
-        return found;
-    }
-
-    // A pipe server exists without consuming the keeper's single connection slot.
+    // A pipe server exists without consuming a connection slot.
     static bool PipeServerUp()
     {
         if (::WaitNamedPipeW(PipePath, 50)) return true;
         return ::GetLastError() == ERROR_PIPE_BUSY; // exists, all instances busy
     }
 
-    static bool EnsureHelperRunning(std::wstring const& aumid, std::wstring& errorMessage)
+    static bool EnsureMainAppRunning(std::wstring const& aumid, std::wstring& errorMessage)
     {
         if (PipeServerUp()) return true;
 
         bool launched = false;
-        for (auto const& exe : HelperExeCandidates(aumid))
+        for (auto const& exe : MainAppExeCandidates(aumid))
         {
             if (::GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
-            HINSTANCE res = ::ShellExecuteW(nullptr, L"open", exe.c_str(), nullptr, nullptr, SW_HIDE);
-            ttshim::TtdLogAlways(L"[pid %lu] launch helper '%s' res=%Id",
+            HINSTANCE res = ::ShellExecuteW(nullptr, L"open", exe.c_str(), L"--background", nullptr, SW_HIDE);
+            ttshim::TtdLogAlways(L"[pid %lu] launch main app '%s' --background res=%Id",
                 ::GetCurrentProcessId(), exe.c_str(), reinterpret_cast<intptr_t>(res));
             if (reinterpret_cast<intptr_t>(res) > 32)
             {
@@ -229,29 +203,30 @@ namespace ttshim
         }
         if (!launched)
         {
-            errorMessage = L"share helper executable not found";
+            errorMessage = L"main app executable not found";
             return false;
         }
-        // Same ~6 s budget as before, polled finely so the share is not held
-        // back up to 100 ms after the pipe opens.
-        for (int i = 0; i < 240; i++)
+        // Poll finely up to ~10 s so the share proceeds as soon as the main app opens the pipe.
+        ULONGLONG const deadline = ::GetTickCount64() + 10000;
+        while (::GetTickCount64() < deadline)
         {
-            ::Sleep(25);
+            ::Sleep(20);
             if (PipeServerUp()) return true;
         }
-        errorMessage = L"share helper did not come up";
+        errorMessage = L"main app share pipe did not come up";
         return false;
     }
 
     static winrt::file_handle ConnectPipe()
     {
-        for (int i = 0; i < 100; i++)
+        ULONGLONG const deadline = ::GetTickCount64() + 2500;
+        while (::GetTickCount64() < deadline)
         {
             winrt::file_handle h{ ::CreateFileW(PipePath, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr) };
             if (h) return h;
             auto err = ::GetLastError();
-            if (err == ERROR_PIPE_BUSY) { ::WaitNamedPipeW(PipePath, 200); continue; }
-            if (err == ERROR_FILE_NOT_FOUND) { ::Sleep(100); continue; }
+            if (err == ERROR_PIPE_BUSY) { ::WaitNamedPipeW(PipePath, 150); continue; }
+            if (err == ERROR_FILE_NOT_FOUND) { ::Sleep(25); continue; }
             break;
         }
         return {};
@@ -292,9 +267,9 @@ namespace ttshim
         return files;
     }
 
-    // Forward the share through the resident share helper's named pipe — the same
-    // protocol WeChatBridge.ShareTarget.exe stubs use. The keeper shows the real
-    // entry picker and commits the batch itself.
+    // Forward the share through the resident main app's named pipe — the same
+    // protocol the native WeChatBridge.ShareTarget.exe uses. The main app acks
+    // immediately and shows the prewarmed entry picker in-process.
     HRESULT PipeShareToWeChatBridge(std::vector<SharedFile> const& files, std::wstring const& aumid, std::wstring& errorMessage)
     {
         try
@@ -310,36 +285,37 @@ namespace ttshim
             }
             payload += "],\"abort\":null}\n";
 
-            if (!EnsureHelperRunning(aumid, errorMessage)) return E_FAIL;
+            if (!EnsureMainAppRunning(aumid, errorMessage)) return E_FAIL;
 
             auto pipe = ConnectPipe();
             if (!pipe) { errorMessage = L"cannot open share pipe"; return HRESULT_FROM_WIN32(::GetLastError()); }
 
-            // WeChat's share sender holds the foreground right; the keeper whose
+            // WeChat's share sender holds the foreground right; the main app whose
             // picker must take keyboard focus does not.
-            ULONG keeperPid = 0;
-            if (::GetNamedPipeServerProcessId(pipe.get(), &keeperPid) && keeperPid)
-                ::AllowSetForegroundWindow(keeperPid);
+            ULONG mainPid = 0;
+            if (::GetNamedPipeServerProcessId(pipe.get(), &mainPid) && mainPid)
+                ::AllowSetForegroundWindow(mainPid);
 
             DWORD w = 0;
-            if (!PipeIo(pipe.get(), true, payload.data(), static_cast<DWORD>(payload.size()), 15000, w)
+            if (!PipeIo(pipe.get(), true, payload.data(), static_cast<DWORD>(payload.size()), 10000, w)
                 || w != payload.size())
             {
                 errorMessage = L"pipe write failed";
                 return HRESULT_FROM_WIN32(ERROR_WRITE_FAULT);
             }
 
-            // Read one reply line: {"ok":true|false,...}. The picker may hold
-            // the reply for the user's whole decision time (keeper budget is
-            // ~90s); the deadline keeps a dead keeper from blocking forever.
+            // Read one immediate ack line: {"ok":true|false,...}. The main app
+            // replies immediately upon receipt before showing the picker.
             std::string reply;
-            DWORD const deadline = ::GetTickCount() + 120000;
+            ULONGLONG const deadline = ::GetTickCount64() + 15000;
             char chunk[512];
             for (;;)
             {
-                auto left = static_cast<LONG>(deadline - ::GetTickCount());
+                ULONGLONG now = ::GetTickCount64();
+                if (now >= deadline) break;
+                DWORD left = static_cast<DWORD>(deadline - now);
                 DWORD got = 0;
-                if (left <= 0 || !PipeIo(pipe.get(), false, chunk, sizeof(chunk), static_cast<DWORD>(left), got)) break;
+                if (!PipeIo(pipe.get(), false, chunk, sizeof(chunk), left, got)) break;
                 reply.append(chunk, got);
                 if (auto nl = reply.find('\n'); nl != std::string::npos) { reply.resize(nl); break; }
             }
@@ -347,7 +323,7 @@ namespace ttshim
             ttshim::TtdLogAlways(L"[pid %lu] pipe reply: %hs", ::GetCurrentProcessId(), reply.c_str());
             if (!ok)
             {
-                errorMessage = L"keeper rejected: ";
+                errorMessage = L"main app rejected: ";
                 errorMessage += std::wstring(reply.begin(), reply.end());
                 return E_FAIL;
             }

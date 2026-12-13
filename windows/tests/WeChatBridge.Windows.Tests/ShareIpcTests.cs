@@ -194,6 +194,30 @@ public sealed class ShareIpcTests
     }
 
     [Fact]
+    public void PayloadSupportsOptionalTextAndUriFieldsAlongsideLegacyWireFormat()
+    {
+        const string textLine = "{\"items\":[],\"abort\":null,\"action\":\"hub\",\"text\":\"hello wechat\",\"uri\":null}";
+        var parsedText = JsonSerializer.Deserialize<ShareIpcPayload>(textLine, SharePipeTransport.JsonOptions);
+        Assert.NotNull(parsedText);
+        Assert.Empty(parsedText!.Items!);
+        Assert.Equal("hub", parsedText.Action);
+        Assert.Equal("hello wechat", parsedText.Text);
+        Assert.Null(parsedText.Uri);
+
+        const string uriLine = "{\"items\":[],\"abort\":null,\"action\":\"hub\",\"text\":null,\"uri\":\"https://example.com/chat\"}";
+        var parsedUri = JsonSerializer.Deserialize<ShareIpcPayload>(uriLine, SharePipeTransport.JsonOptions);
+        Assert.NotNull(parsedUri);
+        Assert.Equal("https://example.com/chat", parsedUri!.Uri);
+        Assert.Null(parsedUri.Text);
+
+        var serialized = JsonSerializer.Serialize(
+            new ShareIpcPayload([], null, "hub", Text: "纯文本", Uri: "https://example.com"),
+            SharePipeTransport.JsonOptions);
+        Assert.Contains("\"text\":\"纯文本\"", serialized);
+        Assert.Contains("\"uri\":\"https://example.com\"", serialized);
+    }
+
+    [Fact]
     public void MainProcessLocatorFindsNonCDriveInstallFromBaseParentRegistryAndRunKey()
     {
         var nonCBase = @"D:\Apps\微信流\";

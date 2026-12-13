@@ -509,15 +509,23 @@ public sealed record ShareIpcItem(
     [property: JsonPropertyName("contentType")] string? ContentType);
 
 /// <summary>
-/// Request sent from a stub (or the compat-layer shim) to the resident keeper.
-/// <see cref="Action"/> is optional so legacy peers and C++ TransferTargetShim stay wire-compatible.
+/// Request sent from the native ShareTarget forwarder (or the compat-layer shim)
+/// to the resident main process. <see cref="Action"/>, <see cref="Text"/>, and
+/// <see cref="Uri"/> are optional so legacy peers and C++ TransferTargetShim
+/// stay wire-compatible.
 /// </summary>
 public sealed record ShareIpcPayload(
     [property: JsonPropertyName("items")] List<ShareIpcItem>? Items,
     [property: JsonPropertyName("abort")] string? Abort,
     [property: JsonPropertyName("action")]
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    string? Action = null);
+    string? Action = null,
+    [property: JsonPropertyName("text")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? Text = null,
+    [property: JsonPropertyName("uri")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? Uri = null);
 
 /// <summary>Single-line JSON reply sent by the keeper once the batch is committed or rejected.</summary>
 public sealed record ShareIpcReply(
@@ -552,6 +560,7 @@ public sealed record SharePipeSendResult(
 /// </summary>
 public static class SharePipeTransport
 {
+    public const string DefaultPipeName = "WeChatBridge.ShareTarget.Pipe";
     public static readonly TimeSpan DefaultConnectTimeout = TimeSpan.FromMilliseconds(1500);
     public static readonly TimeSpan DefaultConnectRetryDelay = TimeSpan.FromMilliseconds(50);
     /// <summary>Covers two queued 90s picker budgets plus staging slack so concurrent shares do not falsely time out.</summary>
@@ -618,7 +627,6 @@ public static class SharePipeTransport
             var json = JsonSerializer.Serialize(payload, JsonOptions) + "\n";
             var bytes = Utf8NoBom.GetBytes(json);
             await pipe.WriteAsync(bytes, 0, bytes.Length, cancellationToken).ConfigureAwait(false);
-            await pipe.FlushAsync(cancellationToken).ConfigureAwait(false);
             PerfTrace.Mark("stub.pipe_sent");
             onSent?.Invoke();
         }
@@ -681,7 +689,11 @@ public static class SharePipeTransport
     {
         var bytes = Utf8NoBom.GetBytes(JsonSerializer.Serialize(reply, JsonOptions) + "\n");
         await pipe.WriteAsync(bytes, 0, bytes.Length, cancellationToken).ConfigureAwait(false);
-        await pipe.FlushAsync(cancellationToken).ConfigureAwait(false);
+        // Do not call FlushAsync on PipeStream: FlushFileBuffers blocks until the
+        // peer drains the pipe, which deadlocks if the peer has not started reading
+        // yet (e.g. when rejecting an unauthorized client before reading its request).
+        if (pipe is not PipeStream)
+            await pipe.FlushAsync(cancellationToken).ConfigureAwait(false);
     }
 }
 

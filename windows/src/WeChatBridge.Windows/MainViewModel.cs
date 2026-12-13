@@ -459,6 +459,23 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         InboxLogger.Write(_paths, $"[trace] main.prefetch-hint batch={hint.BatchId:N}");
     }
 
+    /// <summary>
+    /// In-process counterpart of <see cref="ConsumePrefetchHint"/>: starts
+    /// transcript prefetch directly for a share staged by <see cref="SharePipeServer"/>
+    /// while the entry picker is still open.
+    /// </summary>
+    internal void PrefetchStaged(StagedShare staged)
+    {
+        var paths = staged.Manifest.Items
+            .Select(i => Path.Combine(staged.StagingDirectory, i.RelativePath.Replace('/', Path.DirectorySeparatorChar)))
+            .ToList();
+        if (paths.Count == 0)
+            return;
+        _hintedPrefetch = Scenes.PrefetchForShare(paths, captureTitle: false);
+        _hintedBatchId = staged.BatchId;
+        InboxLogger.Write(_paths, $"[trace] main.prefetch-staged batch={staged.BatchId:N}");
+    }
+
     /// <summary>One-shot hand-off of the hinted prefetch to its batch — never across batches.</summary>
     private SceneService.ShareContextPrefetch? TakePrefetchHint(Guid batchId)
     {

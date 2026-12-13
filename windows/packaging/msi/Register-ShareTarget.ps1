@@ -338,7 +338,7 @@ try {
 
     foreach ($applicationFile in @(
         'WeChatBridge.Windows.exe', 'WeChatBridge.Windows.dll', 'WeChatBridge.Windows.Core.dll',
-        'WeChatBridge.ShareTarget.exe', 'WeChatBridge.ShareTarget.dll', 'resources.pri',
+        'WeChatBridge.ShareTarget.exe', 'resources.pri',
         'Assets\Square44x44Logo.png', 'Assets\Square150x150Logo.png'
     )) {
         if (-not (Test-Path -LiteralPath (Join-Path $InstallRoot $applicationFile) -PathType Leaf)) {
