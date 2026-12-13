@@ -14,11 +14,17 @@ param(
   [switch]$SelfContained,
   [string]$CertificateTrustMsiPath,
   [string]$WixExtensionDirectory = $env:WECHATBRIDGE_WIXEXT,
-  [string]$DistDir = (Join-Path $PSScriptRoot '..\..\artifacts\dist'),
-  [string]$PayloadDir = (Join-Path $DistDir 'payload')
+  [string]$DistDir = '',
+  [string]$PayloadDir = ''
 )
 
 $ErrorActionPreference = 'Stop'
+if (-not $DistDir) {
+  $DistDir = Join-Path $PSScriptRoot '..\..\artifacts\dist-unified'
+}
+if (-not $PayloadDir) {
+  $PayloadDir = Join-Path $DistDir 'payload'
+}
 
 if (-not $WixExtensionDirectory) {
   $WixExtensionDirectory = Join-Path $env:USERPROFILE '.wix\extensions'

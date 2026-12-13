@@ -1,0 +1,50 @@
+#pragma code_page(65001)
+#include <winver.h>
+
+#ifndef WB_VER_MAJOR
+#define WB_VER_MAJOR 1
+#endif
+#ifndef WB_VER_MINOR
+#define WB_VER_MINOR 0
+#endif
+#ifndef WB_VER_BUILD
+#define WB_VER_BUILD 9
+#endif
+#ifndef WB_VER_REV
+#define WB_VER_REV 0
+#endif
+#ifndef WB_VER_STR
+#define WB_VER_STR "1.0.9.0"
+#endif
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION WB_VER_MAJOR,WB_VER_MINOR,WB_VER_BUILD,WB_VER_REV
+ PRODUCTVERSION WB_VER_MAJOR,WB_VER_MINOR,WB_VER_BUILD,WB_VER_REV
+ FILEFLAGSMASK 0x3fL
+#ifdef _DEBUG
+ FILEFLAGS 0x1L
+#else
+ FILEFLAGS 0x0L
+#endif
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+ FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "080404b0"
+        BEGIN
+            VALUE "CompanyName", "WeChatBridge"
+            VALUE "FileDescription", "微信流兼容层启动器"
+            VALUE "FileVersion", WB_VER_STR
+            VALUE "InternalName", "WeiLaunch"
+            VALUE "OriginalFilename", "WeiLaunch.exe"
+            VALUE "ProductName", "微信流"
+            VALUE "ProductVersion", WB_VER_STR
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0804, 1200
+    END
+END

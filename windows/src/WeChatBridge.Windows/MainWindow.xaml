@@ -25,13 +25,14 @@
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                 <TextBlock FontSize="12" VerticalAlignment="Center"
                            Foreground="{StaticResource WarnInkColor}"
-                           Text="{loc:Loc Key='当前系统版本低于 24H2，微信的「选择电脑中的应用」面板看不到微信流；可选兼容层见说明（含风险披露）。'}" />
+                           Text="{Binding CompatHintMessage}" />
                 <Button Margin="10,0,0,0" Padding="0" VerticalAlignment="Center"
                         Cursor="Hand" Background="Transparent" BorderThickness="0"
+                        Visibility="{Binding ShowCompatHintAction, Converter={StaticResource BoolToVisibility}}"
                         Click="CompatDocs_Click">
                     <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource WarnInkColor}"
                                TextDecorations="Underline"
-                               Text="{loc:Loc Key='查看兼容层说明'}" />
+                               Text="{Binding CompatHintActionLabel}" />
                 </Button>
             </StackPanel>
         </Border>

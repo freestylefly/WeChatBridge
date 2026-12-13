@@ -29,21 +29,24 @@ static void LogA(const char* fmt, ...) {
 
     // WCB_TTSHIM_DIR overrides the work dir; fall back to %TEMP% when neither
     // location can be opened (e.g. no C: drive / dir deleted by cleanup).
-    char path[MAX_PATH] = {};
-    DWORD envLen = GetEnvironmentVariableA("WCB_TTSHIM_DIR", path, MAX_PATH);
-    if (envLen == 0 || envLen >= MAX_PATH) {
-        strcpy_s(path, "C:\\TTShim");
+    // Use wide APIs so non-ASCII user profile / custom paths always work.
+    wchar_t path[MAX_PATH * 2] = {};
+    DWORD envLen = GetEnvironmentVariableW(L"WCB_TTSHIM_DIR", path, (DWORD)_countof(path) - 32);
+    if (envLen == 0 || envLen >= _countof(path) - 32) {
+        wcscpy_s(path, L"C:\\TTShim");
     }
-    strcat_s(path, "\\weilaunch.log");
-    HANDLE h = CreateFileA(path, GENERIC_READ | GENERIC_WRITE,
+    wcscat_s(path, L"\\weilaunch.log");
+    HANDLE h = CreateFileW(path, GENERIC_READ | GENERIC_WRITE,
                            FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_ALWAYS,
                            FILE_ATTRIBUTE_NORMAL, NULL);
     if (h == INVALID_HANDLE_VALUE) {
-        GetTempPathA(sizeof(path), path);
-        strcat_s(path, "weilaunch.log");
-        h = CreateFileA(path, GENERIC_READ | GENERIC_WRITE,
-                        FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_ALWAYS,
-                        FILE_ATTRIBUTE_NORMAL, NULL);
+        DWORD tlen = GetTempPathW((DWORD)_countof(path) - 32, path);
+        if (tlen > 0 && tlen < _countof(path) - 32) {
+            wcscat_s(path, L"weilaunch.log");
+            h = CreateFileW(path, GENERIC_READ | GENERIC_WRITE,
+                            FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_ALWAYS,
+                            FILE_ATTRIBUTE_NORMAL, NULL);
+        }
     }
     if (h != INVALID_HANDLE_VALUE) {
         // Bound the log: WeiLaunch runs on every hooked process launch for the

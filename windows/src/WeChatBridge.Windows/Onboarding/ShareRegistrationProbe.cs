@@ -64,29 +64,32 @@ public sealed record ShareHealthReport(
         switch (Compat.State)
         {
             case CompatLayerState.UnsupportedArm64Pre26100:
-                lines.Add(L10n.Format($"当前为 ARM64 系统（Build {Compat.FormattedBuild}），微信按版本号门控不会调用分享枚举 API，兼容层也不支持此版本。请升级至 Windows 11 24H2+，或直接使用系统「右键 → 共享」转发。"));
+                lines.Add(L10n.Format($"当前为 ARM64 早期系统（Build {Compat.FormattedBuild}），微信按版本号门控不会调用分享枚举 API，兼容层也不支持此版本。请升级至 Windows 11 24H2+，或直接使用系统「右键 → 共享」转发。"));
                 break;
             case CompatLayerState.NeedsCompatArm64:
-                lines.Add(L10n.Format($"当前为 ARM64 Windows（Build {Compat.FormattedBuild}），系统内置 TransferTargets.dll 为纯 ARM64，x64 微信加载会报 {Compat.FormattedHResult} 而只显示 WorkBuddy。可安装 ARM64 精简模式兼容层（无 IFEO 注入），或使用系统「共享」面板。"));
+                lines.Add(L10n.Format($"当前为 ARM64 Windows（Build {Compat.FormattedBuild}），系统内置 TransferTargets.dll 为纯 ARM64，x64 微信加载会报 {Compat.FormattedHResult} 而只显示 WorkBuddy。可点击下方按钮离线一键安装 ARM64 精简模式兼容层（无 IFEO 注入），或使用系统「共享」面板。"));
                 break;
             case CompatLayerState.CompatBroken:
-                lines.Add(L10n.Format($"检测到兼容层（{Compat.CompatEvidence}），但 WinRT 激活仍失败（错误码 {Compat.FormattedHResult}）。常见原因：旧版兼容层缺少 VC++ 运行库、DLL 被安全软件隔离或系统更新覆盖了注册表。请安装最新版兼容层并彻底退出重启微信。"));
+                lines.Add(L10n.Format($"检测到兼容层（{Compat.CompatEvidence}），但 WinRT 激活仍失败（错误码 {Compat.FormattedHResult}）。常见原因：旧版兼容层残留、DLL 被安全软件隔离或系统更新覆盖了注册表。请点击下方按钮离线一键修复兼容层并彻底退出重启微信。"));
                 break;
             case CompatLayerState.NeedsCompatX64:
                 if (Compat.OsBuild == CompatLayerStatus.NativeApiMinBuild)
                 {
-                    lines.Add(L10n.Format($"当前 Windows 11 24H2（Build {Compat.FormattedBuild}）尚未包含 KB5067036（26100.7015+），系统缺少 TransferTargets.dll，微信面板只剩 WorkBuddy。请安装 Windows 累积更新，或安装兼容层（见说明）。"));
+                    lines.Add(L10n.Format($"当前 Windows 11 24H2（Build {Compat.FormattedBuild}）尚未包含 KB5067036（26100.7015+），系统缺少 TransferTargets.dll，微信面板只剩 WorkBuddy。可点击下方按钮离线一键安装内置兼容层，或安装 Windows 累积更新。"));
                 }
                 else
                 {
-                    lines.Add(L10n.Format($"当前系统 Build {Compat.FormattedBuild} 低于 Windows 11 24H2（26100.7015+），系统无 TransferTargetWatcher API，微信「选择电脑中的应用」看不到微信流。可安装兼容层（见说明，含风险披露）或升级系统。"));
+                    lines.Add(L10n.Format($"当前系统 Build {Compat.FormattedBuild} 低于 Windows 11 24H2（26100.7015+），系统无 TransferTargetWatcher API，微信「选择电脑中的应用」看不到微信流。可点击下方按钮离线一键安装内置兼容层，或升级系统。"));
                 }
                 break;
             case CompatLayerState.CompatActive:
-                lines.Add(L10n.Format($"兼容层已激活（{Compat.CompatEvidence}，Build {Compat.FormattedBuild}）。"));
+                lines.Add(L10n.Format($"已自动内置安装兼容层并生效（{Compat.CompatEvidence}，Build {Compat.FormattedBuild}）；若微信已打开，请彻底退出后重启微信即可看到入口。"));
                 break;
             case CompatLayerState.CompatLeftover:
-                lines.Add(L10n.Format($"当前系统（Build {Compat.FormattedBuild}）已自带原生接口，但存在兼容层残留（{Compat.CompatEvidence}），建议卸载兼容层避免遮蔽系统实现。"));
+                lines.Add(L10n.Format($"当前系统（Build {Compat.FormattedBuild}）已原生支持微信「选择电脑中的应用」，检测到旧版兼容层残留（{Compat.CompatEvidence}），建议一键清理避免遮蔽系统实现。"));
+                break;
+            case CompatLayerState.NativeReady:
+                lines.Add(L10n.Format($"当前系统（Windows {Compat.FormattedBuild}）已原生支持微信「选择电脑中的应用」，无需兼容层。"));
                 break;
         }
 
@@ -374,7 +377,9 @@ internal static class ShareRegistrationProbe
         sb.AppendLine($"OS: Windows {report.Compat.FormattedBuild} Arch={report.Compat.OsArchitecture} ProcessArch={RuntimeInformation.ProcessArchitecture}");
         sb.AppendLine($"NativeTransferTargetsDll: {report.Compat.NativeDllExists}");
         sb.AppendLine($"WatcherActivationHR: {report.Compat.FormattedHResult} (CanActivate={report.Compat.CanActivateWatcher})");
+        var bundled = CompatLayerStatus.FindBundledCompatPayload();
         sb.AppendLine($"CompatState: {report.Compat.State} Evidence={Redact(report.Compat.CompatEvidence)}");
+        sb.AppendLine($"BundledCompatPayload: Complete={bundled.IsComplete} Root={Redact(bundled.RootDirectory)} Missing={(bundled.MissingFiles.Count == 0 ? "none" : string.Join(",", bundled.MissingFiles))}");
         sb.AppendLine($"PackageRegistered: {report.PackageRegistered} FullName={report.PackageFullName}");
         sb.AppendLine($"ExternalLocation: {Redact(report.ExternalLocation)} AssetsOk={report.ExternalAssetsOk}");
         sb.AppendLine($"CertificateChecked: {report.CertificateChecked} Trusted={report.CertificateTrusted}");

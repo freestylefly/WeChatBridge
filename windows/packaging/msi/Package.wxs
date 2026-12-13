@@ -50,6 +50,13 @@
         Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLFOLDER]Register-ShareTarget.ps1&quot; -InstallRoot &quot;[INSTALLFOLDER].&quot;" />
     <SetProperty Id="UnregisterShareTarget" Sequence="execute" Before="UnregisterShareTarget"
         Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLFOLDER]Unregister-ShareTarget.ps1&quot; -InstallRoot &quot;[INSTALLFOLDER].&quot;" />
+    <!-- Standalone MSI fallback (when NOT invoked via Burn Setup.exe): best-effort silent
+         compat auto-install/uninstall under the MSI's own token. Return="ignore" ensures
+         non-elevated per-user installs or locked DLLs never trigger a 1603 rollback. -->
+    <SetProperty Id="AutoInstallCompatLayerStandalone" Sequence="execute" Before="AutoInstallCompatLayerStandalone"
+        Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLFOLDER]compat\Manage-CompatLayer.ps1&quot; -Action AutoInstall -Silent -ManagedByInstaller -AutoCleanLeftover -SourceVersion &quot;$(var.MsiVersion)&quot;" />
+    <SetProperty Id="AutoUninstallCompatLayerStandalone" Sequence="execute" Before="AutoUninstallCompatLayerStandalone"
+        Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLFOLDER]compat\Manage-CompatLayer.ps1&quot; -Action AutoUninstall -Silent" />
 
     <Feature Id="Main" Title="微信流" Level="1" AllowAdvertise="no">
       <ComponentGroupRef Id="AppFiles" />
@@ -89,21 +96,27 @@
 
   <Fragment>
     <?if $(sys.BUILDARCH) = arm64 ?>
-    <CustomAction Id="KillRunningInstances"    BinaryRef="Wix4UtilCA_A64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="yes" Return="ignore" />
-    <CustomAction Id="RegisterShareTarget"     BinaryRef="Wix4UtilCA_A64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="yes" Return="check"  />
-    <CustomAction Id="UnregisterShareTarget"   BinaryRef="Wix4UtilCA_A64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="yes" Return="ignore" />
+    <CustomAction Id="KillRunningInstances"             BinaryRef="Wix4UtilCA_A64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="yes" Return="ignore" />
+    <CustomAction Id="RegisterShareTarget"              BinaryRef="Wix4UtilCA_A64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="yes" Return="check"  />
+    <CustomAction Id="UnregisterShareTarget"            BinaryRef="Wix4UtilCA_A64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="yes" Return="ignore" />
+    <CustomAction Id="AutoInstallCompatLayerStandalone" BinaryRef="Wix4UtilCA_A64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="yes" Return="ignore" />
+    <CustomAction Id="AutoUninstallCompatLayerStandalone" BinaryRef="Wix4UtilCA_A64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="yes" Return="ignore" />
     <?else?>
-    <CustomAction Id="KillRunningInstances"    BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="yes" Return="ignore" />
-    <CustomAction Id="RegisterShareTarget"     BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="yes" Return="check"  />
-    <CustomAction Id="UnregisterShareTarget"   BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="yes" Return="ignore" />
+    <CustomAction Id="KillRunningInstances"             BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="yes" Return="ignore" />
+    <CustomAction Id="RegisterShareTarget"              BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="yes" Return="check"  />
+    <CustomAction Id="UnregisterShareTarget"            BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="yes" Return="ignore" />
+    <CustomAction Id="AutoInstallCompatLayerStandalone" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="yes" Return="ignore" />
+    <CustomAction Id="AutoUninstallCompatLayerStandalone" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="yes" Return="ignore" />
     <?endif?>
     <InstallExecuteSequence>
       <!-- keep the keeper mutex free and drop file locks before we touch files -->
       <Custom Action="KillRunningInstances" After="InstallInitialize" />
       <Custom Action="UnregisterShareTarget" Before="RemoveFiles" Condition="Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="AutoUninstallCompatLayerStandalone" After="UnregisterShareTarget" Condition="Installed AND REMOVE AND NOT UPGRADINGPRODUCTCODE AND NOT CERTIFICATETRUSTPREPARED" />
       <Custom Action="SetRegisterShareTargetPrepared" Before="RegisterShareTarget" Condition="NOT REMOVE AND CERTIFICATETRUSTPREPARED" />
       <Custom Action="SetRegisterShareTargetStandalone" Before="RegisterShareTarget" Condition="NOT REMOVE AND NOT CERTIFICATETRUSTPREPARED" />
       <Custom Action="RegisterShareTarget" After="InstallFiles" Condition="NOT REMOVE" />
+      <Custom Action="AutoInstallCompatLayerStandalone" After="RegisterShareTarget" Condition="NOT REMOVE AND NOT CERTIFICATETRUSTPREPARED" />
     </InstallExecuteSequence>
   </Fragment>
 </Wix>

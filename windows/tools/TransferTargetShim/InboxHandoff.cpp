@@ -126,7 +126,16 @@ namespace ttshim
             if (::RegQueryValueExW(key, name, nullptr, &type, reinterpret_cast<BYTE*>(buf), &bytes) == ERROR_SUCCESS &&
                 (type == REG_SZ || type == REG_EXPAND_SZ) && buf[0] != L'\0')
             {
-                result = buf;
+                if (type == REG_EXPAND_SZ)
+                {
+                    wchar_t expanded[MAX_PATH * 4]{};
+                    DWORD expandedLen = ::ExpandEnvironmentStringsW(buf, expanded, static_cast<DWORD>(std::size(expanded)));
+                    result = (expandedLen > 0 && expandedLen < std::size(expanded)) ? expanded : buf;
+                }
+                else
+                {
+                    result = buf;
+                }
                 while (!result.empty() && (result.back() == L'\\' || result.back() == L'/'))
                     result.pop_back();
                 if (!result.empty()) break;
@@ -192,7 +201,10 @@ namespace ttshim
         for (auto const& exe : MainAppExeCandidates(aumid))
         {
             if (::GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
-            HINSTANCE res = ::ShellExecuteW(nullptr, L"open", exe.c_str(), L"--background", nullptr, SW_HIDE);
+            auto slash = exe.find_last_of(L"\\/");
+            std::wstring workDir = (slash != std::wstring::npos) ? exe.substr(0, slash) : L"";
+            HINSTANCE res = ::ShellExecuteW(nullptr, L"open", exe.c_str(), L"--background",
+                workDir.empty() ? nullptr : workDir.c_str(), SW_HIDE);
             ttshim::TtdLogAlways(L"[pid %lu] launch main app '%s' --background res=%Id",
                 ::GetCurrentProcessId(), exe.c_str(), reinterpret_cast<intptr_t>(res));
             if (reinterpret_cast<intptr_t>(res) > 32)
@@ -458,7 +470,10 @@ namespace ttshim
                 for (auto const& exe : MainAppExeCandidates(aumid))
                 {
                     if (::GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
-                    HINSTANCE res = ::ShellExecuteW(nullptr, L"open", exe.c_str(), args.c_str(), nullptr, SW_HIDE);
+                    auto slash = exe.find_last_of(L"\\/");
+                    std::wstring workDir = (slash != std::wstring::npos) ? exe.substr(0, slash) : L"";
+                    HINSTANCE res = ::ShellExecuteW(nullptr, L"open", exe.c_str(), args.c_str(),
+                        workDir.empty() ? nullptr : workDir.c_str(), SW_HIDE);
                     ttshim::TtdLogAlways(L"[pid %lu] launch main app '%s' res=%Id",
                         ::GetCurrentProcessId(), exe.c_str(), reinterpret_cast<intptr_t>(res));
                     if (reinterpret_cast<intptr_t>(res) > 32) break;

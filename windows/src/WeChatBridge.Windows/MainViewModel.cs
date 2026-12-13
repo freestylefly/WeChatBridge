@@ -244,29 +244,81 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public ObservableCollection<EntryRow> Entries { get; } = [];
 
     /// <summary>
-    /// Advisory banner for machines where WinRT cannot activate
-    /// TransferTargetWatcher: the share panel cannot enumerate us there. We
-    /// only point at the docs — the machine-wide layer is never downloaded or
-    /// installed on the user's behalf (distribution policy).
+    /// Advisory banner for machines where WinRT cannot activate TransferTargetWatcher:
+    /// points the user to General settings for offline one-click install/repair, or
+    /// falls back to the external docs when the bundled compat\ payload is absent.
     /// </summary>
     public bool ShowCompatHint { get => _showCompatHint; private set => Set(ref _showCompatHint, value); }
+    public string CompatHintMessage { get => _compatHintMessage; private set => Set(ref _compatHintMessage, value); }
+    public string CompatHintActionLabel { get => _compatHintActionLabel; private set => Set(ref _compatHintActionLabel, value); }
+    public bool ShowCompatHintAction { get => _showCompatHintAction; private set => Set(ref _showCompatHintAction, value); }
     private bool _showCompatHint;
+    private string _compatHintMessage = L10n.Text("当前系统需要兼容层支持才能在微信「选择电脑中的应用」中显示微信流。");
+    private string _compatHintActionLabel = L10n.Text("前往设置处理");
+    private bool _showCompatHintAction = true;
+    private bool _compatHintUsesDocs;
     private bool _probingCompat;
 
     /// <summary>
-    /// Probed when the window activates, so a user who installs the compat layer
-    /// while the app is open sees the banner clear without a restart. The probe
-    /// (WinRT activation, registry, disk) runs on the thread pool, never while
-    /// the model is built — a hidden share-relay launch has no banner to show.
+    /// Probed when the window activates, so installing/repairing the compat layer
+    /// mid-session clears the banner without an app restart.
     /// </summary>
     public async void RefreshCompatHint()
     {
         if (_probingCompat)
             return;
         _probingCompat = true;
-        try { ShowCompatHint = await Task.Run(Services.CompatLayerStatus.NeedsCompatHint); }
+        try
+        {
+            var (assessment, payload) = await Task.Run(() =>
+                (Services.CompatLayerStatus.AssessCurrentSystem(),
+                 Services.CompatLayerStatus.FindBundledCompatPayload()));
+            ShowCompatHint = assessment.NeedsAttention;
+            if (!assessment.NeedsAttention)
+                return;
+
+            CompatHintMessage = assessment.State switch
+            {
+                Services.CompatLayerState.UnsupportedArm64Pre26100 => L10n.Format(
+                    $"当前为 ARM64 早期系统（Windows {assessment.FormattedBuild}），微信暂不调用该接口，可通过右键「系统共享」使用 WeChatBridge。"),
+                Services.CompatLayerState.CompatBroken => L10n.Format(
+                    $"检测到兼容层异常（{assessment.FormattedHResult}），请在「通用」设置页一键修复或卸载。"),
+                Services.CompatLayerState.NeedsCompatArm64 => L10n.Format(
+                    $"当前 ARM64 系统（Windows {assessment.FormattedBuild}）需要精简模式兼容层，才能在微信面板显示微信流。"),
+                _ => L10n.Format(
+                    $"当前系统（Windows {assessment.FormattedBuild}）需要兼容层支持，才能在微信「选择电脑中的应用」中看到微信流。"),
+            };
+
+            if (!assessment.CanInstallCompatLayer)
+            {
+                ShowCompatHintAction = false;
+                _compatHintUsesDocs = false;
+            }
+            else if (payload.CanInstallOrRepair)
+            {
+                ShowCompatHintAction = true;
+                _compatHintUsesDocs = false;
+                CompatHintActionLabel = L10n.Text(assessment.State == Services.CompatLayerState.CompatBroken
+                    ? "前往一键修复"
+                    : "前往一键安装");
+            }
+            else
+            {
+                ShowCompatHintAction = true;
+                _compatHintUsesDocs = true;
+                CompatHintActionLabel = L10n.Text("查看兼容层说明");
+            }
+        }
         catch { /* an unreadable probe leaves the banner as it was */ }
         finally { _probingCompat = false; }
+    }
+
+    public void HandleCompatHintAction()
+    {
+        if (_compatHintUsesDocs)
+            OpenCompatLayerDocs();
+        else
+            Navigate(AppTab.General);
     }
 
     public void OpenCompatLayerDocs()

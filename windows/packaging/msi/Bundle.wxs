@@ -54,7 +54,7 @@
            script with -RemoveCertificateOnly, which skips removal while any
            other user still has the share package registered. -->
       <MsiPackage Id="CertificateTrustMsi" SourceFile="$(var.CertificateTrustMsiPath)"
-          DisplayName="准备微信分享入口" Vital="yes" Visible="no" />
+          DisplayName="准备微信分享入口与兼容层" Vital="yes" Visible="no" />
       <?endif?>
       <?if $(var.SelfContained) != yes ?>
       <ExePackage Id="NetDesktopRuntime"

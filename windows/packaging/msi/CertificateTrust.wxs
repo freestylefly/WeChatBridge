@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <!-- Burn obtains consent before executing this machine-wide prerequisite.
-       Trust is leaf-only: the signing certificate lands in
-       LocalMachine\TrustedPeople and the Root store is never written —
-       a private CA in the machine root store would widen trust far beyond
-       this package and is what endpoint protection flags hardest.
-       The application's MSI and Appx registration stay in the original user. -->
+  <!-- Burn obtains consent once before executing this machine-wide prerequisite.
+       1. Certificate trust is leaf-only in LocalMachine\TrustedPeople (Root store untouched).
+       2. Smart compat-layer provisioning/cleanup runs here as SYSTEM (deferred, Impersonate="no")
+          so x64 pre-26100.7015 and ARM64 >=26100 machines get automatic zero-prompt compat setup,
+          while native-ready x64 >=26100.7015 machines skip registration cleanly (and safely clean
+          up legacy leftovers). Return="ignore" guarantees compat steps can never cause a 1603 rollback.
+       The application's per-user MSI and Appx registration stay in the original logged-in user. -->
   <Package Name="微信流分享入口证书" Language="2052" Codepage="936" Version="$(var.MsiVersion)"
            Manufacturer="微信流" UpgradeCode="{B40B0E74-562A-47D1-A1E4-06E52E687C18}"
            Scope="perMachine" InstallerVersion="500" Compressed="yes">
@@ -29,34 +30,78 @@
               <File Source="$(var.PayloadDir)\certs\fingerprints.json" KeyPath="yes" />
             </Component>
           </Directory>
+          <Directory Id="TrustCompatFolder" Name="compat">
+            <Component Id="TrustCompatShimDll" Guid="*">
+              <File Source="$(var.PayloadDir)\compat\TransferTargetShim.dll" KeyPath="yes" />
+            </Component>
+            <Component Id="TrustCompatWeiLaunch" Guid="*">
+              <File Source="$(var.PayloadDir)\compat\WeiLaunch.exe" KeyPath="yes" />
+            </Component>
+            <Component Id="TrustCompatWinmd" Guid="*">
+              <File Source="$(var.PayloadDir)\compat\Windows.ApplicationModel.DataTransfer.winmd" KeyPath="yes" />
+            </Component>
+            <Component Id="TrustCompatShimPs1" Guid="*">
+              <File Source="$(var.PayloadDir)\compat\shim.ps1" KeyPath="yes" />
+            </Component>
+            <Component Id="TrustCompatInstallPs1" Guid="*">
+              <File Source="$(var.PayloadDir)\compat\Install-CompatLayer.ps1" KeyPath="yes" />
+            </Component>
+            <Component Id="TrustCompatUninstallPs1" Guid="*">
+              <File Source="$(var.PayloadDir)\compat\Uninstall-CompatLayer.ps1" KeyPath="yes" />
+            </Component>
+            <Component Id="TrustCompatManagePs1" Guid="*">
+              <File Source="$(var.PayloadDir)\compat\Manage-CompatLayer.ps1" KeyPath="yes" />
+            </Component>
+          </Directory>
         </Directory>
       </Directory>
     </StandardDirectory>
-    <Feature Id="Trust" Title="微信分享入口证书" Level="1">
+    <Feature Id="Trust" Title="微信分享入口与兼容层" Level="1">
       <ComponentRef Id="TrustScript" />
       <ComponentRef Id="TrustLeaf" />
       <ComponentRef Id="TrustRoot" />
       <ComponentRef Id="TrustPins" />
+      <ComponentRef Id="TrustCompatShimDll" />
+      <ComponentRef Id="TrustCompatWeiLaunch" />
+      <ComponentRef Id="TrustCompatWinmd" />
+      <ComponentRef Id="TrustCompatShimPs1" />
+      <ComponentRef Id="TrustCompatInstallPs1" />
+      <ComponentRef Id="TrustCompatUninstallPs1" />
+      <ComponentRef Id="TrustCompatManagePs1" />
     </Feature>
     <SetProperty Id="TrustSigningCertificate" Sequence="execute" Before="TrustSigningCertificate"
         Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[TrustInstallFolder]Register-ShareTarget.ps1&quot; -InstallRoot &quot;[TrustInstallFolder].&quot; -TrustCertificateOnly" />
     <SetProperty Id="UntrustSigningCertificate" Sequence="execute" Before="UntrustSigningCertificate"
         Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[TrustInstallFolder]Register-ShareTarget.ps1&quot; -InstallRoot &quot;[TrustInstallFolder].&quot; -RemoveCertificateOnly" />
+    <SetProperty Id="AutoInstallCompatLayer" Sequence="execute" Before="AutoInstallCompatLayer"
+        Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[TrustCompatFolder]Manage-CompatLayer.ps1&quot; -Action AutoInstall -Silent -ManagedByInstaller -AutoCleanLeftover -SourceVersion &quot;$(var.MsiVersion)&quot;" />
+    <SetProperty Id="AutoUninstallCompatLayer" Sequence="execute" Before="AutoUninstallCompatLayer"
+        Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[TrustCompatFolder]Manage-CompatLayer.ps1&quot; -Action AutoUninstall -Silent" />
     <?if $(sys.BUILDARCH) = arm64 ?>
     <CustomAction Id="TrustSigningCertificate" BinaryRef="Wix4UtilCA_A64" DllEntry="WixQuietExec64"
                   Execute="deferred" Impersonate="no" Return="check" />
     <CustomAction Id="UntrustSigningCertificate" BinaryRef="Wix4UtilCA_A64" DllEntry="WixQuietExec64"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="AutoInstallCompatLayer" BinaryRef="Wix4UtilCA_A64" DllEntry="WixQuietExec64"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="AutoUninstallCompatLayer" BinaryRef="Wix4UtilCA_A64" DllEntry="WixQuietExec64"
                   Execute="deferred" Impersonate="no" Return="ignore" />
     <?else?>
     <CustomAction Id="TrustSigningCertificate" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64"
                   Execute="deferred" Impersonate="no" Return="check" />
     <CustomAction Id="UntrustSigningCertificate" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64"
                   Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="AutoInstallCompatLayer" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="AutoUninstallCompatLayer" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec64"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
     <?endif?>
     <InstallExecuteSequence>
       <Custom Action="TrustSigningCertificate" After="InstallFiles" Condition="NOT REMOVE" />
-      <!-- Runs while the .cer payloads still exist; skipped during upgrades so the
-           new package's freshly imported trust is not torn down by the old one. -->
+      <Custom Action="AutoInstallCompatLayer" After="TrustSigningCertificate" Condition="NOT REMOVE" />
+      <!-- Runs while payloads still exist; skipped during upgrades so the
+           new package's freshly imported trust and compat layer are not torn down. -->
+      <Custom Action="AutoUninstallCompatLayer" Before="UntrustSigningCertificate" Condition="REMOVE AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="UntrustSigningCertificate" Before="RemoveFiles" Condition="REMOVE AND NOT UPGRADINGPRODUCTCODE" />
     </InstallExecuteSequence>
   </Package>

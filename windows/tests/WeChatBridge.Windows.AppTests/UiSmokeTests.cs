@@ -245,6 +245,7 @@ public sealed class UiSmokeTests
                     model.Collections.Ledger.Resume(collectionId);
                     model.Collections.Save();
                 }
+                VerifyCompatUiStates(fixture.Paths, config);
                 app.Shutdown();
             }
             catch (Exception error) { failure = error; }
@@ -254,6 +255,149 @@ public sealed class UiSmokeTests
         thread.Start();
         Assert.True(thread.Join(TimeSpan.FromSeconds(30)), "UI render did not complete");
         Assert.Null(failure);
+    }
+
+    private static void VerifyCompatUiStates(InboxPaths paths, string config)
+    {
+        L10n.Language = "zh-Hans";
+        var model = new MainViewModel(paths, Path.Combine(config, "compat-ui"), false);
+        try
+        {
+            var completePayload = new BundledCompatPayload(
+                @"D:\WeChatBridge\compat",
+                @"D:\WeChatBridge\compat\Manage-CompatLayer.ps1",
+                @"D:\WeChatBridge\compat\Install-CompatLayer.ps1",
+                @"D:\WeChatBridge\compat\Uninstall-CompatLayer.ps1",
+                [],
+                IsComplete: true);
+            var missingPayload = new BundledCompatPayload(
+                @"D:\WeChatBridge\compat",
+                null,
+                null,
+                null,
+                ["TransferTargetShim.dll"],
+                IsComplete: false);
+
+            // 1. OnboardingWindow: NeedsCompatX64 with bundled payload -> offline install button, NO docs button
+            var needsStore = new OnboardingStateStore(Path.Combine(config, "compat-needs-x64"));
+            var actionCalled = false;
+            var needsCompat = CompatLayerStatus.Evaluate(22631, 6199, System.Runtime.InteropServices.Architecture.X64, false, unchecked((int)0x80040154), null);
+            var currentCompat = needsCompat;
+            var wNeeds = new OnboardingWindow(
+                model,
+                needsStore,
+                () => Task.FromResult(true),
+                () => currentCompat,
+                () => completePayload,
+                action =>
+                {
+                    actionCalled = action == CompatLayerAction.Install;
+                    currentCompat = CompatLayerStatus.Evaluate(22631, 6199, System.Runtime.InteropServices.Architecture.X64, false, 0, CompatLayerStatus.InstallDir);
+                    return Task.FromResult(new CompatActionResult(CompatActionOutcome.Succeeded, 0, "兼容层已安装完成；请彻底退出后重启微信即可看到入口。"));
+                });
+            wNeeds.Show();
+            WaitFor(() => ((Button)wNeeds.FindName("CompatActionButton")).Visibility == Visibility.Visible);
+            Assert.Equal(Visibility.Collapsed, ((Button)wNeeds.FindName("CompatDocsButton")).Visibility);
+            Assert.Equal(Visibility.Collapsed, ((Button)wNeeds.FindName("CompatUninstallButton")).Visibility);
+            ((Button)wNeeds.FindName("CompatActionButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            WaitFor(() => actionCalled && ((Button)wNeeds.FindName("CompatActionButton")).Visibility == Visibility.Collapsed);
+            Assert.Contains("已自动内置安装兼容层并生效", ((TextBlock)wNeeds.FindName("RegistrationDetail")).Text);
+            wNeeds.Close();
+
+            // 2. OnboardingWindow: NeedsCompatX64 with missing payload -> falls back to docs button
+            var fallbackStore = new OnboardingStateStore(Path.Combine(config, "compat-fallback"));
+            var wFallback = new OnboardingWindow(
+                model,
+                fallbackStore,
+                () => Task.FromResult(true),
+                () => needsCompat,
+                () => missingPayload);
+            wFallback.Show();
+            WaitFor(() => ((Button)wFallback.FindName("CompatDocsButton")).Visibility == Visibility.Visible);
+            Assert.Equal(Visibility.Collapsed, ((Button)wFallback.FindName("CompatActionButton")).Visibility);
+            wFallback.Close();
+
+            // 3. OnboardingWindow: CompatBroken with bundled payload -> repair + uninstall, NO docs
+            var brokenStore = new OnboardingStateStore(Path.Combine(config, "compat-broken"));
+            var brokenCompat = CompatLayerStatus.Evaluate(19045, 5000, System.Runtime.InteropServices.Architecture.X64, false, unchecked((int)0x8007007E), CompatLayerStatus.InstallDir);
+            var wBroken = new OnboardingWindow(
+                model,
+                brokenStore,
+                () => Task.FromResult(true),
+                () => brokenCompat,
+                () => completePayload);
+            wBroken.Show();
+            WaitFor(() => ((Button)wBroken.FindName("CompatActionButton")).Visibility == Visibility.Visible
+                && ((Button)wBroken.FindName("CompatUninstallButton")).Visibility == Visibility.Visible);
+            Assert.Equal(Visibility.Collapsed, ((Button)wBroken.FindName("CompatDocsButton")).Visibility);
+            wBroken.Close();
+
+            // 4. OnboardingWindow: CompatLeftover -> one-click cleanup button
+            var leftoverStore = new OnboardingStateStore(Path.Combine(config, "compat-leftover"));
+            var leftoverCompat = CompatLayerStatus.Evaluate(26200, 9974, System.Runtime.InteropServices.Architecture.X64, true, 0, @"C:\TTShim\WeiLaunch.exe");
+            var wLeftover = new OnboardingWindow(
+                model,
+                leftoverStore,
+                () => Task.FromResult(true),
+                () => leftoverCompat,
+                () => completePayload);
+            wLeftover.Show();
+            WaitFor(() => ((Button)wLeftover.FindName("CompatActionButton")).Visibility == Visibility.Visible);
+            Assert.Contains("残留", ((TextBlock)wLeftover.FindName("RegistrationTitle")).Text);
+            Assert.Equal(Visibility.Collapsed, ((Button)wLeftover.FindName("CompatDocsButton")).Visibility);
+            wLeftover.Close();
+
+            // 5. OnboardingWindow: UnsupportedArm64Pre26100 -> NO install button, NO docs button
+            var armPreStore = new OnboardingStateStore(Path.Combine(config, "compat-arm64-pre"));
+            var armPreCompat = CompatLayerStatus.Evaluate(22631, 6199, System.Runtime.InteropServices.Architecture.Arm64, false, unchecked((int)0x80040154), null);
+            var wArmPre = new OnboardingWindow(
+                model,
+                armPreStore,
+                () => Task.FromResult(true),
+                () => armPreCompat,
+                () => completePayload);
+            wArmPre.Show();
+            WaitFor(() => ((TextBlock)wArmPre.FindName("RegistrationDetail")).Text.Contains("系统共享"));
+            Assert.Equal(Visibility.Collapsed, ((Button)wArmPre.FindName("CompatActionButton")).Visibility);
+            Assert.Equal(Visibility.Collapsed, ((Button)wArmPre.FindName("CompatUninstallButton")).Visibility);
+            Assert.Equal(Visibility.Collapsed, ((Button)wArmPre.FindName("CompatDocsButton")).Visibility);
+            wArmPre.Close();
+
+            // 6. GeneralPane: verify button visibility across states
+            var pane = new GeneralPane { DataContext = model };
+            static ShareHealthReport MakeReport(CompatLayerAssessment compat) => new(
+                PackageRegistered: true, PackageFullName: "pkg", ExternalLocation: @"D:\Apps\WeChatBridge",
+                ExternalAssetsOk: true, CertificateChecked: true, CertificateTrusted: true,
+                Compat: compat, WeChatRunning: false, WeChatNeedsRestart: false, WeChatElevationMismatch: false,
+                CanAttemptRepair: false, RepairScriptPath: null, MsixPath: null);
+
+            pane.ApplyHealthReport(MakeReport(CompatLayerStatus.Evaluate(26200, 9974, System.Runtime.InteropServices.Architecture.X64, true, 0, null)), completePayload, canCleanup: true);
+            Assert.Equal(Visibility.Collapsed, ((WrapPanel)pane.FindName("ShareActionBar")).Visibility);
+
+            pane.ApplyHealthReport(MakeReport(needsCompat), completePayload, canCleanup: true);
+            Assert.Equal(Visibility.Visible, ((WrapPanel)pane.FindName("ShareActionBar")).Visibility);
+            Assert.Equal(Visibility.Visible, ((Button)pane.FindName("ShareCompatActionButton")).Visibility);
+            Assert.Equal(Visibility.Collapsed, ((Button)pane.FindName("ShareCompatDocsButton")).Visibility);
+
+            pane.ApplyHealthReport(MakeReport(needsCompat), missingPayload, canCleanup: false);
+            Assert.Equal(Visibility.Collapsed, ((Button)pane.FindName("ShareCompatActionButton")).Visibility);
+            Assert.Equal(Visibility.Visible, ((Button)pane.FindName("ShareCompatDocsButton")).Visibility);
+
+            pane.ApplyHealthReport(MakeReport(brokenCompat), completePayload, canCleanup: true);
+            Assert.Equal(Visibility.Visible, ((Button)pane.FindName("ShareCompatActionButton")).Visibility);
+            Assert.Equal(Visibility.Visible, ((Button)pane.FindName("ShareCompatUninstallButton")).Visibility);
+
+            pane.ApplyHealthReport(MakeReport(leftoverCompat), completePayload, canCleanup: true);
+            Assert.Equal(Visibility.Visible, ((Button)pane.FindName("ShareCompatActionButton")).Visibility);
+            Assert.Equal(Visibility.Collapsed, ((Button)pane.FindName("ShareCompatUninstallButton")).Visibility);
+
+            pane.ApplyHealthReport(MakeReport(armPreCompat), completePayload, canCleanup: true);
+            Assert.Equal(Visibility.Collapsed, ((WrapPanel)pane.FindName("ShareActionBar")).Visibility);
+        }
+        finally
+        {
+            model.DisposeServices();
+        }
     }
 
     private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject

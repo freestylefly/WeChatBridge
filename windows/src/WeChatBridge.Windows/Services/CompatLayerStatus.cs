@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows;
 using Microsoft.Win32;
 using WeChatBridge.Windows.Core;
@@ -27,6 +28,45 @@ public enum CompatLayerState
     UnsupportedArm64Pre26100,
 }
 
+/// <summary>Offline compat-layer lifecycle action invoked from the app UI.</summary>
+public enum CompatLayerAction
+{
+    Install,
+    Repair,
+    Uninstall,
+}
+
+/// <summary>Outcome of an elevated offline compat-layer script invocation.</summary>
+public enum CompatActionOutcome
+{
+    Succeeded,
+    CanceledByUser,
+    PayloadMissing,
+    Failed,
+}
+
+public sealed record CompatActionResult(
+    CompatActionOutcome Outcome,
+    int? ExitCode,
+    string Message)
+{
+    public bool Succeeded => Outcome == CompatActionOutcome.Succeeded;
+    public bool Canceled => Outcome == CompatActionOutcome.CanceledByUser;
+}
+
+/// <summary>Located bundled compat\ payload under the application directory.</summary>
+public sealed record BundledCompatPayload(
+    string RootDirectory,
+    string? ManageScriptPath,
+    string? InstallScriptPath,
+    string? UninstallScriptPath,
+    IReadOnlyList<string> MissingFiles,
+    bool IsComplete)
+{
+    public bool CanInstallOrRepair => IsComplete && (ManageScriptPath is not null || InstallScriptPath is not null);
+    public bool CanUninstall => ManageScriptPath is not null || UninstallScriptPath is not null;
+}
+
 public sealed record CompatLayerAssessment(
     CompatLayerState State,
     int OsBuild,
@@ -44,32 +84,49 @@ public sealed record CompatLayerAssessment(
     public bool CanInstallCompatLayer => State is CompatLayerState.NeedsCompatX64
         or CompatLayerState.NeedsCompatArm64
         or CompatLayerState.CompatBroken;
+    public bool HasCompatArtifacts => !string.IsNullOrWhiteSpace(CompatEvidence);
+    public bool CanUninstallCompatLayer => State is CompatLayerState.CompatLeftover
+        or CompatLayerState.CompatBroken
+        or CompatLayerState.CompatActive
+        || HasCompatArtifacts;
     public string FormattedBuild => OsUbr > 0 ? $"{OsBuild}.{OsUbr}" : OsBuild.ToString();
     public string FormattedHResult => $"0x{unchecked((uint)ActivationHResult):X8}";
 }
 
 /// <summary>
-/// Advisory health check for the standalone Weixin compat layer
-/// (windows/tools/TransferTargetShim — ships as its own zip, never through our
-/// installer). The layer is only meaningful where x64 WeChat cannot reach a
-/// usable TransferTargetWatcher: x64 Windows without native TransferTargets.dll
-/// (Win10 / Win11 23H2 / early 24H2 &lt; 26100.7015), and ARM64 Windows ≥26100
-/// (WeChat ships x64-only; the in-box TransferTargets.dll is pure ARM64, so
-/// emulated activation fails with ERROR_BAD_EXE_FORMAT 0x800700C1). On ARM64
-/// &lt; 26100 the compat layer is explicitly refused and must not be recommended.
+/// Single source of truth for Weixin share-panel compatibility detection and
+/// offline bundled compat-layer management (<c>&lt;AppBaseDir&gt;\compat\</c>).
+/// Matches the unified installer's OS Build + UBR + architecture + TransferTargets.dll
+/// rules so the installer, onboarding wizard, and General settings pane never drift.
 /// </summary>
 public static class CompatLayerStatus
 {
     public const string InstallDir = @"C:\Program Files\TransferTargetShim";
+    public const string LegacyWorkDir = @"C:\TTShim";
+    public const string BundledCompatDirName = "compat";
+    public const string ManageScriptName = "Manage-CompatLayer.ps1";
+    public const string InstallScriptName = "Install-CompatLayer.ps1";
+    public const string UninstallScriptName = "Uninstall-CompatLayer.ps1";
     public const int NativeApiMinBuild = 26100;
     public const int NativeApiMinUbr = 7015;
     private const string CurrentVersionKey = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
     private const string IfeoRoot = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options";
     private const string ClassRoot = @"SOFTWARE\Microsoft\WindowsRuntime\ActivatableClassId";
     private const string NamespacePrefix = "Windows.ApplicationModel.DataTransfer";
+    private const int ErrorCancelled = 1223;
+    private static readonly TimeSpan ActionTimeout = TimeSpan.FromMinutes(2);
     private static readonly string[] HookedImages = ["Weixin.exe", "shareSender.exe"];
     private static readonly string[] RegisteredClasses =
         ["TransferTarget", "TransferTargetWatcher", "TransferTargetDiscoveryOptions"];
+    private static readonly string[] LegacyBinaryFiles =
+        ["TransferTargetShim.dll", "WeiLaunch.exe"];
+    private static readonly string[] RequiredCorePayloadFiles =
+    [
+        "TransferTargetShim.dll",
+        "WeiLaunch.exe",
+        "shim.ps1",
+        "Windows.ApplicationModel.DataTransfer.winmd",
+    ];
 
     private static bool _promptShown;
 
@@ -135,7 +192,7 @@ public static class CompatLayerStatus
         dllPath is not null &&
         string.Equals(Path.GetFileName(dllPath), "TransferTargetShim.dll", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>The exe token of a Debugger command line: quoted path or first word, env-vars expanded.</summary>
+    /// <summary>The exe token of a Debugger command line: quoted path, unquoted .exe path, or first word, env-vars expanded.</summary>
     private static string? ExecutableOf(string? commandLine)
     {
         if (string.IsNullOrWhiteSpace(commandLine))
@@ -143,67 +200,457 @@ public static class CompatLayerStatus
         var trimmed = commandLine.Trim();
         if (trimmed.StartsWith('"') && trimmed.IndexOf('"', 1) is > 1 and var end)
             return Environment.ExpandEnvironmentVariables(trimmed[1..end]);
+        var searchStart = 0;
+        while (searchStart < trimmed.Length)
+        {
+            var exeIndex = trimmed.IndexOf(".exe", searchStart, StringComparison.OrdinalIgnoreCase);
+            if (exeIndex < 0)
+                break;
+            var afterExe = exeIndex + 4;
+            if (afterExe == trimmed.Length || char.IsWhiteSpace(trimmed[afterExe]))
+                return Environment.ExpandEnvironmentVariables(trimmed[..afterExe]);
+            searchStart = afterExe;
+        }
         return Environment.ExpandEnvironmentVariables(trimmed.Split(' ', 2)[0]);
     }
 
     /// <summary>
-    /// Docs for the pre-26100 limitation and the optional compat layer — a public
-    /// Feishu doc that hosts both the disclosure and the zip download. It is
-    /// deliberately separate from wherever the layer itself is built so this URL
-    /// never depends on a suspended or unavailable account.
+    /// Fallback external docs for the compat layer — only surfaced when the
+    /// bundled <c>compat\</c> payload is unexpectedly missing from the install directory.
     /// </summary>
     public const string DocsUrl =
         "https://my.feishu.cn/docx/O8Dmd5fU2o0PWCxOTDycrx4fn9f";
 
     /// <summary>
     /// Evidence of a compat-layer presence, or null when nothing is found.
-    /// WinMetadata winmd files are deliberately NOT checked: on ≥26100 the OS
-    /// legitimately ships that metadata, so only artifacts that are uniquely
-    /// ours (install dir, WeiLaunch hook, shim DllPath) count.
+    /// Checks <c>C:\Program Files\TransferTargetShim</c>, legacy 1.0.8 binaries under
+    /// <c>C:\TTShim</c> (ignoring empty/log-only <c>C:\TTShim</c>), IFEO hooks, and
+    /// WinRT <c>ActivatableClassId</c> entries.
     /// </summary>
-    public static string? FindCompatEvidence()
+    public static string? FindCompatEvidence() =>
+        FindCompatEvidence(
+            InstallDir,
+            LegacyWorkDir,
+            ReadIfeoDebuggerFromRegistry,
+            ReadWinRtDllPathFromRegistry);
+
+    /// <summary>Testable overload accepting custom paths and registry readers.</summary>
+    internal static string? FindCompatEvidence(
+        string? installDir,
+        string? legacyWorkDir,
+        Func<string, string?>? readIfeoDebugger = null,
+        Func<string, string?>? readWinRtDllPath = null)
     {
-        if (Directory.Exists(InstallDir))
-            return InstallDir;
+        if (!string.IsNullOrWhiteSpace(installDir) && Directory.Exists(installDir))
+            return installDir;
+
+        if (!string.IsNullOrWhiteSpace(legacyWorkDir))
+        {
+            foreach (var binary in LegacyBinaryFiles)
+            {
+                var candidate = Path.Combine(legacyWorkDir, binary);
+                if (File.Exists(candidate))
+                    return candidate;
+            }
+        }
+
         try
         {
-            foreach (var image in HookedImages)
+            if (readIfeoDebugger is not null)
             {
-                using var key = Registry.LocalMachine.OpenSubKey($@"{IfeoRoot}\{image}");
-                if (IsCompatLayerDebugger(key?.GetValue("Debugger") as string))
-                    return $"IFEO {image}";
+                foreach (var image in HookedImages)
+                {
+                    if (IsCompatLayerDebugger(readIfeoDebugger(image)))
+                        return $"IFEO {image}";
+                }
             }
-            foreach (var name in RegisteredClasses)
+
+            if (readWinRtDllPath is not null)
             {
-                using var key = Registry.LocalMachine.OpenSubKey($@"{ClassRoot}\{NamespacePrefix}.{name}");
-                if (IsCompatLayerDllPath(key?.GetValue("DllPath") as string))
-                    return $"{NamespacePrefix}.{name}";
+                foreach (var name in RegisteredClasses)
+                {
+                    if (IsCompatLayerDllPath(readWinRtDllPath($"{NamespacePrefix}.{name}")))
+                        return $"{NamespacePrefix}.{name}";
+                }
             }
         }
         catch
         {
             // Registry unreadable → stay silent rather than nag on a guess.
         }
+
+        return null;
+    }
+
+    private static string? ReadIfeoDebuggerFromRegistry(string imageName)
+    {
+        using var key = Registry.LocalMachine.OpenSubKey($@"{IfeoRoot}\{imageName}");
+        return key?.GetValue("Debugger") as string;
+    }
+
+    private static string? ReadWinRtDllPathFromRegistry(string activatableClassId)
+    {
+        using var key = Registry.LocalMachine.OpenSubKey($@"{ClassRoot}\{activatableClassId}");
+        return key?.GetValue("DllPath") as string;
+    }
+
+    /// <summary>
+    /// Timestamp when the compat layer was installed (from install-state.json or DLL mtime,
+    /// including legacy 1.0.8 deployment in <c>C:\TTShim</c>), or null when not installed.
+    /// </summary>
+    public static DateTimeOffset? ReadCompatInstalledTimestamp() =>
+        ReadCompatInstalledTimestamp(InstallDir, LegacyWorkDir);
+
+    internal static DateTimeOffset? ReadCompatInstalledTimestamp(string? installDir, string? legacyWorkDir)
+    {
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(installDir))
+            {
+                var statePath = Path.Combine(installDir, "install-state.json");
+                if (File.Exists(statePath))
+                    return new DateTimeOffset(File.GetLastWriteTimeUtc(statePath), TimeSpan.Zero);
+                var dllPath = Path.Combine(installDir, "TransferTargetShim.dll");
+                if (File.Exists(dllPath))
+                    return new DateTimeOffset(File.GetLastWriteTimeUtc(dllPath), TimeSpan.Zero);
+            }
+
+            if (!string.IsNullOrWhiteSpace(legacyWorkDir))
+            {
+                var legacyDllPath = Path.Combine(legacyWorkDir, "TransferTargetShim.dll");
+                if (File.Exists(legacyDllPath))
+                    return new DateTimeOffset(File.GetLastWriteTimeUtc(legacyDllPath), TimeSpan.Zero);
+            }
+        }
+        catch { }
         return null;
     }
 
     /// <summary>
-    /// Timestamp when the compat layer was installed (from install-state.json or DLL mtime),
-    /// or null when not installed. Used to detect Weixin started before compat install.
+    /// Locates the bundled <c>&lt;AppBaseDir&gt;\compat</c> payload and validates
+    /// that all required runtime binaries and scripts are present for offline actions.
     /// </summary>
-    public static DateTimeOffset? ReadCompatInstalledTimestamp()
+    public static BundledCompatPayload FindBundledCompatPayload(string? appBaseDirectory = null)
     {
+        var baseDir = TrimTrailingSeparators(
+            string.IsNullOrWhiteSpace(appBaseDirectory) ? AppContext.BaseDirectory : appBaseDirectory);
+        var root = Path.Combine(baseDir, BundledCompatDirName);
+
+        string? Existing(string fileName)
+        {
+            var full = Path.Combine(root, fileName);
+            return File.Exists(full) ? full : null;
+        }
+
+        var manage = Existing(ManageScriptName);
+        var install = Existing(InstallScriptName);
+        var uninstall = Existing(UninstallScriptName);
+
+        var missing = new List<string>();
+        foreach (var file in RequiredCorePayloadFiles)
+        {
+            if (Existing(file) is null)
+                missing.Add(file);
+        }
+
+        if (install is null)
+            missing.Add(InstallScriptName);
+        if (uninstall is null)
+            missing.Add(UninstallScriptName);
+
+        var isComplete = missing.Count == 0;
+        return new BundledCompatPayload(
+            RootDirectory: root,
+            ManageScriptPath: manage,
+            InstallScriptPath: install,
+            UninstallScriptPath: uninstall,
+            MissingFiles: missing,
+            IsComplete: isComplete);
+    }
+
+    /// <summary>
+    /// Builds safely quoted PowerShell arguments for an offline compat-layer action.
+    /// Prefers <c>Manage-CompatLayer.ps1</c>, falling back to <c>Install-CompatLayer.ps1</c>
+    /// or <c>Uninstall-CompatLayer.ps1</c> if the unified manager script is absent.
+    /// </summary>
+    public static string? BuildCompatActionArguments(
+        CompatLayerAction action,
+        BundledCompatPayload payload,
+        string? installDir = null,
+        bool silent = true,
+        bool force = false)
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+
+        var normalizedInstallDir = string.IsNullOrWhiteSpace(installDir)
+            ? null
+            : TrimTrailingSeparators(installDir);
+
+        if (action is CompatLayerAction.Install or CompatLayerAction.Repair)
+        {
+            if (!payload.IsComplete)
+                return null;
+
+            if (payload.ManageScriptPath is not null)
+            {
+                var actionArg = action == CompatLayerAction.Repair ? "Repair" : "Install";
+                var sb = new StringBuilder();
+                sb.Append("-NoProfile -ExecutionPolicy Bypass -File ");
+                sb.Append(QuoteCommandLineArg(payload.ManageScriptPath));
+                sb.Append(" -Action ");
+                sb.Append(actionArg);
+                if (silent)
+                    sb.Append(" -Silent");
+                if (force)
+                    sb.Append(" -Force");
+                if (normalizedInstallDir is not null)
+                {
+                    sb.Append(" -InstallDir ");
+                    sb.Append(QuoteCommandLineArg(normalizedInstallDir));
+                }
+                return sb.ToString();
+            }
+
+            if (payload.InstallScriptPath is not null)
+            {
+                var sb = new StringBuilder();
+                sb.Append("-NoProfile -ExecutionPolicy Bypass -File ");
+                sb.Append(QuoteCommandLineArg(payload.InstallScriptPath));
+                if (force)
+                    sb.Append(" -Force");
+                if (normalizedInstallDir is not null)
+                {
+                    sb.Append(" -InstallDir ");
+                    sb.Append(QuoteCommandLineArg(normalizedInstallDir));
+                }
+                return sb.ToString();
+            }
+
+            return null;
+        }
+
+        // CompatLayerAction.Uninstall
+        if (payload.ManageScriptPath is not null)
+        {
+            var sb = new StringBuilder();
+            sb.Append("-NoProfile -ExecutionPolicy Bypass -File ");
+            sb.Append(QuoteCommandLineArg(payload.ManageScriptPath));
+            sb.Append(" -Action Uninstall");
+            if (silent)
+                sb.Append(" -Silent");
+            if (normalizedInstallDir is not null)
+            {
+                sb.Append(" -InstallDir ");
+                sb.Append(QuoteCommandLineArg(normalizedInstallDir));
+            }
+            return sb.ToString();
+        }
+
+        if (payload.UninstallScriptPath is not null)
+        {
+            var sb = new StringBuilder();
+            sb.Append("-NoProfile -ExecutionPolicy Bypass -File ");
+            sb.Append(QuoteCommandLineArg(payload.UninstallScriptPath));
+            if (normalizedInstallDir is not null)
+            {
+                sb.Append(" -InstallDir ");
+                sb.Append(QuoteCommandLineArg(normalizedInstallDir));
+            }
+            return sb.ToString();
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Resolves uninstall arguments preferring the bundled <c>compat\</c> payload
+    /// and falling back to an existing <c>C:\Program Files\TransferTargetShim\Uninstall-CompatLayer.ps1</c>.
+    /// </summary>
+    public static string? ResolveUninstallArguments(
+        string? appBaseDirectory = null,
+        string? installedCompatDir = null,
+        bool silent = true)
+    {
+        var payload = FindBundledCompatPayload(appBaseDirectory);
+        var bundledArgs = BuildCompatActionArguments(
+            CompatLayerAction.Uninstall,
+            payload,
+            installDir: null,
+            silent: silent,
+            force: false);
+        if (bundledArgs is not null)
+            return bundledArgs;
+
+        var fallbackDir = TrimTrailingSeparators(
+            string.IsNullOrWhiteSpace(installedCompatDir) ? InstallDir : installedCompatDir);
+        var fallbackScript = Path.Combine(fallbackDir, UninstallScriptName);
+        if (File.Exists(fallbackScript))
+            return $"-NoProfile -ExecutionPolicy Bypass -File {QuoteCommandLineArg(fallbackScript)}";
+
+        return null;
+    }
+
+    /// <summary>
+    /// Quotes a single Windows command-line argument following CommandLineToArgvW
+    /// rules so paths with spaces, Chinese characters, or trailing backslashes survive intact.
+    /// </summary>
+    internal static string QuoteCommandLineArg(string value)
+    {
+        var sb = new StringBuilder(value.Length + 2);
+        sb.Append('"');
+        var backslashes = 0;
+        foreach (var ch in value)
+        {
+            if (ch == '\\')
+            {
+                backslashes++;
+            }
+            else if (ch == '"')
+            {
+                sb.Append('\\', backslashes * 2 + 1);
+                sb.Append('"');
+                backslashes = 0;
+            }
+            else
+            {
+                if (backslashes > 0)
+                {
+                    sb.Append('\\', backslashes);
+                    backslashes = 0;
+                }
+                sb.Append(ch);
+            }
+        }
+        if (backslashes > 0)
+            sb.Append('\\', backslashes * 2);
+        sb.Append('"');
+        return sb.ToString();
+    }
+
+    private static string TrimTrailingSeparators(string path)
+    {
+        var trimmed = path.Trim();
+        if (trimmed.Length <= 3 && trimmed.Length >= 2 && trimmed[1] == ':')
+            return trimmed;
+        return trimmed.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+    }
+
+    /// <summary>Whether Weixin / WeChat currently has any running process.</summary>
+    public static bool IsWeChatRunning()
+    {
+        foreach (var name in new[] { "Weixin", "WeChat" })
+        {
+            Process[] procs;
+            try { procs = Process.GetProcessesByName(name); }
+            catch { continue; }
+            var found = procs.Length > 0;
+            foreach (var proc in procs)
+                proc.Dispose();
+            if (found)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Runs the bundled offline compat-layer script elevated via UAC (<c>Verb = "runas"</c>)
+    /// and awaits completion asynchronously. Gracefully handles UAC cancellation without throwing.
+    /// </summary>
+    public static async Task<CompatActionResult> RunBundledCompatActionAsync(
+        CompatLayerAction action,
+        string? appBaseDirectory = null,
+        string? installDir = null,
+        bool silent = true,
+        bool force = false,
+        CancellationToken cancellationToken = default)
+    {
+        string? arguments;
+        if (action == CompatLayerAction.Uninstall)
+        {
+            arguments = ResolveUninstallArguments(appBaseDirectory, installDir, silent);
+        }
+        else
+        {
+            var payload = FindBundledCompatPayload(appBaseDirectory);
+            arguments = BuildCompatActionArguments(action, payload, installDir, silent, force);
+        }
+
+        if (string.IsNullOrWhiteSpace(arguments))
+        {
+            return new CompatActionResult(
+                CompatActionOutcome.PayloadMissing,
+                null,
+                L10n.Text("未找到内置兼容层组件，请重新运行完整安装包或查看兼容层说明。"));
+        }
+
+        Process? proc = null;
         try
         {
-            var statePath = Path.Combine(InstallDir, "install-state.json");
-            if (File.Exists(statePath))
-                return new DateTimeOffset(File.GetLastWriteTimeUtc(statePath), TimeSpan.Zero);
-            var dllPath = Path.Combine(InstallDir, "TransferTargetShim.dll");
-            if (File.Exists(dllPath))
-                return new DateTimeOffset(File.GetLastWriteTimeUtc(dllPath), TimeSpan.Zero);
+            proc = Process.Start(new ProcessStartInfo
+            {
+                FileName = "powershell.exe",
+                Arguments = arguments,
+                Verb = "runas",
+                UseShellExecute = true,
+                WindowStyle = silent ? ProcessWindowStyle.Hidden : ProcessWindowStyle.Normal,
+            });
+            if (proc is null)
+            {
+                return new CompatActionResult(
+                    CompatActionOutcome.Failed,
+                    null,
+                    L10n.Text("无法启动管理员 PowerShell 执行兼容层操作。"));
+            }
+
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeoutCts.CancelAfter(ActionTimeout);
+            await proc.WaitForExitAsync(timeoutCts.Token);
+
+            if (proc.ExitCode == 0)
+            {
+                var weChatRunning = action is CompatLayerAction.Install or CompatLayerAction.Repair
+                    && IsWeChatRunning();
+                var okMessage = action switch
+                {
+                    CompatLayerAction.Uninstall => L10n.Text("兼容层已清理卸载，若微信正在运行请重启微信以刷新面板。"),
+                    CompatLayerAction.Repair when weChatRunning => L10n.Text("兼容层已修复完成；检测到微信正在运行，请彻底退出后重启微信即可看到入口。"),
+                    CompatLayerAction.Install when weChatRunning => L10n.Text("兼容层已安装完成；检测到微信正在运行，请彻底退出后重启微信即可看到入口。"),
+                    CompatLayerAction.Repair => L10n.Text("兼容层已修复完成，打开微信即可在「选择电脑中的应用」看到微信流。"),
+                    _ => L10n.Text("兼容层已安装完成，打开微信即可在「选择电脑中的应用」看到微信流。"),
+                };
+                return new CompatActionResult(CompatActionOutcome.Succeeded, 0, okMessage);
+            }
+
+            return new CompatActionResult(
+                CompatActionOutcome.Failed,
+                proc.ExitCode,
+                L10n.Format($"兼容层操作未能完成（退出码 {proc.ExitCode}），可稍后重试或导出诊断日志排查。"));
         }
-        catch { }
-        return null;
+        catch (Win32Exception ex) when (ex.NativeErrorCode == ErrorCancelled)
+        {
+            return new CompatActionResult(
+                CompatActionOutcome.CanceledByUser,
+                null,
+                L10n.Text("已取消管理员授权，未修改系统兼容层。"));
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new CompatActionResult(
+                CompatActionOutcome.Failed,
+                null,
+                L10n.Text("兼容层脚本执行超时，请稍后重新检测状态。"));
+        }
+        catch (Exception ex)
+        {
+            return new CompatActionResult(
+                CompatActionOutcome.Failed,
+                null,
+                L10n.Format($"执行兼容层操作失败：{ex.Message}"));
+        }
+        finally
+        {
+            proc?.Dispose();
+        }
     }
 
     /// <summary>
@@ -348,9 +795,9 @@ public static class CompatLayerStatus
     private static extern int RoGetActivationFactory(IntPtr activatableClassId, ref Guid iid, out IntPtr factory);
 
     /// <summary>
-    /// Interactive-launch prompt: offers 立即卸载 (UAC into the layer's own
-    /// uninstaller), 稍后, or 不再提醒 (persisted). Once per process, and
-    /// silent on background instances — a share must never pop UI.
+    /// Interactive-launch prompt: offers 立即卸载 (UAC into the bundled compat\
+    /// uninstaller, falling back to C:\Program Files\TransferTargetShim\Uninstall-CompatLayer.ps1),
+    /// 稍后, or 不再提醒 (persisted). Once per process, and silent on background instances.
     /// </summary>
     public static void PromptCleanupIfLeftover(Window owner)
     {
@@ -364,23 +811,23 @@ public static class CompatLayerStatus
             return;
         _promptShown = true;
 
-        var uninstaller = Path.Combine(InstallDir, "Uninstall-CompatLayer.ps1");
+        var uninstallArgs = ResolveUninstallArguments(silent: true);
         var dismissed = false;
-        if (File.Exists(uninstaller))
+        if (uninstallArgs is not null)
         {
             var answer = MessageBox.Show(owner,
                 L10n.Format($"检测到「选择电脑中的应用」兼容层的残留（{evidence}），而当前系统已内置该能力，残留会遮蔽系统实现。建议卸载。\n\n【是】立即卸载（会弹出管理员授权）\n【否】稍后提醒\n【取消】不再提醒"),
                 L10n.Text("兼容层需要清理"),
                 MessageBoxButton.YesNoCancel, MessageBoxImage.Warning);
             if (answer == MessageBoxResult.Yes)
-                LaunchUninstaller(uninstaller);
+                LaunchElevatedPowerShell(uninstallArgs);
             else if (answer == MessageBoxResult.Cancel)
                 dismissed = true;
         }
         else
         {
             var answer = MessageBox.Show(owner,
-                L10n.Format($"检测到「选择电脑中的应用」兼容层的残留（{evidence}），而当前系统已内置该能力，残留会遮蔽系统实现。请用管理员 PowerShell 运行兼容层分发包中的 Uninstall-CompatLayer.ps1 卸载。\n\n【确定】我知道了\n【取消】不再提醒"),
+                L10n.Format($"检测到「选择电脑中的应用」兼容层的残留（{evidence}），而当前系统已内置该能力，残留会遮蔽系统实现。请重新运行安装包或在「通用」设置页检查清理选项。\n\n【确定】我知道了\n【取消】不再提醒"),
                 L10n.Text("兼容层需要清理"),
                 MessageBoxButton.OKCancel, MessageBoxImage.Warning);
             if (answer == MessageBoxResult.Cancel)
@@ -393,16 +840,17 @@ public static class CompatLayerStatus
         }
     }
 
-    private static void LaunchUninstaller(string uninstaller)
+    private static void LaunchElevatedPowerShell(string arguments)
     {
         try
         {
             Process.Start(new ProcessStartInfo
             {
                 FileName = "powershell.exe",
-                Arguments = $"-NoProfile -ExecutionPolicy Bypass -File \"{uninstaller}\"",
+                Arguments = arguments,
                 Verb = "runas",
                 UseShellExecute = true,
+                WindowStyle = ProcessWindowStyle.Hidden,
             });
         }
         catch (Win32Exception)
