@@ -14,6 +14,8 @@ enum AutoPaste {
         case notInstalled(name: String)
         case notTrusted
         case didNotBecomeActive(name: String)
+        case inputNotFocused(name: String)
+        case pasteInterrupted(name: String)
         case eventCreationFailed
 
         var errorDescription: String? {
@@ -24,6 +26,10 @@ enum AutoPaste {
                 return L10n.text("WeChatBridge 还没有「辅助功能」权限，没法代你按 ⌘V。")
             case .didNotBecomeActive(let name):
                 return L10n.format("%@ 没有切到前台，已经放弃自动粘贴。", name)
+            case .inputNotFocused(let name):
+                return L10n.format("未能聚焦 %@ 的输入框，内容已在剪贴板，点击输入框按 ⌘V 即可。", name)
+            case .pasteInterrupted(let name):
+                return L10n.format("%@ 在粘贴时失去焦点，内容已在剪贴板，切回后按 ⌘V 即可。", name)
             case .eventCreationFailed:
                 return L10n.text("系统没有接受这次按键事件。")
             }
@@ -54,31 +60,49 @@ enum AutoPaste {
         applicationAt url: URL,
         bundleIdentifier: String,
         displayName: String,
-        plan: [PastePayload]
+        plan: [PastePayload],
+        requiresInputFocus: Bool = true
     ) async throws {
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
         configuration.addsToRecentItems = false
 
-        _ = try await NSWorkspace.shared.openApplication(at: url, configuration: configuration)
+        let running = try await NSWorkspace.shared.openApplication(at: url, configuration: configuration)
         let pid = NSRunningApplication
             .runningApplications(withBundleIdentifier: bundleIdentifier)
             .first?
-            .processIdentifier
+            .processIdentifier ?? running.processIdentifier
         // Raise the window the user last had focused before ⌘V goes anywhere
         // near it.
-        if let pid { restoreWindows(pid: pid) }
+        restoreWindows(pid: pid)
         try await waitUntilFrontmost(bundleIdentifier: bundleIdentifier, displayName: displayName)
         // A short settle after the app is frontmost, so the window has had a
         // turn of its own run loop to focus its input field.
         try? await Task.sleep(nanoseconds: 350_000_000)
-        // …and when it has not: see `focusTextInput`.
-        if let pid { focusTextInput(pid: pid) }
-        try? await Task.sleep(nanoseconds: focusSettle)
 
         guard isTrusted else { throw Failure.notTrusted }
+        guard !plan.isEmpty else { return }
+
+        if requiresInputFocus {
+            try await ensureTextInputFocused(
+                pid: pid,
+                bundleIdentifier: bundleIdentifier,
+                displayName: displayName
+            )
+            try? await Task.sleep(nanoseconds: focusSettle)
+        } else {
+            // Terminal-style apps (e.g. Ghostty, Alacritty) often render into a
+            // custom GPU view with no AXTextArea; best-effort focus if present,
+            // and still verify the app remains frontmost before pasting.
+            _ = tryFocusTextInputOnce(pid: pid)
+            try? await Task.sleep(nanoseconds: focusSettle)
+        }
+
         for (index, payload) in plan.enumerated() {
             if index > 0 { try? await Task.sleep(nanoseconds: betweenPastes) }
+            guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundleIdentifier else {
+                throw Failure.pasteInterrupted(name: displayName)
+            }
             guard FilePasteboard.write(payload) else { throw Failure.eventCreationFailed }
             try pressCommandV()
         }
@@ -127,40 +151,140 @@ enum AutoPaste {
         AXUIElementPerformAction(raise, kAXRaiseAction as CFString)
     }
 
-    /// Puts the keyboard into the target's own text field before ⌘V.
+    /// Ensures keyboard focus is inside an editable field of the target app
+    /// before pressing ⌘V, retrying briefly while Electron/WebView renderers
+    /// finish mounting their accessibility tree.
     ///
-    /// Activating an app restores *its* focus, not the field inside it. A
-    /// composer that was never clicked has its DOM focus on the page body, and
-    /// the ⌘V that follows is swallowed in silence — while the forward still
-    /// records 已送达, because the keystroke was posted and nothing threw.
+    /// Never silently swallows a focus failure: if no editable input can be
+    /// focused before the timeout, throws `Failure.inputNotFocused` so the
+    /// caller records `.failed` and notifies the user (keeping the clipboard
+    /// fallback intact) instead of falsely recording 「已送达」.
+    private static func ensureTextInputFocused(
+        pid: pid_t,
+        bundleIdentifier: String,
+        displayName: String,
+        timeout: TimeInterval = 2.0
+    ) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundleIdentifier else {
+                throw Failure.pasteInterrupted(name: displayName)
+            }
+            if tryFocusTextInputOnce(pid: pid) {
+                return
+            }
+            try? await Task.sleep(nanoseconds: 150_000_000)
+        }
+        throw Failure.inputNotFocused(name: displayName)
+    }
+
+    /// Single attempt to verify or move focus into the target's composer.
     ///
-    /// Measured 2026-09-20 on WeSight 1.0.8 (Electron 40, `ai.wesight.app`),
-    /// which is where this was found: 「发给 WeSight」 recorded 已送达 and left
-    /// the input box empty. Two ⌘V presses over the same file-URL pasteboard
-    /// told the two cases apart — window frontmost with nothing focused, the
-    /// accessibility tree was unchanged; composer clicked first, the same ⌘V
-    /// produced the attachment chip.
-    ///
-    /// Chromium keeps DOM focus across app switches, so a target last used in
-    /// its composer already works, and this only has to cover the one that was
-    /// not. Bottom-most editable element wins: all of these destinations are
-    /// chats and their composer is the input at the bottom of the window.
-    /// Nothing found is not a failure — the paste is attempted exactly as it
-    /// was before.
-    ///
-    /// ponytail: geometric guess, not a per-app selector. If a destination
-    /// grows a second text field below its composer, name that app's composer
-    /// role here instead.
-    private static func focusTextInput(pid: pid_t) {
-        guard isTrusted else { return }
+    /// Electron / Chromium apps often keep their DOM accessibility tree
+    /// unpopulated until `AXManualAccessibility` is set on the application
+    /// element. Once populated, we check if focus is already inside an editable
+    /// control; otherwise we find the bottom-most visible editable element and
+    /// focus it via AX attribute, AXPress, or a fallback click on its center.
+    private static func tryFocusTextInputOnce(pid: pid_t) -> Bool {
+        guard isTrusted else { return false }
         let application = AXUIElementCreateApplication(pid)
         // The same one-second leash `restoreWindows` uses.
         AXUIElementSetMessagingTimeout(application, 1)
+        // Opt Electron / Chromium / WebView apps into exposing their DOM AX tree.
+        _ = AXUIElementSetAttributeValue(application, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+
+        if isFocusedElementEditable(in: application) {
+            return true
+        }
+
         guard let window = focusedWindow(of: application),
-              let field = editableElements(in: window)
-                  .max(by: { $0.frame.maxY < $1.frame.maxY })?.element
-        else { return }
-        AXUIElementSetAttributeValue(field, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+              let candidate = editableElements(in: window)
+                  .max(by: { $0.frame.maxY < $1.frame.maxY })
+        else { return false }
+
+        if AXUIElementSetAttributeValue(candidate.element, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success,
+           isFocused(candidate.element, in: application) {
+            return true
+        }
+
+        if AXUIElementPerformAction(candidate.element, kAXPressAction as CFString) == .success,
+           isFocused(candidate.element, in: application) {
+            return true
+        }
+
+        // Last resort for WebView / Electron composers whose AXFocused setter
+        // is ignored: click the center of the visible composer rect.
+        if clickElementCenter(candidate.frame) {
+            usleep(80_000)
+            if isFocused(candidate.element, in: application) || isFocusedElementEditable(in: application) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func isFocusedElementEditable(in application: AXUIElement) -> Bool {
+        guard let raw = attribute(application, kAXFocusedUIElementAttribute),
+              CFGetTypeID(raw) == AXUIElementGetTypeID()
+        else { return false }
+        let focused = raw as! AXUIElement
+        return isEditableControl(focused)
+    }
+
+    private static func isFocused(_ element: AXUIElement, in application: AXUIElement) -> Bool {
+        if (attribute(element, kAXFocusedAttribute) as? Bool) == true {
+            return true
+        }
+        if let raw = attribute(application, kAXFocusedUIElementAttribute),
+           CFGetTypeID(raw) == AXUIElementGetTypeID() {
+            let focused = raw as! AXUIElement
+            if CFEqual(focused, element) || isEditableControl(focused) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func isEditableControl(_ element: AXUIElement) -> Bool {
+        guard (attribute(element, kAXEnabledAttribute) as? Bool) ?? true else { return false }
+        let role = attribute(element, kAXRoleAttribute) as? String
+        if role == kAXTextAreaRole || role == kAXTextFieldRole || role == kAXComboBoxRole {
+            return true
+        }
+        let subrole = attribute(element, kAXSubroleAttribute) as? String
+        if subrole == kAXSearchFieldSubrole {
+            return true
+        }
+        if (attribute(element, "AXEditable") as? Bool) == true {
+            return true
+        }
+        return false
+    }
+
+    private static func clickElementCenter(_ frame: CGRect) -> Bool {
+        guard frame.width > 4, frame.height > 4 else { return false }
+        let point = CGPoint(x: frame.midX, y: frame.midY)
+        let source = CGEventSource(stateID: .combinedSessionState)
+        guard
+            let down = CGEvent(
+                mouseEventSource: source,
+                mouseType: .leftMouseDown,
+                mouseCursorPosition: point,
+                mouseButton: .left
+            ),
+            let up = CGEvent(
+                mouseEventSource: source,
+                mouseType: .leftMouseUp,
+                mouseCursorPosition: point,
+                mouseButton: .left
+            )
+        else { return false }
+        down.setIntegerValueField(.mouseEventClickState, value: 1)
+        up.setIntegerValueField(.mouseEventClickState, value: 1)
+        down.post(tap: .cghidEventTap)
+        usleep(35_000)
+        up.post(tap: .cghidEventTap)
+        return true
     }
 
     /// The window the app itself calls key, or its first window for an app
@@ -183,12 +307,13 @@ enum AutoPaste {
         let frame: CGRect
     }
 
-    /// Every text area and text field in the window that would accept focus.
+    /// Every visible editable text area / text field in the window that would
+    /// accept focus.
     ///
-    /// Breadth-first with a cap: an app that answers slowly or not at all is
-    /// the ordinary case here, and `AXUIElementSetMessagingTimeout` only
-    /// bounds each individual call.
-    private static func editableElements(in root: AXUIElement, limit: Int = 600) -> [EditableElement] {
+    /// Breadth-first with a cap: Electron / WebView DOMs can be deep, so we
+    /// skip menu bars and allow up to 2,500 visited nodes while filtering out
+    /// hidden zero-sized elements.
+    private static func editableElements(in root: AXUIElement, limit: Int = 2_500) -> [EditableElement] {
         var queue = [root]
         var found: [EditableElement] = []
         var index = 0
@@ -196,10 +321,13 @@ enum AutoPaste {
             let element = queue[index]
             index += 1
             let role = attribute(element, kAXRoleAttribute) as? String
-            if role == kAXTextAreaRole || role == kAXTextFieldRole,
-               (attribute(element, kAXEnabledAttribute) as? Bool) ?? true,
-               isSettable(element, kAXFocusedAttribute),
-               let frame = frame(of: element) {
+            if role == kAXMenuBarRole || role == kAXMenuRole {
+                continue
+            }
+            if isEditableControl(element),
+               let frame = frame(of: element),
+               frame.width > 4, frame.height > 4,
+               isSettable(element, kAXFocusedAttribute) || role == kAXTextAreaRole || role == kAXTextFieldRole {
                 found.append(EditableElement(element: element, frame: frame))
             }
             queue.append(contentsOf: (attribute(element, kAXChildrenAttribute) as? [AXUIElement]) ?? [])

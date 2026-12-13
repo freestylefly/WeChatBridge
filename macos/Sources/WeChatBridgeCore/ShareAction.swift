@@ -193,12 +193,13 @@ public struct BatchIntent: Codable, Sendable, Hashable {
     public static let currentSchemaVersion = 1
 
     /// A forward is an immediate gesture. If WeChatBridge was not running and takes a
-    /// while to start that is fine, but an intent found hours later — because
-    /// the Mac was asleep, or the app never launched — must not suddenly paste
-    /// into whatever the user happens to have open. Those are recorded as
-    /// `expired` and nothing is done with the files, which is why the extension
-    /// also puts them on the clipboard before it exits.
-    public static let freshnessWindow: TimeInterval = 90
+    /// while to start (cold launch, queued batches, or brief system lag) that is
+    /// fine, but an intent found hours later — because the Mac was asleep, or the
+    /// app never launched — must not suddenly paste into whatever the user happens
+    /// to have open. Those are recorded as `expired` and nothing is done with the
+    /// files, which is why the extension also puts them on the clipboard before it
+    /// exits.
+    public static let freshnessWindow: TimeInterval = 180
 
     public let schemaVersion: Int
     public let action: ShareAction

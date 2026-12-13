@@ -66,11 +66,11 @@ final class ShareViewController: NSViewController {
         // in it has somewhere to leave its report.
         let inbox = try? Inbox.resolve()
         guard !sources.isEmpty else {
-            fail(InboxError.emptyShare, action: action, inbox: inbox, context: context)
+            await fail(InboxError.emptyShare, action: action, inbox: inbox, context: context)
             return
         }
         guard let inbox else {
-            fail(
+            await fail(
                 InboxError.containerUnavailable(identifier: AppGroup.identifier),
                 action: action,
                 inbox: nil,
@@ -88,7 +88,7 @@ final class ShareViewController: NSViewController {
         do {
             staging = try BatchStaging.create(in: inbox)
         } catch {
-            fail(error, action: action, inbox: inbox, context: context)
+            await fail(error, action: action, inbox: inbox, context: context)
             return
         }
 
@@ -96,7 +96,7 @@ final class ShareViewController: NSViewController {
         if action == .collect {
             try? Data().write(to: staging.directory.appendingPathComponent("collection-import"))
             InboxSignal.post()
-            launchContainingApp()
+            await launchContainingApp(timeout: 0.4)
         }
         var diagnostics: [AttachmentDiagnostic] = []
         var failure: Error?
@@ -131,7 +131,7 @@ final class ShareViewController: NSViewController {
         if let failure {
             staging.discard()
             DiagnosticsLog.record(record, in: inbox)
-            fail(failure, action: action, inbox: inbox, context: context)
+            await fail(failure, action: action, inbox: inbox, context: context)
             return
         }
 
@@ -160,12 +160,12 @@ final class ShareViewController: NSViewController {
             )
         } catch {
             staging.discard()
-            fail(error, action: action, inbox: inbox, context: context)
+            await fail(error, action: action, inbox: inbox, context: context)
             return
         }
 
-        // Order matters: the files are durable before anything is told about
-        // them, so every step below is an optimisation that may fail freely.
+        // Order matters: the files, manifest and intent are durable on disk
+        // before anything is told about them.
         DiagnosticsLog.record(record, in: inbox)
         inbox.pruneStaging()
 
@@ -174,17 +174,18 @@ final class ShareViewController: NSViewController {
         let urls = manifestItems.map { committed.appendingPathComponent($0.relativePath) }
         if action != .collect { FilePasteboard.write(urls) }
 
-        InboxSignal.post()
         // The clipboard entry is finished at this point and does not need the
-        // app for anything; the others do.
+        // app for anything; the others do. Wait (with a short cap) for Launch
+        // Services to accept/launch the containing app before completing the
+        // extension request so the extension is not torn down mid-XPC on a
+        // cold start.
         if action != .clipboard {
-            launchContainingApp()
+            await launchContainingApp(timeout: 1.5)
         }
+        InboxSignal.post()
 
-        // Straight away, and this is the one line that matters most here: the
-        // 700 ms sleep that used to sit above it existed only so the user could
-        // read a confirmation. There is no confirmation, so the sheet closes as
-        // soon as the files are durable.
+        // Complete once the files are durable and the host app launch/signal
+        // has been handed off to Launch Services.
         context.completeRequest(returningItems: nil, completionHandler: nil)
     }
 
@@ -248,7 +249,7 @@ final class ShareViewController: NSViewController {
         action: ShareAction,
         inbox: Inbox?,
         context: NSExtensionContext
-    ) {
+    ) async {
         let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         if let inbox {
             ShareFailure.record(
@@ -260,7 +261,8 @@ final class ShareViewController: NSViewController {
             // share to arrive.
             InboxSignal.post()
         }
-        launchContainingApp()
+        await launchContainingApp(timeout: 1.0)
+        if inbox != nil { InboxSignal.post() }
         context.cancelRequest(
             withError: NSError(
                 domain: "com.xiangming.wechatbridge.share",
@@ -270,23 +272,11 @@ final class ShareViewController: NSViewController {
         )
     }
 
-    /// Best effort, never a precondition.
-    ///
-    /// Apple does not promise that a share extension can start its containing
-    /// app, so this runs after the batch is already committed: if it is refused,
-    /// delayed, or the app is not installed where expected, the share is still
-    /// complete and the app picks the batch up on its next launch.
-    ///
-    /// Dispatched and not awaited. `openApplication` hands the request to Launch
-    /// Services and calls back when the app is *up*, which is a cold launch away
-    /// — and the host holds its share-sheet container open for as long as the
-    /// request is unfinished. Measured on the signed build (shots-r4/
-    /// no-extension-window.log): waiting kept the host's windows on screen
-    /// ~600 ms per share, of which the durable work is the first fraction.
-    /// Returning immediately still launches the app — measured cold, with WeChatBridge
-    /// not running — because the request is submitted before this returns, not
-    /// when the callback fires.
-    private static func launchContainingApp() {
+    /// Best effort, never a precondition, but awaited with a bounded timeout so
+    /// `completeRequest` does not tear down the extension process before Launch
+    /// Services finishes dispatching a cold launch of the containing app.
+    @MainActor
+    private static func launchContainingApp(timeout: TimeInterval = 1.5) async {
         guard let appURL = containingAppURL else { return }
 
         let configuration = NSWorkspace.OpenConfiguration()
@@ -302,7 +292,27 @@ final class ShareViewController: NSViewController {
         // actually comes to WeChatBridge.
         configuration.arguments = [LaunchArgument.background]
 
-        NSWorkspace.shared.openApplication(at: appURL, configuration: configuration)
+        let alreadyRunning = containingAppBundleIdentifier.map {
+            !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty
+        } ?? false
+        let effectiveTimeout = alreadyRunning ? min(timeout, 0.4) : timeout
+
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { @MainActor in
+                _ = try? await NSWorkspace.shared.openApplication(at: appURL, configuration: configuration)
+            }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: UInt64(max(0.1, effectiveTimeout) * 1_000_000_000))
+            }
+            await group.next()
+            group.cancelAll()
+        }
+    }
+
+    /// The containing app's bundle identifier, read from its own Info.plist so
+    /// we can tell whether a cold launch is needed.
+    private static var containingAppBundleIdentifier: String? {
+        containingAppURL.flatMap { Bundle(url: $0)?.bundleIdentifier }
     }
 
     /// `.../WeChatBridge.app/Contents/PlugIns/<name>.appex` — three levels up. Nil when

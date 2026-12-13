@@ -50,6 +50,10 @@ public struct ReadyBatch: Sendable, Hashable, Identifiable {
     /// A batch that is merely new to *this process* — every batch, after a
     /// relaunch — is not an arrival and must not replay a forward.
     public let isFirstSeen: Bool
+    /// True when an unconsumed `intent.json` is still sitting on disk for this
+    /// batch (for example after a crash between writing `state.json` and
+    /// consuming the intent on cold launch).
+    public let hasPendingIntent: Bool
 
     public init(
         id: UUID,
@@ -62,7 +66,8 @@ public struct ReadyBatch: Sendable, Hashable, Identifiable {
         chatName: String? = nil,
         sceneID: String? = nil,
         sceneName: String? = nil,
-        isFirstSeen: Bool
+        isFirstSeen: Bool,
+        hasPendingIntent: Bool = false
     ) {
         self.id = id
         self.directory = directory
@@ -75,6 +80,7 @@ public struct ReadyBatch: Sendable, Hashable, Identifiable {
         self.sceneID = sceneID
         self.sceneName = sceneName
         self.isFirstSeen = isFirstSeen
+        self.hasPendingIntent = hasPendingIntent
     }
 
     public var byteCount: Int64 { items.reduce(0) { $0 + $1.byteCount } }
@@ -175,6 +181,9 @@ public struct InboxReader {
             )
         }
         guard !items.isEmpty else { return nil }
+        let pendingIntent = fileManager.fileExists(
+            atPath: directory.appendingPathComponent(BatchIntent.fileName).path
+        )
         return ReadyBatch(
             id: manifest.batchID,
             directory: directory,
@@ -186,7 +195,8 @@ public struct InboxReader {
             chatName: state.chatName,
             sceneID: state.sceneID,
             sceneName: state.sceneName,
-            isFirstSeen: stored == nil && initializing
+            isFirstSeen: stored == nil && initializing,
+            hasPendingIntent: pendingIntent
         )
     }
 

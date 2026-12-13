@@ -166,11 +166,11 @@ final class AppModel: ObservableObject {
         }
 
         // `isFirstSeen` comes from `state.json` having had to be written, so it
-        // is true exactly once in the app's whole lifetime for a given batch —
-        // across relaunches, rescans and second windows. That is what a forward
-        // needs: replaying one hours later would paste into someone else's app.
+        // is true once in the app's lifetime for a given batch. Also check
+        // `hasPendingIntent` so a cold launch after an interrupted startup never
+        // strands an unconsumed `intent.json` on disk.
         var recorded = false
-        for batch in batches where batch.isFirstSeen {
+        for batch in batches where batch.isFirstSeen || batch.hasPendingIntent {
             recorded = announce(batch, reader: reader) || recorded
         }
         if recorded { publish(reader.loadBatches()) }

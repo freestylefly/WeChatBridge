@@ -9,8 +9,13 @@ import Foundation
 public enum InboxSignal {
     public static let didChange = Notification.Name("com.xiangming.wechatbridge.inbox.didChange")
 
-    /// iOS has no distributed notifications; the Darwin notify center is the
-    /// payload-free equivalent there, and it reaches across the app group too.
+    /// Posts a payload-free wakeup ping.
+    ///
+    /// On macOS we fire both `DistributedNotificationCenter` and the Darwin
+    /// notify center: distributed notifications can be delayed or dropped by
+    /// `distnoted` under load or right as a share extension tears down, while
+    /// Darwin notifications are kernel-mediated and reach across the app group
+    /// with minimal latency.
     public static func post() {
         #if os(macOS)
         DistributedNotificationCenter.default().postNotificationName(
@@ -19,7 +24,7 @@ public enum InboxSignal {
             userInfo: nil,
             deliverImmediately: true
         )
-        #else
+        #endif
         CFNotificationCenterPostNotification(
             CFNotificationCenterGetDarwinNotifyCenter(),
             CFNotificationName(didChange.rawValue as CFString),
@@ -27,6 +32,5 @@ public enum InboxSignal {
             nil,
             true
         )
-        #endif
     }
 }

@@ -416,8 +416,31 @@ final class ActionRunner {
         // path, and let its own tools unpack and inspect the file.
         let doubaoReadsLocalArchive = bundleIdentifier == ShareAction.doubao.targetBundleIdentifier
             && arrival.urls.contains { $0.pathExtension.lowercased() == "zip" }
+        // Codex cannot visually read images packed inside a ZIP archive. When a
+        // merged-forward ZIP contains images, unpack it to a stable working
+        // directory so Codex receives the transcript and image files directly.
+        let isCodexWithArchive = bundleIdentifier == ShareAction.codex.targetBundleIdentifier
+            && arrival.urls.contains { $0.pathExtension.lowercased() == "zip" }
+        let codexDelivery: CodexArchiveDelivery.Result?
+        if isCodexWithArchive {
+            let urls = arrival.urls
+            codexDelivery = await Task.detached(priority: .userInitiated) {
+                CodexArchiveDelivery.prepare(urls: urls)
+            }.value
+        } else {
+            codexDelivery = nil
+        }
+
         let pathOnly = configuredPathOnly || doubaoReadsLocalArchive
-        let promptURLs = doubaoReadsLocalArchive ? doubaoPathAliases(for: arrival.urls) : arrival.urls
+        let deliveryURLs: [URL]
+        if doubaoReadsLocalArchive {
+            deliveryURLs = doubaoPathAliases(for: arrival.urls)
+        } else if let codexDelivery, codexDelivery.didExpandArchiveWithImages {
+            deliveryURLs = codexDelivery.urls
+        } else {
+            deliveryURLs = arrival.urls
+        }
+
         let agent = AgentID.matching(bundleIdentifier: bundleIdentifier)
         let scenePrompt: String? = context.scene.flatMap { scene -> String? in
             if let agent, !scene.compatibleAgents.contains(agent) {
@@ -432,16 +455,23 @@ final class ActionRunner {
                     : skills.promptContext(agent: agent)
             )
         }
-        let prompt = doubaoReadsLocalArchive
-            ? [
+        let prompt: String?
+        if doubaoReadsLocalArchive {
+            prompt = [
                 L10n.text("请直接读取并解压以下本机文件，使用其中的内容完成场景要求。"),
                 scenePrompt,
             ].compactMap { $0 }.joined(separator: "\n\n")
-            : scenePrompt
+        } else if let codexAddition = codexDelivery?.promptAddition {
+            prompt = [codexAddition, scenePrompt]
+                .compactMap { $0 }
+                .joined(separator: "\n\n")
+        } else {
+            prompt = scenePrompt
+        }
         // The prompt, if 入口 attaches one: a first ⌘V before the files, or
         // folded into the one line a terminal gets. See `PastePlan`.
         let plan = PastePlan.make(
-            urls: promptURLs,
+            urls: deliveryURLs,
             pathOnly: pathOnly,
             prompt: prompt
         )
@@ -466,6 +496,7 @@ final class ActionRunner {
             return
         }
 
+        let requiresInputFocus = !ForwardTargets.terminalBundleIdentifiers.contains(bundleIdentifier)
         do {
             if action == .doubao, !pathOnly {
                 // Doubao accepts pasted text but ignores file URLs on the
@@ -478,7 +509,8 @@ final class ActionRunner {
                     applicationAt: applicationURL,
                     bundleIdentifier: bundleIdentifier,
                     displayName: name,
-                    plan: promptOnly
+                    plan: promptOnly,
+                    requiresInputFocus: requiresInputFocus
                 )
                 try await DoubaoAttachment.attach(urls: arrival.urls)
             } else {
@@ -486,7 +518,8 @@ final class ActionRunner {
                     applicationAt: applicationURL,
                     bundleIdentifier: bundleIdentifier,
                     displayName: name,
-                    plan: plan
+                    plan: plan,
+                    requiresInputFocus: requiresInputFocus
                 )
             }
             model.recordDelivery(
@@ -592,5 +625,10 @@ final class ActionRunner {
         // aimed at, and 「未送达」 with no destination is half a record.
         model.recordFailure(message, urls: arrival.urls, targetName: arrival.target?.displayName)
         toast.show(message, symbol: "exclamationmark.triangle.fill", tone: .warning, action: action)
+        if !NSApp.isActive {
+            let notifier = self.notifier
+            let title = L10n.text("转发未自动粘贴")
+            Task { await notifier.notifyFailure(title: title, body: message) }
+        }
     }
 }
