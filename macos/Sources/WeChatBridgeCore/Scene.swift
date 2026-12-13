@@ -556,7 +556,7 @@ public enum GroupName {
     private static let leadingNoiseRegex = try! NSRegularExpression(
         pattern: #"^(?:[🔕🔇🔔🔈🔊🔴🆕●•]\s*|\[\s*(?:免打扰|消息免打扰|置顶)\s*\]\s*)+"#
     )
-    private static let whitespaceRegex = try! NSRegularExpression(pattern: #"[\s\u{3000}]+"#)
+    private static let whitespaceRegex = try! NSRegularExpression(pattern: #"[\s\u3000]+"#)
 
     /// Cleans a WeChat group/chat display name for stable display and filenames:
     /// strips trailing member counts like `(128)` / `（128）`, mute/unread

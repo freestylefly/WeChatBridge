@@ -47,10 +47,9 @@ public enum WeChatNativeArchive {
     public static func referencedFileAttachments(in text: String) -> [String] {
         let normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
         let fullRange = NSRange(normalized.startIndex..<normalized.endIndex, in: normalized)
-        var seen = Set<String>()
-        var result: [String] = []
+        var hits: [(location: Int, name: String)] = []
 
-        func record(_ raw: String) {
+        func record(_ raw: String, at location: Int) {
             let trimmed = raw
                 .trimmingCharacters(in: .whitespacesAndNewlines)
                 .precomposedStringWithCanonicalMapping
@@ -58,15 +57,12 @@ public enum WeChatNativeArchive {
             let basename = (trimmed as NSString).lastPathComponent
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             guard !basename.isEmpty, !(basename as NSString).pathExtension.isEmpty else { return }
-            let key = basename.lowercased()
-            if seen.insert(key).inserted {
-                result.append(basename)
-            }
+            hits.append((location, basename))
         }
 
         for match in fileTagRegex.matches(in: normalized, range: fullRange) {
             guard let range = Range(match.range(at: 1), in: normalized) else { continue }
-            record(String(normalized[range]))
+            record(String(normalized[range]), at: match.range.location)
         }
 
         for match in xmlTitleRegex.matches(in: normalized, range: fullRange) {
@@ -74,19 +70,30 @@ public enum WeChatNativeArchive {
             let candidate = String(normalized[range]).trimmingCharacters(in: .whitespacesAndNewlines)
             let ext = (candidate as NSString).pathExtension.lowercased()
             if documentExtensions.contains(ext) {
-                record(candidate)
+                record(candidate, at: match.range.location)
             }
         }
 
+        var lineOffset = 0
         for line in normalized.components(separatedBy: "\n") {
+            let lineUTF16Count = (line as NSString).length
             let loweredLine = line.lowercased()
-            if loweredLine.contains("http://") || loweredLine.contains("https://") || loweredLine.contains("www.") {
-                continue
+            if !loweredLine.contains("http://") && !loweredLine.contains("https://") && !loweredLine.contains("www.") {
+                let lineRange = NSRange(line.startIndex..<line.endIndex, in: line)
+                for match in inlineDocumentRegex.matches(in: line, range: lineRange) {
+                    guard let range = Range(match.range(at: 1), in: line) else { continue }
+                    record(String(line[range]), at: lineOffset + match.range.location)
+                }
             }
-            let lineRange = NSRange(line.startIndex..<line.endIndex, in: line)
-            for match in inlineDocumentRegex.matches(in: line, range: lineRange) {
-                guard let range = Range(match.range(at: 1), in: line) else { continue }
-                record(String(line[range]))
+            lineOffset += lineUTF16Count + 1
+        }
+
+        var seen = Set<String>()
+        var result: [String] = []
+        for hit in hits.sorted(by: { $0.location < $1.location }) {
+            let key = hit.name.lowercased()
+            if seen.insert(key).inserted {
+                result.append(hit.name)
             }
         }
 

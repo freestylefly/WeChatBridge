@@ -205,7 +205,7 @@ final class AppModel: ObservableObject {
                     capturesGroupName: true
                 )
             )
-            return false
+            return true
         case .expired(let intent):
             // Only a paste can go stale. A copy was finished by the extension
             // itself, however long ago — only an older extension build writes

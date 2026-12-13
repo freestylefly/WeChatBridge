@@ -7,11 +7,11 @@ final class AttachmentImporterTests: XCTestCase {
     private var sandbox: TemporaryInbox!
 
     override func setUpWithError() throws {
-        sandbox = try TemporaryInbox()
+        sandbox = TemporaryInbox()
     }
 
     override func tearDownWithError() throws {
-        sandbox?.cleanUp()
+        sandbox?.tearDown()
     }
 
     func testImportsWebURLAsMarkdownFile() async throws {

@@ -90,7 +90,8 @@ final class ShareEntryAvailabilityTests: XCTestCase {
         }
 
         XCTAssertEqual(states[.codex], .disabled)
-        XCTAssertTrue(commands.contains { $0.0 == ShareEntryProbe.pluginkitPath && $0.1 == ["-a", appex.path] })
+        let expectedAppexPath = discovered[0].path
+        XCTAssertTrue(commands.contains { $0.0 == ShareEntryProbe.pluginkitPath && $0.1 == ["-a", expectedAppexPath] })
         XCTAssertTrue(commands.contains { $0.0 == ShareEntryProbe.lsregisterPath && $0.1 == ["-f", appURL.path] })
     }
 
