@@ -141,6 +141,31 @@ final class ObsidianNoteTests: XCTestCase {
         XCTAssertTrue(note.contains("未能从原始归档中解析聊天文本"))
     }
 
+    func testRendersFallbackBodyAndEmbeddedImageForNonArchiveFavorites() {
+        let textNote = ObsidianNote.render(
+            title: "收藏文章",
+            chatName: nil,
+            sceneName: nil,
+            createdAt: Date(timeIntervalSince1970: 0),
+            transcript: nil,
+            archiveName: "收藏文章.md",
+            fallbackBody: "# 收藏文章\n\nhttps://example.com"
+        )
+        XCTAssertTrue(textNote.contains("https://example.com"))
+        XCTAssertFalse(textNote.contains("原始 ZIP 已保留"))
+
+        let imageNote = ObsidianNote.render(
+            title: "收藏截图",
+            chatName: nil,
+            sceneName: nil,
+            createdAt: Date(timeIntervalSince1970: 0),
+            transcript: nil,
+            archiveName: "收藏截图.png"
+        )
+        XCTAssertTrue(imageNote.contains("![[附件/收藏截图.png]]"))
+        XCTAssertFalse(imageNote.contains("原始 ZIP 已保留"))
+    }
+
     func testMergeKeepsOneNoteAndAppendsOnlyNewMessages() throws {
         let zone = TimeZone(secondsFromGMT: 0)!
         func transcript(_ body: String) throws -> WeChatNativeArchive.Transcript {

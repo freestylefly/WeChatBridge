@@ -8,6 +8,12 @@ public enum LoadStrategy: String, Codable, Sendable {
     case fileRepresentation
     /// `loadObject(ofClass: NSURL.self)` — the provider only offered a file URL.
     case fileURL
+    /// Non-file web URL (`public.url`), materialized as a Markdown link file.
+    case webURL
+    /// Text, HTML, or WebArchive content, loaded via file/data/item representation.
+    case textData
+    /// Image content (`public.image` / `public.png` / `public.jpeg`, etc.), loaded via file/data/item representation.
+    case imageData
 }
 
 public struct ManifestItem: Codable, Sendable, Hashable, Identifiable {

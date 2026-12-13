@@ -104,6 +104,15 @@ public enum KnowledgeDelivery {
                 transcript: transcript,
                 archiveName: url.lastPathComponent
             )
+            let fallbackBody: String?
+            if transcript == nil,
+               isInlineTextFile(url),
+               let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !text.isEmpty {
+                fallbackBody = text
+            } else {
+                fallbackBody = nil
+            }
             let markdown = ObsidianNote.render(
                 title: title,
                 chatName: chatName,
@@ -111,7 +120,8 @@ public enum KnowledgeDelivery {
                 createdAt: Date(),
                 transcript: transcript,
                 archiveName: archive.lastPathComponent,
-                attachments: media
+                attachments: media,
+                fallbackBody: fallbackBody
             )
             let preferred = root.appendingPathComponent(DisplayName.sanitize(title) + ".md")
             if let transcript,
@@ -168,6 +178,15 @@ public enum KnowledgeDelivery {
             return result
         } catch {
             return [:]
+        }
+    }
+
+    private static func isInlineTextFile(_ url: URL) -> Bool {
+        switch url.pathExtension.lowercased() {
+        case "md", "markdown", "txt":
+            return true
+        default:
+            return false
         }
     }
 

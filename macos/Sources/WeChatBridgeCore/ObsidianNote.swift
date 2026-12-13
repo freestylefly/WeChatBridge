@@ -42,6 +42,7 @@ public enum ObsidianNote {
         transcript: WeChatNativeArchive.Transcript?,
         archiveName: String,
         attachments: [String: String] = [:],
+        fallbackBody: String? = nil,
         timeZone: TimeZone = .current
     ) -> String {
         let formatter = DateFormatter()
@@ -86,6 +87,12 @@ public enum ObsidianNote {
                 lines.append("")
                 lines.append(transcript.body)
             }
+        } else if let fallbackBody, !fallbackBody.isEmpty {
+            lines.append("")
+            lines.append(fallbackBody)
+        } else if isEmbeddableAttachment(archiveName) {
+            lines.append("")
+            lines.append(attachmentLink(archiveName))
         } else {
             lines.append("")
             lines.append("未能从原始归档中解析聊天文本。原始 ZIP 已保留，可在附件中打开。")
@@ -211,6 +218,14 @@ public enum ObsidianNote {
         return result
     }
 
+    private static func isEmbeddableAttachment(_ name: String) -> Bool {
+        guard let type = UTType(filenameExtension: (name as NSString).pathExtension) else {
+            return false
+        }
+        return type.conforms(to: .image) || type.conforms(to: .movie)
+            || type.conforms(to: .audio) || type.conforms(to: .pdf)
+    }
+
     private static func attachmentLink(_ name: String) -> String {
         let path = "附件/\(name)"
             .replacingOccurrences(of: "\\", with: "\\\\")
@@ -219,9 +234,7 @@ public enum ObsidianNote {
             .replacingOccurrences(of: "#", with: "\\#")
             .replacingOccurrences(of: "^", with: "\\^")
             .replacingOccurrences(of: "|", with: "\\|")
-        guard let type = UTType(filenameExtension: (name as NSString).pathExtension),
-              type.conforms(to: .image) || type.conforms(to: .movie) ||
-              type.conforms(to: .audio) || type.conforms(to: .pdf) else {
+        guard isEmbeddableAttachment(name) else {
             return "[[\(path)]]"
         }
         return "![[\(path)]]"

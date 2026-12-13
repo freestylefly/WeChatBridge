@@ -190,18 +190,47 @@ final class ShareViewController: NSViewController {
 
     /// Both levels are arrays: one share can carry several `NSExtensionItem`s,
     /// each with several attachments. Indices preserve the host's order.
+    ///
+    /// WeChat Favorites (and some macOS apps) may deliver a text note via
+    /// `NSExtensionItem.attributedContentText` without populating `attachments`,
+    /// or put the article title in `attributedTitle` while leaving
+    /// `NSItemProvider.suggestedName` nil. Both are preserved here.
     static func flatten(inputItems: [Any]) -> [AttachmentSource] {
         var sources: [AttachmentSource] = []
         for (itemIndex, raw) in inputItems.enumerated() {
             guard let item = raw as? NSExtensionItem else { continue }
-            for (attachmentIndex, provider) in (item.attachments ?? []).enumerated() {
-                sources.append(
-                    AttachmentSource(
-                        provider: provider,
-                        itemIndex: itemIndex,
-                        attachmentIndex: attachmentIndex
+            let title = item.attributedTitle?.string.trimmingCharacters(in: .whitespacesAndNewlines)
+            let fallbackTitle = (title?.isEmpty == false) ? title : nil
+            let attachments = item.attachments ?? []
+
+            if !attachments.isEmpty {
+                for (attachmentIndex, provider) in attachments.enumerated() {
+                    sources.append(
+                        AttachmentSource(
+                            provider: provider,
+                            itemIndex: itemIndex,
+                            attachmentIndex: attachmentIndex,
+                            fallbackTitle: fallbackTitle
+                        )
                     )
-                )
+                }
+            } else {
+                let body = item.attributedContentText?.string.trimmingCharacters(in: .whitespacesAndNewlines)
+                let text = (body?.isEmpty == false) ? body : fallbackTitle
+                if let text {
+                    let provider = NSItemProvider(object: text as NSString)
+                    if let fallbackTitle {
+                        provider.suggestedName = fallbackTitle
+                    }
+                    sources.append(
+                        AttachmentSource(
+                            provider: provider,
+                            itemIndex: itemIndex,
+                            attachmentIndex: 0,
+                            fallbackTitle: fallbackTitle
+                        )
+                    )
+                }
             }
         }
         return sources
