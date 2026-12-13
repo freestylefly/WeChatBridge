@@ -12,59 +12,76 @@ namespace ttshim
 
     static const wchar_t* InboxEventName = L"Local\\WeChatBridge.Windows.InboxChanged";
 
-    static std::wstring InboxRoot()
+    static std::wstring LocalAppData()
     {
         PWSTR local = nullptr;
         if (FAILED(::SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local)) || !local) return {};
         std::wstring result = local;
         ::CoTaskMemFree(local);
-        return result + L"\\WeChatBridge\\Inbox";
+        return result;
     }
 
-    static std::wstring GuidString(GUID const& g, bool braces)
+    static std::wstring InboxRoot()
     {
-        wchar_t buf[48]{};
-        swprintf_s(buf, braces ? L"{%08X-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X}"
-            : L"%08x-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x",
+        auto local = LocalAppData();
+        return local.empty() ? std::wstring{} : local + L"\\WeChatBridge\\Inbox";
+    }
+
+    // A fresh GUID in bare lowercase D format — what the app's DirectoryFor() and Guid parsing expect.
+    static std::wstring NewGuid()
+    {
+        GUID g{};
+        ::CoCreateGuid(&g);
+        wchar_t buf[40]{};
+        swprintf_s(buf, L"%08x-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x",
             g.Data1, g.Data2, g.Data3,
             g.Data4[0], g.Data4[1], g.Data4[2], g.Data4[3],
             g.Data4[4], g.Data4[5], g.Data4[6], g.Data4[7]);
         return buf;
     }
 
-    static void JsonEscape(std::wstring const& in, std::string& out)
+    static std::string WideToUtf8(std::wstring const& s)
     {
+        int n = ::WideCharToMultiByte(CP_UTF8, 0, s.c_str(), -1, nullptr, 0, nullptr, nullptr);
+        if (n <= 1) return {};
+        std::string out(n - 1, 0);
+        ::WideCharToMultiByte(CP_UTF8, 0, s.c_str(), -1, out.data(), n, nullptr, nullptr);
+        return out;
+    }
+
+    // A quoted JSON string in UTF-8. Escaping happens on the UTF-16 text and
+    // the encoding in one WideCharToMultiByte pass, so surrogate pairs (emoji
+    // in file names) become valid 4-byte UTF-8 rather than two broken halves.
+    static std::string JsonString(std::wstring const& in)
+    {
+        std::wstring out = L"\"";
         for (wchar_t wc : in)
         {
             switch (wc)
             {
-            case L'"': out += "\\\""; break;
-            case L'\\': out += "\\\\"; break;
-            case L'\b': out += "\\b"; break;
-            case L'\f': out += "\\f"; break;
-            case L'\n': out += "\\n"; break;
-            case L'\r': out += "\\r"; break;
-            case L'\t': out += "\\t"; break;
+            case L'"': out += L"\\\""; break;
+            case L'\\': out += L"\\\\"; break;
+            case L'\b': out += L"\\b"; break;
+            case L'\f': out += L"\\f"; break;
+            case L'\n': out += L"\\n"; break;
+            case L'\r': out += L"\\r"; break;
+            case L'\t': out += L"\\t"; break;
             default:
-                if (wc < 0x20) { char b[8]; sprintf_s(b, "\\u%04x", wc); out += b; }
+                if (wc < 0x20)
+                {
+                    wchar_t b[8]{};
+                    swprintf_s(b, L"\\u%04x", static_cast<unsigned>(wc));
+                    out += b;
+                }
                 else
                 {
-                    char utf8[4]{}; int n = 0;
-                    if (wc < 0x80) utf8[n++] = static_cast<char>(wc);
-                    else if (wc < 0x800) { utf8[n++] = static_cast<char>(0xC0 | (wc >> 6)); utf8[n++] = static_cast<char>(0x80 | (wc & 0x3F)); }
-                    else { utf8[n++] = static_cast<char>(0xE0 | (wc >> 12)); utf8[n++] = static_cast<char>(0x80 | ((wc >> 6) & 0x3F)); utf8[n++] = static_cast<char>(0x80 | (wc & 0x3F)); }
-                    out.append(utf8, n);
+                    out += wc;
                 }
+                break;
             }
         }
-    }
-
-    static std::string JsonString(std::wstring const& s)
-    {
-        std::string out = "\"";
-        JsonEscape(s, out);
-        out += "\"";
-        return out;
+        out += L"\"";
+        return WideToUtf8(out);
     }
 
     static std::wstring SanitizeName(std::wstring name)
@@ -94,46 +111,6 @@ namespace ttshim
 
     static const wchar_t* PipePath = L"\\\\.\\pipe\\WeChatBridge.ShareTarget.Pipe";
 
-    static std::wstring ToUtf8JsonEscape(std::wstring const& in)
-    {
-        std::wstring out = L"\"";
-        for (wchar_t wc : in)
-        {
-            switch (wc)
-            {
-            case L'"': out += L"\\\""; break;
-            case L'\\': out += L"\\\\"; break;
-            case L'\b': out += L"\\b"; break;
-            case L'\f': out += L"\\f"; break;
-            case L'\n': out += L"\\n"; break;
-            case L'\r': out += L"\\r"; break;
-            case L'\t': out += L"\\t"; break;
-            default:
-                if (wc < 0x20)
-                {
-                    wchar_t b[8]{};
-                    swprintf_s(b, L"\\u%04x", static_cast<unsigned>(wc));
-                    out += b;
-                }
-                else
-                {
-                    out += wc;
-                }
-                break;
-            }
-        }
-        out += L"\"";
-        return out;
-    }
-
-    static std::string WideToUtf8(std::wstring const& s)
-    {
-        int n = ::WideCharToMultiByte(CP_UTF8, 0, s.c_str(), -1, nullptr, 0, nullptr, nullptr);
-        std::string out(n - 1, 0);
-        ::WideCharToMultiByte(CP_UTF8, 0, s.c_str(), -1, out.data(), n, nullptr, nullptr);
-        return out;
-    }
-
     static std::wstring ReadHkcuInstallRoot()
     {
         static constexpr wchar_t const* valueNames[] = { L"InstallDir", L"InstallLocation", L"InstallFolder", L"AppDir" };
@@ -159,86 +136,59 @@ namespace ttshim
         return result;
     }
 
+    static void PushUnique(std::vector<std::wstring>& list, std::wstring const& p)
+    {
+        if (p.empty()) return;
+        for (auto const& existing : list)
+        {
+            if (::CompareStringOrdinal(existing.c_str(), -1, p.c_str(), -1, TRUE) == CSTR_EQUAL)
+                return;
+        }
+        list.push_back(p);
+    }
+
+    // Every directory a WeChatBridge install can live in, best first — shared
+    // by the helper and main-app lookups:
+    // 1) PackageManager EffectiveExternalPath / EffectivePath of the invoked
+    //    package, then of any WeChatBridge package (supports non-C: installs!)
+    // 2) HKCU\Software\WeChatBridge InstallDir/InstallLocation (aligned with installer & B-04)
+    // 3) The default LocalAppData layout
+    static std::vector<std::wstring> InstallRoots(std::wstring const& aumid)
+    {
+        std::vector<std::wstring> roots;
+        for (auto const& root : FindPackageExternalRoots(aumid))
+            PushUnique(roots, root);
+        if (!aumid.empty())
+        {
+            for (auto const& root : FindPackageExternalRoots(L""))
+                PushUnique(roots, root);
+        }
+        PushUnique(roots, ReadHkcuInstallRoot());
+        if (auto local = LocalAppData(); !local.empty())
+            PushUnique(roots, local + L"\\WeChatBridge\\App");
+        return roots;
+    }
+
     static std::vector<std::wstring> MainAppExeCandidates(std::wstring const& aumid)
     {
         std::vector<std::wstring> found;
-        auto pushUnique = [&](std::wstring const& p)
-        {
-            if (p.empty()) return;
-            for (auto const& existing : found)
-            {
-                if (::CompareStringOrdinal(existing.c_str(), -1, p.c_str(), -1, TRUE) == CSTR_EQUAL)
-                    return;
-            }
-            found.push_back(p);
-        };
-        for (auto const& root : FindPackageExternalRoots(aumid))
-            pushUnique(root + L"\\WeChatBridge.Windows.exe");
-        if (!aumid.empty())
-        {
-            for (auto const& root : FindPackageExternalRoots(L""))
-                pushUnique(root + L"\\WeChatBridge.Windows.exe");
-        }
-        if (auto regRoot = ReadHkcuInstallRoot(); !regRoot.empty())
-            pushUnique(regRoot + L"\\WeChatBridge.Windows.exe");
-        PWSTR local = nullptr;
-        if (SUCCEEDED(::SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local)) && local)
-        {
-            std::wstring base = local;
-            ::CoTaskMemFree(local);
-            pushUnique(base + L"\\WeChatBridge\\App\\WeChatBridge.Windows.exe");
-        }
+        for (auto const& root : InstallRoots(aumid))
+            PushUnique(found, root + L"\\WeChatBridge.Windows.exe");
         return found;
     }
 
-    // Candidate install locations for the share helper:
-    // 1) PackageManager EffectiveExternalPath / EffectivePath (supports non-C: installs!)
-    // 2) HKCU\Software\WeChatBridge InstallDir/InstallLocation (aligned with installer & B-04)
-    // 3) Legacy LocalAppData default path
-    // 4) WindowsApps view
+    // Each install root (plus the WindowsApps view) in both layouts: the
+    // single-directory one and the older share-target\ subfolder.
     static std::vector<std::wstring> HelperExeCandidates(std::wstring const& aumid)
     {
         std::vector<std::wstring> found;
-        auto pushUnique = [&](std::wstring const& p)
+        auto pushBoth = [&](std::wstring const& root)
         {
-            if (p.empty()) return;
-            for (auto const& existing : found)
-            {
-                if (::CompareStringOrdinal(existing.c_str(), -1, p.c_str(), -1, TRUE) == CSTR_EQUAL)
-                    return;
-            }
-            found.push_back(p);
+            PushUnique(found, root + L"\\WeChatBridge.ShareTarget.exe");
+            PushUnique(found, root + L"\\share-target\\WeChatBridge.ShareTarget.exe");
         };
-
-        for (auto const& root : FindPackageExternalRoots(aumid))
-        {
-            pushUnique(root + L"\\WeChatBridge.ShareTarget.exe");
-            pushUnique(root + L"\\share-target\\WeChatBridge.ShareTarget.exe");
-        }
-        if (!aumid.empty())
-        {
-            for (auto const& root : FindPackageExternalRoots(L""))
-            {
-                pushUnique(root + L"\\WeChatBridge.ShareTarget.exe");
-                pushUnique(root + L"\\share-target\\WeChatBridge.ShareTarget.exe");
-            }
-        }
-        if (auto regRoot = ReadHkcuInstallRoot(); !regRoot.empty())
-        {
-            pushUnique(regRoot + L"\\WeChatBridge.ShareTarget.exe");
-            pushUnique(regRoot + L"\\share-target\\WeChatBridge.ShareTarget.exe");
-        }
-
-        PWSTR local = nullptr;
-        if (SUCCEEDED(::SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local)) && local)
-        {
-            std::wstring base = local;
-            ::CoTaskMemFree(local);
-            pushUnique(base + L"\\WeChatBridge\\App\\WeChatBridge.ShareTarget.exe");
-            // Installs predating the single-directory layout kept the helper
-            // under share-target\ — probe that too.
-            pushUnique(base + L"\\WeChatBridge\\App\\share-target\\WeChatBridge.ShareTarget.exe");
-        }
+        for (auto const& root : InstallRoots(aumid))
+            pushBoth(root);
         constexpr const wchar_t* apps = L"C:\\Program Files\\WindowsApps\\WeChatBridge.Windows.ShareTarget_*";
         WIN32_FIND_DATAW fd{};
         winrt::file_handle f{ ::FindFirstFileW(apps, &fd) };
@@ -247,11 +197,7 @@ namespace ttshim
             do
             {
                 if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
-                {
-                    auto packageRoot = std::wstring(L"C:\\Program Files\\WindowsApps\\") + fd.cFileName;
-                    pushUnique(packageRoot + L"\\WeChatBridge.ShareTarget.exe");
-                    pushUnique(packageRoot + L"\\share-target\\WeChatBridge.ShareTarget.exe");
-                }
+                    pushBoth(std::wstring(L"C:\\Program Files\\WindowsApps\\") + fd.cFileName);
             } while (::FindNextFileW(f.get(), &fd));
         }
         return found;
@@ -286,9 +232,11 @@ namespace ttshim
             errorMessage = L"share helper executable not found";
             return false;
         }
-        for (int i = 0; i < 60; i++)
+        // Same ~6 s budget as before, polled finely so the share is not held
+        // back up to 100 ms after the pipe opens.
+        for (int i = 0; i < 240; i++)
         {
-            ::Sleep(100);
+            ::Sleep(25);
             if (PipeServerUp()) return true;
         }
         errorMessage = L"share helper did not come up";
@@ -299,7 +247,7 @@ namespace ttshim
     {
         for (int i = 0; i < 100; i++)
         {
-            winrt::file_handle h{ ::CreateFileW(PipePath, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr) };
+            winrt::file_handle h{ ::CreateFileW(PipePath, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr) };
             if (h) return h;
             auto err = ::GetLastError();
             if (err == ERROR_PIPE_BUSY) { ::WaitNamedPipeW(PipePath, 200); continue; }
@@ -309,67 +257,91 @@ namespace ttshim
         return {};
     }
 
+    // One overlapped read or write on the pipe: completes the moment the peer
+    // does, yet a dead keeper cannot pin this thread past the timeout.
+    static bool PipeIo(HANDLE pipe, bool write, void* buffer, DWORD size, DWORD timeoutMs, DWORD& transferred)
+    {
+        transferred = 0;
+        winrt::handle done{ ::CreateEventW(nullptr, TRUE, FALSE, nullptr) };
+        if (!done) return false;
+        OVERLAPPED ov{};
+        ov.hEvent = done.get();
+        BOOL started = write ? ::WriteFile(pipe, buffer, size, nullptr, &ov) : ::ReadFile(pipe, buffer, size, nullptr, &ov);
+        if (!started && ::GetLastError() != ERROR_IO_PENDING) return false;
+        if (::WaitForSingleObject(done.get(), timeoutMs) != WAIT_OBJECT_0)
+        {
+            ::CancelIoEx(pipe, &ov);
+            ::GetOverlappedResult(pipe, &ov, &transferred, TRUE); // ov must outlive the cancelled I/O
+            return false;
+        }
+        return ::GetOverlappedResult(pipe, &ov, &transferred, FALSE) && transferred > 0;
+    }
+
+    std::vector<SharedFile> ReadSharedFiles(DataPackageView const& view)
+    {
+        std::vector<SharedFile> files;
+        auto items = view.GetStorageItemsAsync().get();
+        for (uint32_t i = 0; i < items.Size(); i++)
+        {
+            auto file = items.GetAt(i).try_as<wstorage::StorageFile>();
+            if (!file) continue;
+            auto path = std::wstring(file.Path());
+            if (path.empty() || (::GetFileAttributesW(path.c_str()) & FILE_ATTRIBUTE_DIRECTORY)) continue;
+            files.push_back({ path, std::wstring(file.Name()), std::wstring(file.ContentType()), i });
+        }
+        return files;
+    }
+
     // Forward the share through the resident share helper's named pipe — the same
     // protocol WeChatBridge.ShareTarget.exe stubs use. The keeper shows the real
     // entry picker and commits the batch itself.
-    HRESULT PipeShareToWeChatBridge(DataPackageView const& view, std::wstring& errorMessage)
-    {
-        return PipeShareToWeChatBridge(view, L"", errorMessage);
-    }
-
-    HRESULT PipeShareToWeChatBridge(DataPackageView const& view, std::wstring const& aumid, std::wstring& errorMessage)
+    HRESULT PipeShareToWeChatBridge(std::vector<SharedFile> const& files, std::wstring const& aumid, std::wstring& errorMessage)
     {
         try
         {
-            if (!view) { errorMessage = L"empty data package"; return E_INVALIDARG; }
-            auto items = view.GetStorageItemsAsync().get();
-            if (items.Size() == 0) { errorMessage = L"no storage items"; return HRESULT_FROM_WIN32(ERROR_NO_DATA); }
-
-            std::wstring payload = L"{\"items\":[";
-            uint32_t count = 0;
-            for (uint32_t i = 0; i < items.Size(); i++)
+            if (files.empty()) { errorMessage = L"no readable files"; return HRESULT_FROM_WIN32(ERROR_NO_DATA); }
+            std::string payload = "{\"items\":[";
+            for (auto const& file : files)
             {
-                auto file = items.GetAt(i).try_as<wstorage::StorageFile>();
-                if (!file) continue;
-                auto path = std::wstring(file.Path());
-                if (path.empty() || (::GetFileAttributesW(path.c_str()) & FILE_ATTRIBUTE_DIRECTORY)) continue;
-                if (count) payload += L",";
-                payload += L"{\"path\":" + ToUtf8JsonEscape(path) +
-                    L",\"name\":" + ToUtf8JsonEscape(std::wstring(file.Name())) +
-                    L",\"contentType\":" + ToUtf8JsonEscape(std::wstring(file.ContentType())) + L"}";
-                count++;
+                if (&file != &files.front()) payload += ",";
+                payload += "{\"path\":" + JsonString(file.path) +
+                    ",\"name\":" + JsonString(file.name) +
+                    ",\"contentType\":" + JsonString(file.contentType) + "}";
             }
-            payload += L"],\"abort\":null}\n";
-            if (count == 0) { errorMessage = L"no readable files"; return HRESULT_FROM_WIN32(ERROR_NO_DATA); }
+            payload += "],\"abort\":null}\n";
 
             if (!EnsureHelperRunning(aumid, errorMessage)) return E_FAIL;
 
             auto pipe = ConnectPipe();
             if (!pipe) { errorMessage = L"cannot open share pipe"; return HRESULT_FROM_WIN32(::GetLastError()); }
 
-            auto utf8 = WideToUtf8(payload);
+            // WeChat's share sender holds the foreground right; the keeper whose
+            // picker must take keyboard focus does not.
+            ULONG keeperPid = 0;
+            if (::GetNamedPipeServerProcessId(pipe.get(), &keeperPid) && keeperPid)
+                ::AllowSetForegroundWindow(keeperPid);
+
             DWORD w = 0;
-            if (!::WriteFile(pipe.get(), utf8.data(), (DWORD)utf8.size(), &w, nullptr))
+            if (!PipeIo(pipe.get(), true, payload.data(), static_cast<DWORD>(payload.size()), 15000, w)
+                || w != payload.size())
             {
                 errorMessage = L"pipe write failed";
-                return HRESULT_FROM_WIN32(::GetLastError());
+                return HRESULT_FROM_WIN32(ERROR_WRITE_FAULT);
             }
-            ::FlushFileBuffers(pipe.get());
 
-            // Read one reply line: {"ok":true|false,...}. Poll so a dead keeper
-            // cannot block this thread forever; the picker may hold the reply for
-            // the user's whole decision time (keeper budget is ~90s).
+            // Read one reply line: {"ok":true|false,...}. The picker may hold
+            // the reply for the user's whole decision time (keeper budget is
+            // ~90s); the deadline keeps a dead keeper from blocking forever.
             std::string reply;
-            DWORD deadline = ::GetTickCount() + 120000;
-            while (::GetTickCount() < deadline)
+            DWORD const deadline = ::GetTickCount() + 120000;
+            char chunk[512];
+            for (;;)
             {
-                DWORD avail = 0;
-                if (!::PeekNamedPipe(pipe.get(), nullptr, 0, nullptr, &avail, nullptr)) break;
-                if (avail == 0) { ::Sleep(100); continue; }
-                char ch; DWORD r = 0;
-                if (!::ReadFile(pipe.get(), &ch, 1, &r, nullptr) || r == 0) break;
-                if (ch == '\n') break;
-                reply += ch;
+                auto left = static_cast<LONG>(deadline - ::GetTickCount());
+                DWORD got = 0;
+                if (left <= 0 || !PipeIo(pipe.get(), false, chunk, sizeof(chunk), static_cast<DWORD>(left), got)) break;
+                reply.append(chunk, got);
+                if (auto nl = reply.find('\n'); nl != std::string::npos) { reply.resize(nl); break; }
             }
             bool ok = reply.find("\"ok\":true") != std::string::npos;
             ttshim::TtdLogAlways(L"[pid %lu] pipe reply: %hs", ::GetCurrentProcessId(), reply.c_str());
@@ -405,24 +377,16 @@ namespace ttshim
         return out.empty() ? "clipboard" : out;
     }
 
-    HRESULT HandoffToWeChatBridge(DataPackageView const& view, std::wstring const& aumid, std::function<void(double)> const& progress, std::wstring& errorMessage)
+    HRESULT HandoffToWeChatBridge(std::vector<SharedFile> const& files, std::wstring const& aumid, std::wstring& errorMessage)
     {
         try
         {
-            if (!view) { errorMessage = L"empty data package"; return E_INVALIDARG; }
+            if (files.empty()) { errorMessage = L"no readable files"; return HRESULT_FROM_WIN32(ERROR_NO_DATA); }
             auto root = InboxRoot();
             if (root.empty()) { errorMessage = L"cannot resolve LocalAppData"; return HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND); }
 
-            auto items = view.GetStorageItemsAsync().get();
-            if (items.Size() == 0) { errorMessage = L"no storage items"; return HRESULT_FROM_WIN32(ERROR_NO_DATA); }
-
-            GUID batch{};
-            ::CoCreateGuid(&batch);
-            auto guidD = GuidString(batch, false);   // bare D format, matches app DirectoryFor()
-            std::transform(guidD.begin(), guidD.end(), guidD.begin(), ::towlower);
-            auto guidN = guidD;
-
-            auto staging = root + L"\\Staging\\" + guidN + L".staging";
+            auto guidD = NewGuid();
+            auto staging = root + L"\\Staging\\" + guidD + L".staging";
             auto filesDir = staging + L"\\files";
             ::CreateDirectoryW((root + L"\\Staging").c_str(), nullptr);
             ::CreateDirectoryW((root + L"\\Ready").c_str(), nullptr);
@@ -438,16 +402,9 @@ namespace ttshim
             ::GetSystemTime(&st);
 
             std::vector<std::wstring> used;
-            for (uint32_t i = 0; i < items.Size(); i++)
+            for (auto const& file : files)
             {
-                if (progress) progress(0.1 + 0.8 * i / items.Size());
-                auto file = items.GetAt(i).try_as<wstorage::StorageFile>();
-                if (!file) continue;
-                auto path = std::wstring(file.Path());
-                if (path.empty()) continue;
-                if (::GetFileAttributesW(path.c_str()) & FILE_ATTRIBUTE_DIRECTORY) continue;
-
-                auto name = SanitizeName(std::wstring(file.Name()));
+                auto name = SanitizeName(file.name);
                 if (std::find(used.begin(), used.end(), name) != used.end())
                 {
                     // Incrementing suffix — a fixed " (2)" never converges past the
@@ -470,25 +427,21 @@ namespace ttshim
                 used.push_back(name);
 
                 auto dest = filesDir + L"\\" + name;
-                if (!::CopyFileW(path.c_str(), dest.c_str(), TRUE)) { RemoveTree(staging); errorMessage = L"copy failed: " + name; return HRESULT_FROM_WIN32(::GetLastError()); }
+                if (!::CopyFileW(file.path.c_str(), dest.c_str(), TRUE)) { RemoveTree(staging); errorMessage = L"copy failed: " + name; return HRESULT_FROM_WIN32(::GetLastError()); }
 
                 LARGE_INTEGER bytes{};
                 winrt::file_handle hf{ ::CreateFileW(dest.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr) };
                 if (hf) ::GetFileSizeEx(hf.get(), &bytes);
 
-                GUID itemId{}; ::CoCreateGuid(&itemId);
-                auto itemGuid = GuidString(itemId, false);
-                std::transform(itemGuid.begin(), itemGuid.end(), itemGuid.begin(), ::towlower);
-                std::string entry = "{\"id\":" + JsonString(itemGuid) +
+                std::string entry = "{\"id\":" + JsonString(NewGuid()) +
                     ",\"displayName\":" + JsonString(name) +
                     ",\"relativePath\":" + JsonString(L"files/" + name) +
-                    ",\"contentType\":" + JsonString(std::wstring(file.ContentType())) +
+                    ",\"contentType\":" + JsonString(file.contentType) +
                     ",\"byteCount\":" + std::to_string(bytes.QuadPart) +
-                    ",\"itemIndex\":" + std::to_string(i) + ",\"attachmentIndex\":0}";
+                    ",\"itemIndex\":" + std::to_string(file.index) + ",\"attachmentIndex\":0}";
                 if (!manifestItems.empty()) manifestItems += ",";
                 manifestItems += entry;
             }
-            if (manifestItems.empty()) { RemoveTree(staging); errorMessage = L"no readable files"; return HRESULT_FROM_WIN32(ERROR_NO_DATA); }
 
             wchar_t created[24]{};
             swprintf_s(created, L"%04d-%02d-%02dT%02d:%02d:%02dZ", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
@@ -518,7 +471,6 @@ namespace ttshim
             auto ready = root + L"\\Ready\\" + guidD;
             if (!::MoveFileW(staging.c_str(), ready.c_str())) { RemoveTree(staging); errorMessage = L"publish failed"; return HRESULT_FROM_WIN32(::GetLastError()); }
 
-            if (progress) progress(1.0);
             if (winrt::handle event{ ::OpenEventW(EVENT_MODIFY_STATE, FALSE, InboxEventName) })
             {
                 ::SetEvent(event.get());

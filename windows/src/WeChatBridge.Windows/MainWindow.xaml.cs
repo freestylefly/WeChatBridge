@@ -39,7 +39,8 @@ public partial class MainWindow : Window
     /// capsule that a newer toast is still using.</summary>
     private int _toastGeneration;
 
-    private readonly Dictionary<AppTab, (string Title, string Caption, UIElement Pane)> _panes;
+    private readonly Dictionary<AppTab, (string Title, string Caption, Func<UIElement> Create)> _paneKinds;
+    private readonly Dictionary<AppTab, UIElement> _panes = [];
 
     public MainWindow(MainViewModel model, string? requestedBatch)
     {
@@ -47,32 +48,38 @@ public partial class MainWindow : Window
         _requestedBatch = requestedBatch;
         InitializeComponent();
 
-        var scenesPane = new ScenesPane();
-        var skillsPane = new SkillsPane();
-        _panes = new Dictionary<AppTab, (string, string, UIElement)>
+        // Panes are built the first time they are shown: the resident share
+        // relay usually never shows its window. The scene service is not — it
+        // also owns the Ctrl+Alt+1–9 hotkeys, which must work from sign-in on.
+        _ = model.Scenes;
+        _paneKinds = new()
         {
-            [AppTab.History] = (L10n.Text("记录"), L10n.Text("每一批转发的去向与结果"), new HistoryPane()),
-            [AppTab.General] = (L10n.Text("通用"), L10n.Text("运行状态、启动项与保留策略"), new GeneralPane()),
-            [AppTab.Entries] = (L10n.Text("入口"), L10n.Text("微信「转发到其他应用」里的可用操作"), new EntriesPane()),
-            [AppTab.Scenes] = (L10n.Text("场景"), L10n.Text("按群聊绑定提示词与适用 Agent"), scenesPane),
-            [AppTab.Skills] = (L10n.Text("技能中心"), L10n.Text("微信流统一管理的技能库"), skillsPane),
-            [AppTab.About] = (L10n.Text("关于"), L10n.Text("版本信息与项目链接"), new AboutPane()),
-        };
-        scenesPane.Bind(model.Scenes, model.Skills);
-        skillsPane.ScenesRequested += skillId =>
-        {
-            SelectTab(AppTab.Scenes);
-            scenesPane.ShowScenesReferencing(skillId);
+            [AppTab.History] = (L10n.Text("记录"), L10n.Text("每一批转发的去向与结果"), () => new HistoryPane()),
+            [AppTab.General] = (L10n.Text("通用"), L10n.Text("运行状态、启动项与保留策略"), () => new GeneralPane()),
+            [AppTab.Entries] = (L10n.Text("入口"), L10n.Text("微信「转发到其他应用」里的可用操作"), () => new EntriesPane()),
+            [AppTab.Scenes] = (L10n.Text("场景"), L10n.Text("按群聊绑定提示词与适用 Agent"), () =>
+            {
+                var scenesPane = new ScenesPane();
+                scenesPane.Bind(model.Scenes, model.Skills);
+                return scenesPane;
+            }),
+            [AppTab.Skills] = (L10n.Text("技能中心"), L10n.Text("微信流统一管理的技能库"), () =>
+            {
+                var skillsPane = new SkillsPane();
+                skillsPane.ScenesRequested += skillId =>
+                {
+                    SelectTab(AppTab.Scenes);
+                    ((ScenesPane)Pane(AppTab.Scenes)).ShowScenesReferencing(skillId);
+                };
+                return skillsPane;
+            }),
+            [AppTab.About] = (L10n.Text("关于"), L10n.Text("版本信息与项目链接"), () => new AboutPane()),
         };
 
         DataContext = _model;
         // Re-probe share-panel capability on activation so installing the
         // compat layer mid-session clears the banner without an app restart.
         Activated += (_, _) => _model.RefreshCompatHint();
-        PaneHost.Content = _panes[AppTab.History].Pane;
-        PaneCaption.Text = _panes[AppTab.History].Caption;
-        NavList.SelectedItem = NavList.Items.OfType<ListBoxItem>()
-            .FirstOrDefault(i => i.Tag as string == nameof(AppTab.History));
 
         _model.ToastRequested += ShowToast;
         _model.NavigationRequested += SelectTab;
@@ -80,6 +87,8 @@ public partial class MainWindow : Window
 
         Loaded += (_, _) =>
         {
+            if (PaneHost.Content is null)
+                SelectTab(AppTab.History);
             _model.RebuildEntries();
             RefreshBatches();
             SelectRequestedBatch();
@@ -114,13 +123,20 @@ public partial class MainWindow : Window
         Focus();
     }
 
-    private void SelectTab(AppTab tab)
+    private UIElement Pane(AppTab tab)
     {
         if (!_panes.TryGetValue(tab, out var pane))
+            _panes[tab] = pane = _paneKinds[tab].Create();
+        return pane;
+    }
+
+    private void SelectTab(AppTab tab)
+    {
+        if (!_paneKinds.TryGetValue(tab, out var kind))
             return;
-        PaneTitle.Text = pane.Title;
-        PaneCaption.Text = pane.Caption;
-        PaneHost.Content = pane.Pane;
+        PaneTitle.Text = kind.Title;
+        PaneCaption.Text = kind.Caption;
+        PaneHost.Content = Pane(tab);
         foreach (var item in NavList.Items.OfType<ListBoxItem>())
         {
             if (item.Tag is string tag && Enum.TryParse<AppTab>(tag, out var t) && t == tab)

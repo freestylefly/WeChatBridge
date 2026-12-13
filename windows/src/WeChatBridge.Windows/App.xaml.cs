@@ -1,5 +1,6 @@
 using System.Threading;
 using System.Windows;
+using System.Windows.Threading;
 using WeChatBridge.Windows.Core;
 using WeChatBridge.Windows.Onboarding;
 using WeChatBridge.Windows.Services;
@@ -37,6 +38,7 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        PerfTrace.Mark("main.startup");
         base.OnStartup(e);
         _paths = new InboxPaths();
         _paths.EnsureCreated();
@@ -119,10 +121,23 @@ public partial class App : Application
             // the scene reads before Reload announces the batch.
             model.RefreshImportProgress();
             model.ConsumePrefetchHint();
-            model.RebuildEntries();
-            window.RefreshBatches();
+            // A shown window loads in its own Loaded handler, which runs after
+            // this; only a hidden one needs the load here.
+            if (background)
+            {
+                model.RebuildEntries();
+                window.RefreshBatches();
+            }
+            PerfTrace.Mark("main.ready");
+            // Once idle: sync the skill library (scene prompts point agents at
+            // it) and pay the scene panel's cold open before a share needs it.
+            Dispatcher.BeginInvoke(() =>
+            {
+                _ = model.Skills;
+                ScenePickerWindow.Prewarm();
+            }, DispatcherPriority.ApplicationIdle);
         });
-        _ = WaitForChangesAsync(_shutdown.Token);
+        _ = WaitForChangesAsync(_paths, _shutdown.Token);
     }
 
     /// <summary>
@@ -160,9 +175,17 @@ public partial class App : Application
         base.OnExit(e);
     }
 
-    private async Task WaitForChangesAsync(CancellationToken cancellationToken)
+    private static readonly string[] SignalNames = ["change", "foreground", "prefetch", "import"];
+
+    /// <summary>
+    /// Runs on the dispatcher; only the waits and the fallback scan go to the
+    /// thread pool — the scan touches every Ready batch's files, and the UI
+    /// thread is the one that has to draw the share's popup.
+    /// </summary>
+    private async Task WaitForChangesAsync(InboxPaths paths, CancellationToken cancellationToken)
     {
-        var watcherReader = _paths is null ? null : new InboxReader(_paths);
+        var watcherReader = new InboxReader(paths);
+        WaitHandle[] handles = [_changeEvent!, _foregroundEvent!, _prefetchEvent!, _collectionImportEvent!];
         string? lastSnapshotFingerprint = null;
         var timeoutTicks = 0;
 
@@ -170,56 +193,45 @@ public partial class App : Application
         {
             try
             {
-                var signalled = await Task.Run(
-                    () => WaitHandle.WaitAny(new WaitHandle?[] { _changeEvent, _foregroundEvent, _prefetchEvent, _collectionImportEvent }
-                        .OfType<WaitHandle>().ToArray(), 500),
-                    cancellationToken);
+                var signalled = await Task.Run(() => WaitHandle.WaitAny(handles, 500), cancellationToken);
                 if (cancellationToken.IsCancellationRequested) return;
                 if (signalled == WaitHandle.WaitTimeout)
                 {
-                    if (_model?.ImportProgress is not null) Dispatcher.Invoke(() => _model.RefreshImportProgress());
-                    timeoutTicks++;
+                    if (_model?.ImportProgress is not null) _model.RefreshImportProgress();
                     // Fallback inbox scan (~1.5s): recovers from missed EventWaitHandle signals,
                     // including UIPI/elevated-host privilege mismatches or compat-layer direct writes.
-                    if (watcherReader is not null && timeoutTicks >= 3)
-                    {
-                        timeoutTicks = 0;
-                        var snapshot = watcherReader.CapturePendingSnapshot();
-                        var changed = snapshot.HasUnprocessedReady
-                            || snapshot.HasFailures
-                            || (lastSnapshotFingerprint is not null
-                                && !string.Equals(snapshot.Fingerprint, lastSnapshotFingerprint, StringComparison.Ordinal));
-                        lastSnapshotFingerprint = snapshot.Fingerprint;
-                        if (changed)
-                        {
-                            Dispatcher.Invoke(() =>
-                            {
-                                if (MainWindow is MainWindow window)
-                                    window.RefreshBatches();
-                            });
-                            lastSnapshotFingerprint = watcherReader.CapturePendingSnapshot().Fingerprint;
-                        }
-                    }
-                    continue;
+                    if (++timeoutTicks < 3)
+                        continue;
+                    timeoutTicks = 0;
+                    var snapshot = await Task.Run(watcherReader.CapturePendingSnapshot, cancellationToken);
+                    var changed = snapshot.HasUnprocessedReady
+                        || snapshot.HasFailures
+                        || (lastSnapshotFingerprint is not null
+                            && !string.Equals(snapshot.Fingerprint, lastSnapshotFingerprint, StringComparison.Ordinal));
+                    lastSnapshotFingerprint = snapshot.Fingerprint;
+                    if (!changed)
+                        continue;
+                    PerfTrace.Mark("main.signal_rx", "fallback");
+                    (MainWindow as MainWindow)?.RefreshBatches();
                 }
-
-                timeoutTicks = 0;
-                Dispatcher.Invoke(() =>
+                else
                 {
-                    // A prefetch hint touches no window — the resident process
-                    // is expected to be hidden while it runs the reads.
+                    timeoutTicks = 0;
+                    PerfTrace.Mark("main.signal_rx", SignalNames[signalled]);
+                    // Import progress and prefetch hints touch no window — the
+                    // resident process is expected to be hidden while they run.
                     if (signalled == 3)
                     {
                         _model?.RefreshImportProgress();
-                        return;
+                        continue;
                     }
                     if (signalled == 2)
                     {
                         _model?.ConsumePrefetchHint();
-                        return;
+                        continue;
                     }
                     if (MainWindow is not MainWindow window)
-                        return;
+                        continue;
                     window.RefreshBatches();
                     // Only an explicit second launch pulls the window forward —
                     // the share helper's inbox signal just refreshes the list.
@@ -228,15 +240,14 @@ public partial class App : Application
                         window.BringToFront();
                         CompatLayerStatus.PromptCleanupIfLeftover(window);
                     }
-                });
-                if (watcherReader is not null && signalled is 0 or 1)
-                    lastSnapshotFingerprint = watcherReader.CapturePendingSnapshot().Fingerprint;
+                }
+                // The reload just wrote state.json; this is the new "nothing pending".
+                lastSnapshotFingerprint = (await Task.Run(watcherReader.CapturePendingSnapshot, cancellationToken)).Fingerprint;
             }
             catch (OperationCanceledException) { return; }
             catch (Exception error)
             {
-                if (_paths is not null)
-                    InboxLogger.Write(_paths, L10n.Text("监听 Inbox 失败"), error);
+                InboxLogger.Write(paths, L10n.Text("监听 Inbox 失败"), error);
                 try { await Task.Delay(1000, cancellationToken); }
                 catch (OperationCanceledException) { return; }
             }

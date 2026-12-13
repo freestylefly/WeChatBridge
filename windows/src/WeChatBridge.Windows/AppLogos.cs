@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -15,6 +16,7 @@ namespace WeChatBridge.Windows;
 ///
 /// Files live in <c>Assets/AppLogos</c> under <see cref="AppContext.BaseDirectory"/>;
 /// a missing logo resolves to null and callers fall back to a letter badge.
+/// Lookups are cached: every picker row asks on the UI thread while the panel opens.
 /// </summary>
 public static class AppLogos
 {
@@ -28,6 +30,12 @@ public static class AppLogos
             [AgentId.WorkBuddy] = "06-workbuddy.png",
             [AgentId.WeSight] = "07-wesight.png",
         };
+
+    /// <summary>Shipped files do not come and go while the process runs.</summary>
+    private static readonly ConcurrentDictionary<string, string?> Logos = new();
+
+    /// <summary>Exe icons, kept only once found — an app installed later still gets its mark.</summary>
+    private static readonly ConcurrentDictionary<string, ImageSource> ExeIcons = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Full path to the agent's logo, or null when the file is absent.</summary>
     public static string? PathFor(AgentId agent) =>
@@ -59,7 +67,8 @@ public static class AppLogos
     /// <summary>
     /// The mark a picker row shows for a custom target: a bundled agent logo
     /// when the name matches one, otherwise the app's own icon pulled out of
-    /// its exe (Windows bundle ids carry the exe path). The return type is
+    /// its exe (Windows bundle ids carry the exe path; an AUMID is not a file
+    /// and falls back to the letter badge). The return type is
     /// <see cref="object"/> because WPF binds either a PNG path or an
     /// <see cref="ImageSource"/> — <c>Image.Source</c> converts both.
     /// </summary>
@@ -67,24 +76,27 @@ public static class AppLogos
     {
         if (PathFor(target.DisplayName) is { } bundled)
             return bundled;
-        if (ShellIcon(target.BundleIdentifier) is { } icon)
-            return icon;
-        return null;
+        var exe = target.BundleIdentifier;
+        if (ExeIcons.TryGetValue(exe, out var cached))
+            return cached;
+        if (!exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(exe)
+            || ShellIcon(exe) is not { } icon)
+            return null;
+        return ExeIcons[exe] = icon;
     }
 
     /// <summary>
-    /// The large icon the shell itself would show for a file. Only exe paths
-    /// are interrogated — the bundle id of a packaged target is an AUMID, not
-    /// a file, and those fall back to the letter badge.
+    /// The icon the shell itself would show for <paramref name="path"/>, frozen
+    /// so any thread may hold it. <paramref name="byExtension"/> asks for what a
+    /// fresh file of that name's type would get, without touching the disk.
     /// </summary>
-    private static ImageSource? ShellIcon(string bundleIdentifier)
+    internal static ImageSource? ShellIcon(string path, bool large = true, bool byExtension = false)
     {
-        if (!bundleIdentifier.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
-            || !File.Exists(bundleIdentifier))
-            return null;
         var info = new SHFILEINFO();
-        if (SHGetFileInfo(bundleIdentifier, 0, ref info,
-                (uint)Marshal.SizeOf<SHFILEINFO>(), SHGFI_ICON | SHGFI_LARGEICON) == IntPtr.Zero
+        var flags = SHGFI_ICON | (large ? SHGFI_LARGEICON : SHGFI_SMALLICON)
+            | (byExtension ? SHGFI_USEFILEATTRIBUTES : 0);
+        if (SHGetFileInfo(path, byExtension ? FILE_ATTRIBUTE_NORMAL : 0, ref info,
+                (uint)Marshal.SizeOf<SHFILEINFO>(), flags) == IntPtr.Zero
             || info.hIcon == IntPtr.Zero)
             return null;
         try
@@ -96,29 +108,33 @@ public static class AppLogos
         }
         finally
         {
+            // CreateBitmapSourceFromHIcon copies — it does not own the handle.
             DestroyIcon(info.hIcon);
         }
     }
 
-    private static string? Existing(string file)
+    private static string? Existing(string file) => Logos.GetOrAdd(file, static name =>
     {
         // The share-target helper now shares the install root with the main
         // exe, so the exe's own directory resolves the logos directly; the
         // parent probe stays for builds laid out under share-target\. (DirectoryInfo
         // rather than GetParent: BaseDirectory's trailing separator makes
         // GetParent return the directory itself.)
-        var path = Path.Combine(AppContext.BaseDirectory, "Assets", "AppLogos", file);
+        var path = Path.Combine(AppContext.BaseDirectory, "Assets", "AppLogos", name);
         if (File.Exists(path))
             return path;
         var parent = new DirectoryInfo(AppContext.BaseDirectory).Parent;
         if (parent is null)
             return null;
-        path = Path.Combine(parent.FullName, "Assets", "AppLogos", file);
+        path = Path.Combine(parent.FullName, "Assets", "AppLogos", name);
         return File.Exists(path) ? path : null;
-    }
+    });
 
     private const uint SHGFI_ICON = 0x000000100;
     private const uint SHGFI_LARGEICON = 0x000000000;
+    private const uint SHGFI_SMALLICON = 0x000000001;
+    private const uint SHGFI_USEFILEATTRIBUTES = 0x000000010;
+    private const uint FILE_ATTRIBUTE_NORMAL = 0x000000080;
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct SHFILEINFO

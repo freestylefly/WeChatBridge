@@ -250,13 +250,24 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     /// installed on the user's behalf (distribution policy).
     /// </summary>
     public bool ShowCompatHint { get => _showCompatHint; private set => Set(ref _showCompatHint, value); }
-    private bool _showCompatHint = Services.CompatLayerStatus.NeedsCompatHint();
+    private bool _showCompatHint;
+    private bool _probingCompat;
 
     /// <summary>
-    /// Re-probe on window activation: a user who installs the compat layer
-    /// while the app is open sees the banner clear without an app restart.
+    /// Probed when the window activates, so a user who installs the compat layer
+    /// while the app is open sees the banner clear without a restart. The probe
+    /// (WinRT activation, registry, disk) runs on the thread pool, never while
+    /// the model is built — a hidden share-relay launch has no banner to show.
     /// </summary>
-    public void RefreshCompatHint() => ShowCompatHint = Services.CompatLayerStatus.NeedsCompatHint();
+    public async void RefreshCompatHint()
+    {
+        if (_probingCompat)
+            return;
+        _probingCompat = true;
+        try { ShowCompatHint = await Task.Run(Services.CompatLayerStatus.NeedsCompatHint); }
+        catch { /* an unreadable probe leaves the banner as it was */ }
+        finally { _probingCompat = false; }
+    }
 
     public void OpenCompatLayerDocs()
     {
@@ -337,6 +348,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             _settings.HistoryRetentionDays = days;
             SaveSettings();
             OnPropertyChanged(nameof(RetentionIndex));
+            _nextPrune = DateTime.MinValue;
             Reload();
         }
     }
@@ -439,7 +451,10 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         var hint = PrefetchHint.Consume(_paths);
         if (hint is null)
             return;
-        _hintedPrefetch = Scenes.PrefetchForShare(hint.ResolvePaths(_paths), captureTitle: true);
+        // The keeper reads the WeChat title itself and commits it as ChatName, so
+        // the hint prefetches the transcript only; PerformForwardCore still reads
+        // the title when a batch arrives without one.
+        _hintedPrefetch = Scenes.PrefetchForShare(hint.ResolvePaths(_paths), captureTitle: false);
         _hintedBatchId = hint.BatchId;
         InboxLogger.Write(_paths, $"[trace] main.prefetch-hint batch={hint.BatchId:N}");
     }
@@ -459,6 +474,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     /// </summary>
     public void Reload()
     {
+        PerfTrace.Mark("main.reload_start");
         try
         {
             _paths.EnsureCreated();
@@ -495,6 +511,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             InboxLogger.Write(_paths, L10n.Text("主程序读取 Inbox 失败"), error);
             ToastRequested?.Invoke(L10n.Format($"读取转发记录失败：{error.Message}"), null, null, true);
         }
+        PerfTrace.Mark("main.reload_done");
     }
 
     /// <summary>Returns true when it wrote an outcome, so the caller reloads.</summary>
@@ -637,15 +654,23 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         }
     }
 
-    /// <summary>Ages out finished history. A non-positive window keeps forever.</summary>
+    /// <summary>
+    /// Ages out finished history. A non-positive window keeps forever. The sweep
+    /// reads every Ready batch twice over, so it runs at most every few minutes
+    /// rather than on each share's reload — retention is counted in days.
+    /// </summary>
     private void PruneHistory()
     {
-        if (_settings.HistoryRetentionDays <= 0)
+        if (_settings.HistoryRetentionDays <= 0 || DateTime.UtcNow < _nextPrune)
             return;
+        _nextPrune = DateTime.UtcNow + PruneInterval;
         var window = TimeSpan.FromDays(_settings.HistoryRetentionDays);
         if (_reader.PruneHistory(window, protectedBatchIDs: Collections.Ledger.ProtectedBatchIDs) > 0)
             Publish(_reader.LoadBatches());
     }
+
+    private static readonly TimeSpan PruneInterval = TimeSpan.FromMinutes(10);
+    private DateTime _nextPrune = DateTime.MinValue;
 
     private void Publish(List<ReadyBatch> loaded)
     {
@@ -828,31 +853,39 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         // The scene decision — pending shortcut → group binding → picker →
         // optional default. Null means the picker let the share expire; macOS
         // records that as expired rather than forwarding it bare.
-        var choice = await Scenes.ResolveForShareAsync(
+        var deciding = Scenes.ResolveForShareAsync(
             batch.Items.Select(i => i.FullPath).ToList(),
             groupName: batch.ChatName,
             captureTitle: freshShare && batch.ChatName is null,
             prefetch: prefetch,
             resolveScenes: resolveScenes);
-        if (choice is null)
+        // With no scene enabled the decision can only name the group: nothing in
+        // it changes the paste, so the paste does not wait behind the title read.
+        var sceneless = resolveScenes && Scenes.LoadSettings().EnabledScenes.Count == 0;
+        SceneService.SceneChoice? choice = null;
+        if (!sceneless)
         {
-            Record(BatchOutcomeKind.Expired, batch.Id, L10n.Text("场景选择超时，未自动发送"));
-            ToastRequested?.Invoke(
-                L10n.Text("场景选择超时，未自动发送；可在记录中重发"),
-                L10n.Text("查看记录"),
-                () => Navigate(AppTab.History),
-                true);
-            Reload();
-            return;
+            choice = await deciding;
+            if (choice is null)
+            {
+                Record(BatchOutcomeKind.Expired, batch.Id, L10n.Text("场景选择超时，未自动发送"));
+                ToastRequested?.Invoke(
+                    L10n.Text("场景选择超时，未自动发送；可在记录中重发"),
+                    L10n.Text("查看记录"),
+                    () => Navigate(AppTab.History),
+                    true);
+                Reload();
+                return;
+            }
+            InboxLogger.Write(_paths, $"[trace] main.scene-resolved batch={batch.Id:N}");
+            RecordChoice(choice);
         }
-        InboxLogger.Write(_paths, $"[trace] main.scene-resolved batch={batch.Id:N}");
-        if (choice.GroupName is not null || choice.Scene is not null)
-            _reader.RecordContext(batch.Id, choice.GroupName, choice.Scene?.Id, choice.Scene?.Name);
 
         // Obsidian writes the note with the group name from the title read —
         // the front matter gets no scene, since Obsidian never picks one.
         if (action is ShareAction.Obsidian or ShareAction.Folder)
         {
+            var named = choice!;
             var vault = action == ShareAction.Obsidian ? _settings.ObsidianVaultPath : _settings.DeliveryFolderPath;
             var destinationName = action.TargetDisplayName();
             _reader.ClearSceneContext(batch.Id);
@@ -868,13 +901,13 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
                     var paths = batch.Items.Select(i => i.FullPath).ToList();
                     var written = KnowledgeDelivery.Deliver(
                         paths, vault, action == ShareAction.Obsidian ? _settings.ObsidianSubfolder : _settings.DeliverySubfolder,
-                        choice.GroupName, null);
+                        named.GroupName, null);
                     if (action == ShareAction.Obsidian && _settings.OpenObsidianAfterDelivery)
                         OpenInObsidian(vault, written);
                     // No scene or insights to advance; the call still stamps
                     // the group's memory entry (name + last-seen), the same
                     // bookkeeping every other destination performs.
-                    Scenes.CompleteForward(choice);
+                    Scenes.CompleteForward(named);
                     Record(BatchOutcomeKind.Delivered, batch.Id, null, destinationName);
                     DeliveryNotificationRequested?.Invoke(L10n.Format($"已沉淀到{destinationName}（{written.Distinct().Count()} 篇笔记）"),
                         action == ShareAction.Obsidian ? L10n.Text("打开笔记") : L10n.Text("查看文件"),
@@ -893,28 +926,35 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
 
         var agent = AgentIds.Matching(action)
             ?? AgentIds.MatchingBundleId(target?.BundleIdentifier);
-        var prompt = Scenes.RenderPrompt(choice, agent,
+        var prompt = choice is null ? null : Scenes.RenderPrompt(choice, agent,
             choice.Scene?.EffectiveSkillIDs().Count > 0 ? Skills.PromptContext(agent) : null);
 
         var name = target?.DisplayName ?? action.TargetDisplayName();
         try
         {
-            var result = await Delivery.DeliverAsync(batch, target, prompt, preresolved: preresolved);
+            var delivering = Delivery.DeliverAsync(batch, target, prompt, preresolved: preresolved);
+            if (sceneless)
+                choice = await deciding;
+            var result = await delivering;
+            // Recorded only now: the delivery writes this batch's state.json too.
+            if (sceneless && choice is not null)
+                RecordChoice(choice);
             // advance only on a real landing — the scene watermark must not
             // swallow a batch that never reached its app.
             if (result.Delivered)
             {
-                Scenes.CompleteForward(choice);
+                if (choice is not null)
+                    Scenes.CompleteForward(choice);
                 // macOS removed the success capsule — the user is looking at
                 // the target app with their files already in it. What it kept
                 // is the missing-skills nudge: a delivered batch whose scene
                 // names skills this agent does not have yet gets pointed at 技能.
-                var missing = MissingSkills(choice.Scene, agent);
+                var missing = MissingSkills(choice?.Scene, agent);
                 if (missing.Count > 0)
                 {
                     var names = string.Join("、", missing);
                     ToastRequested?.Invoke(
-                        L10n.Format($"场景「{choice.Scene!.Name}」引用的技能不可用：{names}"),
+                        L10n.Format($"场景「{choice!.Scene!.Name}」引用的技能不可用：{names}"),
                         L10n.Text("查看技能"), () => Navigate(AppTab.Skills), true);
                 }
             }
@@ -927,6 +967,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         }
         catch (Exception error)
         {
+            if (sceneless && choice is not null)
+                RecordChoice(choice);
             CopyItems(batch.Items, pathsOnly);
             Record(BatchOutcomeKind.Failed, batch.Id, error.Message, target?.DisplayName);
             ToastRequested?.Invoke(
@@ -935,6 +977,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             InboxLogger.Write(_paths, L10n.Text("投递引擎异常"), error);
         }
         Reload();
+
+        void RecordChoice(SceneService.SceneChoice decided)
+        {
+            if (decided.GroupName is not null || decided.Scene is not null)
+                _reader.RecordContext(batch.Id, decided.GroupName, decided.Scene?.Id, decided.Scene?.Name);
+        }
     }
 
     /// <summary>

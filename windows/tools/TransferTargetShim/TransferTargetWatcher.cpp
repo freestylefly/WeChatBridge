@@ -88,11 +88,11 @@ namespace winrt::Windows::ApplicationModel::DataTransfer::implementation
     void TransferTargetWatcher::Run()
     {
         ttshim::TtdLogAlways(L"Run entered");
+        // The caller gets 50 ms after Start() to attach its handlers before the
+        // first emit. Discovery runs inside that window instead of after it.
+        auto const startedAt = ::GetTickCount64();
         try
         {
-            // Give the caller a moment to attach event handlers after Start().
-            ::Sleep(50);
-
             std::vector<hstring> allowed;
             int32_t maxTargets = 0;
             if (m_options)
@@ -120,6 +120,8 @@ namespace winrt::Windows::ApplicationModel::DataTransfer::implementation
             };
 
             auto candidates = ttshim::DiscoverShareTargetsForZip();
+            if (auto elapsed = ::GetTickCount64() - startedAt; elapsed < 50)
+                ::Sleep(static_cast<DWORD>(50 - elapsed));
             int32_t emitted = 0;
             for (auto& candidate : candidates)
             {
@@ -181,14 +183,21 @@ namespace winrt::Windows::ApplicationModel::DataTransfer::implementation
             HRESULT hr = E_FAIL;
             try
             {
-                hr = ttshim::PipeShareToWeChatBridge(view, id, error);
+                // Read once: the inbox fallback reuses the same file list.
+                auto files = view ? ttshim::ReadSharedFiles(view) : std::vector<ttshim::SharedFile>{};
+                hr = ttshim::PipeShareToWeChatBridge(files, id, error);
                 if (FAILED(hr))
                 {
                     ttshim::TtdLogAlways(L"[pid %lu] pipe handoff failed: '%s' -> inbox fallback",
                         ::GetCurrentProcessId(), error.c_str());
                     error.clear();
-                    hr = ttshim::HandoffToWeChatBridge(view, id, nullptr, error);
+                    hr = ttshim::HandoffToWeChatBridge(files, id, error);
                 }
+            }
+            catch (winrt::hresult_error const& e)
+            {
+                hr = e.code();
+                error = e.message().c_str();
             }
             catch (...)
             {

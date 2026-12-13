@@ -4,8 +4,8 @@
         xmlns:loc="clr-namespace:WeChatBridge.Windows"
         Title="{loc:Loc Key='发给…'}" Width="280" SizeToContent="Height"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
-        Opacity="0" ShowInTaskbar="False" Topmost="True" ResizeMode="NoResize"
-        WindowStartupLocation="Manual" Loaded="OnLoaded">
+        ShowInTaskbar="False" Topmost="True" ResizeMode="NoResize"
+        WindowStartupLocation="Manual">
     <!-- The FloatingCapsule port: Radius.panel=14 over SurfaceColor, a 1px
          stroke and the capsule's soft shadow. The margin leaves room for the
          blur; the Border is the panel, the window is only its frame. -->
@@ -48,30 +48,7 @@
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                      ScrollViewer.VerticalScrollBarVisibility="Auto">
                 <ListBox.ItemContainerStyle>
-                    <!-- Radius.row=9: the highlight is the row's own rounded
-                         rect, the way the macOS panel draws it. -->
-                    <Style TargetType="ListBoxItem">
-                        <Setter Property="Padding" Value="0" />
-                        <Setter Property="Template">
-                            <Setter.Value>
-                                <ControlTemplate TargetType="ListBoxItem">
-                                    <Border x:Name="row" CornerRadius="9" Padding="9,0"
-                                            Background="Transparent">
-                                        <ContentPresenter VerticalAlignment="Center" />
-                                    </Border>
-                                    <ControlTemplate.Triggers>
-                                        <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter TargetName="row" Property="Background"
-                                                    Value="{StaticResource HoverColor}" />
-                                        </Trigger>
-                                        <Trigger Property="IsSelected" Value="True">
-                                            <Setter TargetName="row" Property="Background"
-                                                    Value="{StaticResource BrandTintColor}" />
-                                        </Trigger>
-                                    </ControlTemplate.Triggers>
-                                </ControlTemplate>
-                            </Setter.Value>
-                        </Setter>
+                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource PickerRow}">
                         <EventSetter Event="MouseLeftButtonUp" Handler="OnRowClicked" />
                     </Style>
                 </ListBox.ItemContainerStyle>

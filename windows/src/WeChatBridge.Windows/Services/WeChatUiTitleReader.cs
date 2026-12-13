@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.RegularExpressions;
 using System.Windows.Automation;
 using WeChatBridge.Windows.Core;
@@ -21,13 +20,13 @@ public static class WeChatUiTitleReader
 {
     public static async Task<GroupTitleParser.Title?> ReadWithFallbackAsync()
     {
-        var title = await Task.Run(() => TryRead() ?? new WeChatWindowTitleReader().TryRead());
+        // ConfigureAwait(false): a caller on a UI thread must not get the OCR
+        // fallback marshalled back onto it.
+        var title = await Task.Run(() => TryRead() ?? new WeChatWindowTitleReader().TryRead()).ConfigureAwait(false);
         if (title is not null) return title;
-        try { return await WeChatOcrTitleReader.TryReadAsync(); }
+        try { return await WeChatOcrTitleReader.TryReadAsync().ConfigureAwait(false); }
         catch { return null; }
     }
-    /// <summary>Weixin.exe is WeChat 4.x; WeChat.exe is the 3.x line.</summary>
-    private static readonly string[] WeChatProcessNames = ["weixin", "wechat"];
 
     private static readonly Regex MemberCount =
         new(@"^(.+?)[（(]\s*(\d{1,5})\s*[)）]\s*$", RegexOptions.Compiled);
@@ -68,7 +67,8 @@ public static class WeChatUiTitleReader
     /// Text-element names of the WeChat main window, in tree order. The first
     /// Text descendant is the conversation header (verified against
     /// mmui::MainWindow on Weixin 4.x); rows below it repeat the name split
-    /// into 「name」 and 「(count)」 parts.
+    /// into 「name」 and 「(count)」 parts. The names ride back with the search
+    /// itself (a cache request) instead of one cross-process call per element.
     /// </summary>
     private static IReadOnlyList<string> ChatTitleCandidates()
     {
@@ -77,15 +77,21 @@ public static class WeChatUiTitleReader
             return [];
         try
         {
-            var texts = window.FindAll(
-                TreeScope.Descendants,
-                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text));
+            var request = new CacheRequest { AutomationElementMode = AutomationElementMode.None };
+            request.Add(AutomationElement.NameProperty);
+            AutomationElementCollection texts;
+            using (request.Activate())
+            {
+                texts = window.FindAll(
+                    TreeScope.Descendants,
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text));
+            }
             var names = new List<string>(texts.Count);
             foreach (AutomationElement element in texts)
             {
                 try
                 {
-                    var name = element.Current.Name?.Trim();
+                    var name = element.Cached.Name?.Trim();
                     if (!string.IsNullOrEmpty(name))
                         names.Add(name);
                 }
@@ -110,35 +116,17 @@ public static class WeChatUiTitleReader
     /// </summary>
     private static AutomationElement? FindMainWindow()
     {
-        foreach (var name in WeChatProcessNames)
+        foreach (var hwnd in WeChatProcesses.MainWindows())
         {
-            Process[] processes;
             try
             {
-                processes = Process.GetProcessesByName(name);
+                var element = AutomationElement.FromHandle(hwnd);
+                if (element.Current.ClassName is "mmui::MainWindow")
+                    return element;
             }
             catch
             {
-                continue;
-            }
-            foreach (var process in processes)
-            {
-                using (process)
-                {
-                    var hwnd = process.MainWindowHandle;
-                    if (hwnd == 0)
-                        continue;
-                    try
-                    {
-                        var element = AutomationElement.FromHandle(hwnd);
-                        if (element.Current.ClassName is "mmui::MainWindow")
-                            return element;
-                    }
-                    catch
-                    {
-                        // Not a UIA-backed window — try the next process.
-                    }
-                }
+                // Not a UIA-backed window — try the next process.
             }
         }
         return null;

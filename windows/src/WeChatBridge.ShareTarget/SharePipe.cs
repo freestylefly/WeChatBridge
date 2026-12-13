@@ -1,14 +1,19 @@
 using System.Diagnostics;
 using System.IO;
-using System.Text.Json;
 using WeChatBridge.Windows.Core;
-using Windows.ApplicationModel;
 using Windows.ApplicationModel.Activation;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.ApplicationModel.DataTransfer.ShareTarget;
 using Windows.Storage;
 
 namespace WeChatBridge.ShareTarget;
+
+/// <summary>
+/// The share exactly as the stub collected it. When no keeper answers, this
+/// process takes the keeper role with it unchanged, so the fallback never
+/// reads the activation or the DataPackage a second time.
+/// </summary>
+internal sealed record LocalShare(ShareOperation Operation, ShareAction Action, List<InboxSourceFile> Sources);
 
 /// <summary>
 /// The fast path for share activations once a keeper process is resident.
@@ -19,27 +24,15 @@ namespace WeChatBridge.ShareTarget;
 /// </summary>
 internal static class StubForwarder
 {
-    public static readonly JsonSerializerOptions JsonOptions = SharePipeTransport.JsonOptions;
-
     /// <summary>
     /// Returns true when this activation was fully brokered through the
     /// keeper (or rejected with a user-visible failure) and the stub may exit;
-    /// false when there is no keeper (or it could not be reached) and this
-    /// process must handle the activation locally.
+    /// false when this process must handle the activation itself — with
+    /// <paramref name="local"/> set when it is a share whose files are already collected.
     /// </summary>
-    public static bool TryForward(InboxPaths paths)
+    public static bool TryForward(InboxPaths paths, IActivatedEventArgs? activated, out LocalShare? local)
     {
-        IActivatedEventArgs? activated;
-        try
-        {
-            activated = AppInstance.GetActivatedEventArgs();
-        }
-        catch (Exception error)
-        {
-            InboxLogger.Write(paths, "读取激活参数失败。", error);
-            return false;
-        }
-
+        local = null;
         if (activated is not { Kind: ActivationKind.ShareTarget }
             || activated is not IShareTargetActivatedEventArgs shareArgs)
             return false;
@@ -51,7 +44,7 @@ internal static class StubForwarder
         // Report before probing the pipe so WeChat's progress affordance is
         // live even while the keeper lookup is in flight.
         ShareReports.Started(operation);
-        Trace(paths, "stub.args");
+        Program.Trace(paths, "stub.args");
 
         var abort = ValidateAndCollect(operation, out var items);
         if (abort is not null)
@@ -62,11 +55,24 @@ internal static class StubForwarder
         }
 
         ShareReports.DataRetrieved(operation);
-        Trace(paths, $"stub.items count={items.Count}");
+        Program.Trace(paths, $"stub.items count={items.Count}");
+        PerfTrace.Mark("stub.items");
+        local = new LocalShare(operation, effectiveAction, items
+            .Select((item, index) => new InboxSourceFile(item.Path, item.Name, item.ContentType, index, 0))
+            .ToList());
+
+        // No keeper mutex means nobody can be listening: become the keeper now
+        // instead of spending the pipe's whole connect-retry budget first.
+        if (!KeeperExists())
+        {
+            Program.Trace(paths, "stub.no-keeper");
+            return false;
+        }
 
         var payload = new ShareIpcPayload(items, null, resolvedAction?.RawValue());
-        var result = SharePipeTransport.SendAsync(Program.PipeName, payload).GetAwaiter().GetResult();
-        Trace(paths, $"stub.pipe-result status={result.Status} ok={result.Reply?.Ok}");
+        var result = SharePipeTransport.SendAsync(Program.PipeName, payload, onSent: () => InboxLogger.Release(paths))
+            .GetAwaiter().GetResult();
+        Program.Trace(paths, $"stub.pipe-result status={result.Status} ok={result.Reply?.Ok}");
 
         switch (result.Status)
         {
@@ -109,34 +115,64 @@ internal static class StubForwarder
     }
 
     /// <summary>
-    /// The stub-side copy of the share's validation: only files WeChat
-    /// actually placed get a path worth forwarding.
+    /// The keeper holds its election mutex for its whole life and opens the
+    /// pipe right after winning it, so a missing mutex proves there is no
+    /// keeper. A mutex we may not open (an elevated keeper) still means one
+    /// exists — the pipe then reports AccessDenied exactly as before.
+    /// </summary>
+    private static bool KeeperExists()
+    {
+        try
+        {
+            using var _ = Mutex.OpenExisting(Program.KeeperMutexName);
+            return true;
+        }
+        catch (WaitHandleCannotBeOpenedException)
+        {
+            return false;
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// The share's validation: only files WeChat actually placed get a path
+    /// worth forwarding. Any failure is a user-visible reason, never a crash.
     /// </summary>
     private static string? ValidateAndCollect(
         ShareOperation operation, out List<ShareIpcItem> items)
     {
         items = new List<ShareIpcItem>();
-        if (!operation.Data.Contains(StandardDataFormats.StorageItems))
-            return DescribeUnsupportedFormats(operation.Data);
-
-        var storageItems = operation.Data.GetStorageItemsAsync()
-            .AsTask().GetAwaiter().GetResult();
-        if (storageItems.Count == 0)
-            return "微信未提供可读取的转发文件，请重新选择聊天记录后转发。";
-
-        foreach (var item in storageItems)
+        try
         {
-            if (item is not StorageFile file)
-                return "转发内容包含非文件项，请使用微信「合并转发」生成聊天记录压缩包后再转发。";
-            if (string.IsNullOrWhiteSpace(file.Path))
-                return $"无法读取转发文件路径：{file.Name}";
-            items.Add(new ShareIpcItem(file.Path, file.Name, file.ContentType));
+            if (!operation.Data.Contains(StandardDataFormats.StorageItems))
+                return DescribeUnsupportedFormats(operation.Data);
+
+            var storageItems = operation.Data.GetStorageItemsAsync()
+                .AsTask().GetAwaiter().GetResult();
+            if (storageItems.Count == 0)
+                return "微信未提供可读取的转发文件，请重新选择聊天记录后转发。";
+
+            foreach (var item in storageItems)
+            {
+                if (item is not StorageFile file)
+                    return "转发内容包含非文件项，请使用微信「合并转发」生成聊天记录压缩包后再转发。";
+                if (string.IsNullOrWhiteSpace(file.Path))
+                    return $"无法读取转发文件路径：{file.Name}";
+                items.Add(new ShareIpcItem(file.Path, file.Name, file.ContentType));
+            }
+            return null;
         }
-        return null;
+        catch (Exception error)
+        {
+            return $"读取微信转发内容失败：{error.Message}";
+        }
     }
 
     /// <summary>Builds a clear user-facing explanation when WeChat shares a non-file DataPackage.</summary>
-    internal static string DescribeUnsupportedFormats(DataPackageView data)
+    private static string DescribeUnsupportedFormats(DataPackageView data)
     {
         try
         {
@@ -151,10 +187,9 @@ internal static class StubForwarder
     }
 
     /// <summary>
-    /// ShareOperation reports are advisory and single-shot: a stub that fell
-    /// back to local handling has already issued some of them, and the second
-    /// call throws <see cref="InvalidOperationException"/>. Every report goes
-    /// through here so a duplicate can never kill the share.
+    /// ShareOperation reports are advisory and single-shot: the second call
+    /// of a kind throws <see cref="InvalidOperationException"/>. Every report
+    /// goes through here so a duplicate can never kill the share.
     /// </summary>
     internal static class ShareReports
     {
@@ -175,10 +210,6 @@ internal static class StubForwarder
             try { report(); } catch { }
         }
     }
-
-    /// <summary>Stage-boundary marks in windows.log, same series as the keeper's.</summary>
-    private static void Trace(InboxPaths paths, string stage) =>
-        InboxLogger.Write(paths, $"[trace] {stage}");
 
     /// <summary>
     /// Keeper replacement after a mid-share wedge: sweep every other helper so

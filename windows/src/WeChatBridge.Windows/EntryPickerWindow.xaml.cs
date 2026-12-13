@@ -1,12 +1,12 @@
 using System.Drawing;
 using System.Globalization;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using WeChatBridge.Windows.Core;
 using WeChatBridge.Windows.Core.Delivery;
@@ -49,20 +49,16 @@ public sealed record EntryPickerAnswer(EntryPickerAnswerKind Kind, ShareAction? 
 /// </summary>
 public partial class EntryPickerWindow : Window
 {
-    /// <summary>
-    /// The theme dictionary every host merges: the main app already holds it at
-    /// Application level, while the share-target helper — a separate exe that
-    /// links these same sources — has no App.xaml at all. Merging into the
-    /// window's own resources makes the panel render identically in both.
-    /// </summary>
-    internal static readonly Uri ThemeSource =
-        new("pack://application:,,,/Themes/AppTheme.xaml", UriKind.Absolute);
-
-    private readonly TaskCompletionSource<EntryPickerAnswer> _completion =
+    private TaskCompletionSource<EntryPickerAnswer> _completion =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly DispatcherTimer _deadline;
-    private readonly IReadOnlyList<EntryPickerOption> _options;
-    private readonly ScaleTransform _entranceScale = new(0.96, 0.96);
+    private IReadOnlyList<EntryPickerOption> _options;
+    private CancellationTokenRegistration _cancelReg;
+    private bool _closed;
+    private bool _reusable;
+    private bool _shownOnce;
+    [ThreadStatic] private static EntryPickerWindow? _pooled;
+    private static DateTime? _languageStamp;
 
     /// <summary>The share's payload as one line under the title — file name and size.</summary>
     public static readonly DependencyProperty ContextLineProperty =
@@ -99,23 +95,96 @@ public partial class EntryPickerWindow : Window
     public EntryPickerWindow(IReadOnlyList<EntryPickerOption> options)
     {
         _options = options;
-        // Before InitializeComponent: the XAML's StaticResource lookups resolve
-        // during the load, so the merge must already be in place.
-        Resources.MergedDictionaries.Add(new ResourceDictionary { Source = ThemeSource });
-        L10n.Language = new AppSettingsStore().Load().Language;
+        FloatingPicker.Prepare(this);
+        SyncLanguage();
         InitializeComponent();
-        Root.RenderTransformOrigin = new System.Windows.Point(0.5, 0.5);
-        Root.RenderTransform = _entranceScale;
+        BindOptions(options);
+        _deadline = FloatingPicker.Arm(this, Root, () => Finish(EntryPickerAnswer.Expired));
+        PreviewKeyDown += (_, e) => FloatingPicker.OnKey(e, EntryList, FinishAt,
+            Confirm, () => Finish(EntryPickerAnswer.Cancelled));
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            if (ReferenceEquals(_pooled, this))
+                _pooled = null;
+            Finish(EntryPickerAnswer.Cancelled);
+        };
+    }
+
+    private void BindOptions(IReadOnlyList<EntryPickerOption> options)
+    {
+        _options = options;
         EntryList.ItemsSource = options
             .Select((option, index) => new Row(option, index))
             .ToList();
         EntryList.SelectedIndex = options.Count > 0 ? 0 : -1;
-        _deadline = new DispatcherTimer { Interval = BatchIntent.FreshnessWindow };
-        _deadline.Tick += (_, _) => Finish(EntryPickerAnswer.Expired);
-        PreviewKeyDown += OnPreviewKeyDown;
-        Closed += (_, _) => Finish(EntryPickerAnswer.Cancelled);
-        Left = -10000;
-        Top = -10000;
+    }
+
+    /// <summary>
+    /// Returns the prewarmed hidden panel when available (reusing its HWND and
+    /// visual tree so warm shares skip Win32 window creation), or allocates a
+    /// fresh reusable one.
+    /// </summary>
+    public static EntryPickerWindow Acquire(IReadOnlyList<EntryPickerOption> options)
+    {
+        if (SyncLanguage() && _pooled is { _closed: false } stale)
+        {
+            _pooled = null;
+            stale._reusable = false;
+            stale.Close();
+        }
+        if (_pooled is { _closed: false } cached)
+        {
+            _pooled = null;
+            FloatingPicker.Mark(cached, "ctor");
+            cached._completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            cached.ContextLine = null;
+            cached.IsReceiving = false;
+            cached.BindOptions(options);
+            return cached;
+        }
+        return new EntryPickerWindow(options) { _reusable = true };
+    }
+
+    /// <summary>
+    /// Pays the panel's first-open costs ahead of the first share and keeps the
+    /// warmed HWND hidden in the pool so the next share opens in milliseconds.
+    /// Safe on any STA dispatcher; never throws.
+    /// </summary>
+    public static void Prewarm()
+    {
+        if (_pooled is { _closed: false })
+            return;
+        FloatingPicker.Prewarm(
+            () => new EntryPickerWindow([new(ShareAction.Clipboard, null, null)]) { _reusable = true },
+            onReady: w =>
+            {
+                var picker = (EntryPickerWindow)w;
+                picker._shownOnce = true;
+                if (_pooled is null && !picker._closed)
+                    _pooled = picker;
+                else
+                {
+                    picker._reusable = false;
+                    picker.Close();
+                }
+            });
+    }
+
+    /// <summary>
+    /// The share-target helper has no App to set the language. A stat per open
+    /// keeps a resident keeper in step with 设置 without parsing settings.json
+    /// on the UI thread every time a panel opens. Returns true when reloaded.
+    /// </summary>
+    private static bool SyncLanguage()
+    {
+        var path = Path.Combine(ConfigStore.DefaultDirectory, AppSettings.FileName);
+        var stamp = File.Exists(path) ? File.GetLastWriteTimeUtc(path) : DateTime.MinValue;
+        if (stamp == _languageStamp)
+            return false;
+        _languageStamp = stamp;
+        L10n.Language = new AppSettingsStore().Load().Language;
+        return true;
     }
 
     /// <summary>Shows the panel near the cursor and completes with the pick.</summary>
@@ -125,7 +194,7 @@ public partial class EntryPickerWindow : Window
         Window? owner = null,
         string? contextLine = null)
     {
-        var window = new EntryPickerWindow(options);
+        var window = Acquire(options);
         if (contextLine is not null)
             window.ContextLine = contextLine;
         return window.ShowAndAwait(cancellationToken, owner);
@@ -140,102 +209,12 @@ public partial class EntryPickerWindow : Window
         CancellationToken cancellationToken = default,
         Window? owner = null)
     {
-        TryOwn(this, owner);
-        cancellationToken.Register(
-            () => Dispatcher.BeginInvoke(Close));
-        _deadline.Start();
-        Show();
-        PositionWindowNearCursor(this);
-        Activate();
-        EntryList.Focus();
+        var reused = _shownOnce;
+        _shownOnce = true;
+        _cancelReg = cancellationToken.Register(() =>
+            Dispatcher.BeginInvoke(() => Finish(EntryPickerAnswer.Cancelled)));
+        FloatingPicker.Present(this, EntryList, _deadline, CancellationToken.None, owner, reused);
         return _completion.Task;
-    }
-
-    /// <summary>
-    /// Assigns <paramref name="owner"/> only when it already has a handle. WPF
-    /// throws when the owner was never shown — the tray-resident main window is
-    /// exactly that until the user opens settings once.
-    /// </summary>
-    internal static void TryOwn(Window window, Window? owner)
-    {
-        if (owner is not null &&
-            new WindowInteropHelper(owner).Handle != IntPtr.Zero)
-            window.Owner = owner;
-    }
-
-    private void OnLoaded(object sender, RoutedEventArgs e)
-    {
-        var duration = new Duration(TimeSpan.FromMilliseconds(170));
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        BeginAnimation(OpacityProperty,
-            new DoubleAnimation(1, duration) { EasingFunction = ease });
-        _entranceScale.BeginAnimation(ScaleTransform.ScaleXProperty,
-            new DoubleAnimation(1, duration) { EasingFunction = ease });
-        _entranceScale.BeginAnimation(ScaleTransform.ScaleYProperty,
-            new DoubleAnimation(1, duration) { EasingFunction = ease });
-    }
-
-    private static void PositionWindowNearCursor(Window window)
-    {
-        if (!NativeMethods.GetCursorPos(out var point))
-            return;
-        var source = PresentationSource.FromVisual(window);
-        var toDip = source?.CompositionTarget?.TransformFromDevice
-                    ?? Matrix.Identity;
-        var dip = toDip.Transform(new System.Windows.Point(point.X, point.Y));
-        var workArea = SystemParameters.WorkArea;
-        var frame = PointerPlacement.Frame(
-            new SizeF((float)window.ActualWidth, (float)window.ActualHeight),
-            new PointF((float)dip.X, (float)dip.Y),
-            new RectangleF(
-                (float)workArea.Left, (float)workArea.Top,
-                (float)workArea.Width, (float)workArea.Height));
-        window.Left = frame.Left;
-        window.Top = frame.Top;
-    }
-
-    private void OnPreviewKeyDown(object sender, KeyEventArgs e)
-    {
-        switch (e.Key)
-        {
-            case Key.Down:
-                MoveSelection(1);
-                e.Handled = true;
-                break;
-            case Key.Up:
-                MoveSelection(-1);
-                e.Handled = true;
-                break;
-            case Key.Return:
-                Confirm();
-                e.Handled = true;
-                break;
-            case Key.Escape:
-                Finish(EntryPickerAnswer.Cancelled);
-                e.Handled = true;
-                break;
-            default:
-                if (Keyboard.Modifiers != ModifierKeys.None)
-                    return;
-                var digit = e.Key switch
-                {
-                    >= Key.D1 and <= Key.D9 => (int)e.Key - (int)Key.D1 + 1,
-                    >= Key.NumPad1 and <= Key.NumPad9 => (int)e.Key - (int)Key.NumPad1 + 1,
-                    _ => 0,
-                };
-                if (digit > 0 && FinishAt(digit - 1))
-                    e.Handled = true;
-                break;
-        }
-    }
-
-    private void MoveSelection(int delta)
-    {
-        if (_options.Count == 0)
-            return;
-        var next = Math.Clamp(EntryList.SelectedIndex + delta, 0, _options.Count - 1);
-        EntryList.SelectedIndex = next;
-        EntryList.ScrollIntoView(EntryList.Items[next]);
     }
 
     private void OnRowClicked(object sender, MouseButtonEventArgs e)
@@ -268,11 +247,21 @@ public partial class EntryPickerWindow : Window
 
     private void Finish(EntryPickerAnswer answer)
     {
-        if (_completion.TrySetResult(answer))
+        if (!_completion.TrySetResult(answer))
+            return;
+        _deadline.Stop();
+        _cancelReg.Dispose();
+        _cancelReg = default;
+        if (_reusable && !_closed)
         {
-            _deadline.Stop();
-            Close();
+            Hide();
+            Owner = null;
+            Left = Top = -10000;
+            _pooled ??= this;
+            return;
         }
+        if (!_closed)
+            Close();
     }
 
     /// <summary>
@@ -307,12 +296,12 @@ public partial class EntryPickerWindow : Window
         /// row itself. Empty when <see cref="Logo"/> or the letter badge
         /// carries the row.
         /// </summary>
-        public string Glyph { get; } = option switch
+        public string Glyph => Option switch
         {
             { Action: ShareAction.Clipboard } => "",     // Copy
             { Action: ShareAction.Hub } => "",           // Send
-            { Action: ShareAction.Custom, Target: { } t } when
-                AppLogos.IconFor(t) is null => "", // AppIconDefault
+            { Action: ShareAction.Custom, Target: not null } when
+                Logo is null => "", // AppIconDefault
             { Action: ShareAction.Custom } => "",
             _ => string.Empty,
         };
@@ -328,19 +317,209 @@ public partial class EntryPickerWindow : Window
         public string Shortcut =>
             index < 9 ? (index + 1).ToString(CultureInfo.InvariantCulture) : string.Empty;
     }
+}
 
-    private static class NativeMethods
+/// <summary>
+/// What the entry, scene and target pickers share: one theme parse per UI
+/// thread, the off-screen start and near-pointer placement, the entrance
+/// settle, the keyboard grammar and the share's deadline. It lives in this file
+/// because the share-target helper links it — nothing here may depend on the
+/// main app's App.xaml.
+/// </summary>
+internal static class FloatingPicker
+{
+    private static readonly Uri ThemeSource =
+        new("pack://application:,,,/Themes/AppTheme.xaml", UriKind.Absolute);
+    private static readonly object PrewarmTag = new();
+
+    [ThreadStatic] private static ResourceDictionary? _theme;
+    [ThreadStatic] private static bool _prewarming;
+
+    /// <summary>
+    /// Merged into each picker's own resources: the main app also holds it at
+    /// Application level, but the share-target helper has no App.xaml. Parsed
+    /// once — re-reading the whole palette was a large part of every open.
+    /// </summary>
+    internal static ResourceDictionary Theme =>
+        _theme ??= new ResourceDictionary { Source = ThemeSource };
+
+    /// <summary>Before InitializeComponent: its StaticResource lookups resolve during the load.</summary>
+    internal static void Prepare(Window window)
     {
-        [DllImport("user32.dll")]
-        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        internal static extern bool GetCursorPos(out POINT lpPoint);
+        Mark(window, "ctor");
+        window.Resources.MergedDictionaries.Add(Theme);
+    }
 
-        [StructLayout(LayoutKind.Sequential)]
-        internal struct POINT
+    /// <summary>
+    /// After InitializeComponent. The panel starts off-screen — the real position
+    /// needs Show's size and DPI — and renders at full opacity on frame one so
+    /// there is zero fade-in latency. Returns the deadline tied to
+    /// <see cref="BatchIntent.FreshnessWindow"/>.
+    /// </summary>
+    internal static DispatcherTimer Arm(Window window, FrameworkElement panel, Action expire)
+    {
+        _ = panel;
+        window.ContentRendered += (_, _) =>
         {
-            public int X;
-            public int Y;
+            Mark(window, "rendered");
+            Mark(window, "opaque");
+        };
+        window.Left = window.Top = -10000;
+        var deadline = new DispatcherTimer { Interval = BatchIntent.FreshnessWindow };
+        deadline.Tick += (_, _) => expire();
+        return deadline;
+    }
+
+    /// <summary>
+    /// Shows the panel beside the pointer and hands it the keyboard. The owner
+    /// is assigned only when it already has a handle: WPF throws for an owner
+    /// that was never shown — the tray-resident main window is exactly that
+    /// until the user opens settings once.
+    /// </summary>
+    internal static void Present(Window window, ListBox list, DispatcherTimer deadline,
+        CancellationToken cancellationToken, Window? owner, bool reused = false)
+    {
+        if (owner is not null && new WindowInteropHelper(owner).Handle != IntPtr.Zero)
+            window.Owner = owner;
+        if (cancellationToken.CanBeCanceled)
+            cancellationToken.Register(() => window.Dispatcher.BeginInvoke(window.Close));
+        deadline.Start();
+        Mark(window, "show");
+        window.Show();
+        if (reused)
+            window.UpdateLayout();
+        PositionNearCursor(window);
+        window.Activate();
+        list.Focus();
+        if (reused)
+        {
+            window.Dispatcher.BeginInvoke(() =>
+            {
+                Mark(window, "rendered");
+                Mark(window, "opaque");
+            }, DispatcherPriority.Render);
         }
+    }
+
+    /// <summary>
+    /// A question about a click belongs next to that click, the way a context
+    /// menu does — <see cref="PointerPlacement.Frame"/> hangs the panel
+    /// below-right of the pointer, flipping sides rather than covering it.
+    /// </summary>
+    private static void PositionNearCursor(Window window)
+    {
+        if (!GetCursorPos(out var point))
+            return;
+        var toDip = PresentationSource.FromVisual(window)?.CompositionTarget?.TransformFromDevice
+                    ?? Matrix.Identity;
+        var dip = toDip.Transform(new System.Windows.Point(point.X, point.Y));
+        var workArea = SystemParameters.WorkArea;
+        var frame = PointerPlacement.Frame(
+            new SizeF((float)window.ActualWidth, (float)window.ActualHeight),
+            new PointF((float)dip.X, (float)dip.Y),
+            new RectangleF(
+                (float)workArea.Left, (float)workArea.Top,
+                (float)workArea.Width, (float)workArea.Height));
+        window.Left = frame.Left;
+        window.Top = frame.Top;
+    }
+
+    /// <summary>
+    /// The keyboard grammar: ↑/↓ move without wrapping, Return confirms and Esc
+    /// cancels when the panel says so, and 1–9 go to the row that prints the
+    /// digit. A modified digit is somebody else's shortcut, and an out-of-range
+    /// one is ignored rather than read as anything.
+    /// </summary>
+    internal static void OnKey(KeyEventArgs e, ListBox list, Func<int, bool> digit,
+        Action? confirm = null, Action? cancel = null)
+    {
+        switch (e.Key)
+        {
+            case Key.Down or Key.Up when list.Items.Count > 0:
+                var next = Math.Clamp(list.SelectedIndex + (e.Key == Key.Down ? 1 : -1), 0, list.Items.Count - 1);
+                list.SelectedIndex = next;
+                list.ScrollIntoView(list.Items[next]);
+                break;
+            case Key.Down or Key.Up:
+                break;
+            case Key.Return when confirm is not null: // main and keypad Enter share this value
+                confirm();
+                break;
+            case Key.Escape when cancel is not null:
+                cancel();
+                break;
+            default:
+                var row = Keyboard.Modifiers != ModifierKeys.None ? 0 : e.Key switch
+                {
+                    >= Key.D1 and <= Key.D9 => e.Key - Key.D1 + 1,
+                    >= Key.NumPad1 and <= Key.NumPad9 => e.Key - Key.NumPad1 + 1,
+                    _ => 0,
+                };
+                if (row == 0 || !digit(row - 1))
+                    return;
+                break;
+        }
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// A picker's first open pays the theme parse, BAML load, JIT, HwndSource and
+    /// render-tier setup. Paying them while nobody waits — a real Show that is
+    /// off-screen, transparent and never activated, closed once the dispatcher
+    /// idles after its first frame — leaves the share's panel only its own rows
+    /// to build. Warm-up only: a failure here is the real open's to report.
+    /// </summary>
+    internal static void Prewarm(Func<Window> create, Action<Window>? onReady = null)
+    {
+        try
+        {
+            Window window;
+            _prewarming = true;
+            try { window = create(); }
+            finally { _prewarming = false; }
+            window.Tag = PrewarmTag;
+            window.ShowActivated = false;
+            window.Opacity = 0;
+            window.Show();
+            window.Dispatcher.BeginInvoke(() =>
+            {
+                if (onReady is not null)
+                {
+                    window.Hide();
+                    window.Tag = null;
+                    window.Opacity = 1;
+                    window.ShowActivated = true;
+                    window.Left = window.Top = -10000;
+                    onReady(window);
+                }
+                else
+                {
+                    window.Close();
+                }
+            }, DispatcherPriority.ApplicationIdle);
+        }
+        catch
+        {
+            // Nothing was waiting on it.
+        }
+    }
+
+    /// <summary>Bench probes (<see cref="PerfTrace"/>): picker.* for the entry panel, popup.* for the rest; warm-ups stay silent.</summary>
+    internal static void Mark(Window window, string stage)
+    {
+        if (PerfTrace.Enabled && !_prewarming && !ReferenceEquals(window.Tag, PrewarmTag))
+            PerfTrace.Mark((window is EntryPickerWindow ? "picker." : "popup.") + stage, window.GetType().Name);
+    }
+
+    [DllImport("user32.dll")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetCursorPos(out CursorPoint lpPoint);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct CursorPoint
+    {
+        public int X;
+        public int Y;
     }
 }

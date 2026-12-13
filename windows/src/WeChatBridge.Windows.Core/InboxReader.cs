@@ -288,42 +288,35 @@ public sealed class InboxReader
             Discard(batch.Id);
     }
 
-    /// <summary>Ages out finished history. A non-positive window means keep forever.</summary>
+    /// <summary>
+    /// Ages out finished history — and debris no ReadyBatch can be built from
+    /// (crash-truncated manifests, batches whose files were deleted by hand) —
+    /// in one pass over Ready. A manifest with a newer schema is left alone.
+    /// A non-positive window means keep forever.
+    /// </summary>
     public int PruneHistory(TimeSpan olderThan, DateTimeOffset? now = null, IReadOnlySet<Guid>? protectedBatchIDs = null)
     {
-        if (olderThan <= TimeSpan.Zero)
+        if (olderThan <= TimeSpan.Zero || !Directory.Exists(_paths.Ready))
             return 0;
         var reference = now ?? DateTimeOffset.UtcNow;
         var removed = 0;
-        foreach (var batch in Batches(initializing: false))
+        foreach (var directory in Directory.EnumerateDirectories(_paths.Ready).ToList())
         {
-            if (protectedBatchIDs?.Contains(batch.Id) == true || reference - batch.CreatedAt <= olderThan)
+            if (Batch(directory, initializing: false) is { } batch)
+            {
+                if (protectedBatchIDs?.Contains(batch.Id) == true || reference - batch.CreatedAt <= olderThan)
+                    continue;
+                try { Discard(batch.Id); removed++; } catch { }
                 continue;
-            try { Discard(batch.Id); removed++; } catch { }
-        }
-        return removed + PruneUnreadable(olderThan, reference, protectedBatchIDs);
-    }
-
-    /// <summary>
-    /// Debris no ReadyBatch can be built from — crash-truncated manifests or batches
-    /// whose files were deleted by hand. A manifest with a newer schema is left alone.
-    /// </summary>
-    private int PruneUnreadable(TimeSpan olderThan, DateTimeOffset now, IReadOnlySet<Guid>? protectedBatchIDs)
-    {
-        if (!Directory.Exists(_paths.Ready))
-            return 0;
-        var removed = 0;
-        foreach (var directory in Directory.EnumerateDirectories(_paths.Ready))
-        {
-            if ((Guid.TryParse(Path.GetFileName(directory), out var protectedId) && protectedBatchIDs?.Contains(protectedId) == true)
-                || Batch(directory, initializing: false) is not null)
+            }
+            if (Guid.TryParse(Path.GetFileName(directory), out var protectedId) && protectedBatchIDs?.Contains(protectedId) == true)
                 continue;
             var manifest = ManifestAt(directory, allowNewerSchema: true);
             if (manifest is { SchemaVersion: > BatchManifest.CurrentSchemaVersion })
                 continue;
             var created = manifest?.CreatedAt
                 ?? new DateTimeOffset(File.GetCreationTimeUtc(directory), TimeSpan.Zero);
-            if (now - created <= olderThan)
+            if (reference - created <= olderThan)
                 continue;
             try { TrashOrRemove(directory); removed++; } catch { }
         }

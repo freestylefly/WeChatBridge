@@ -1,8 +1,10 @@
 using System.Globalization;
 using System.IO.Pipes;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 
 namespace WeChatBridge.Windows.Core;
 
@@ -145,23 +147,15 @@ public sealed class InboxPaths
                         File.Delete(candidate);
                     removed++;
                 }
-                catch (IOException)
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                 {
-                    // Another share may still hold a handle; the next pass retries.
-                }
-                catch (UnauthorizedAccessException)
-                {
-                    // Same: pruning is a backstop and must never fail a share.
+                    // Another share may still hold a handle; pruning is a backstop
+                    // and must never fail a share — the next pass retries.
                 }
             }
         }
-        catch (IOException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            return removed;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return removed;
         }
         return removed;
     }
@@ -180,8 +174,7 @@ public sealed class InboxPaths
                 if (newest is null || value > newest.Value)
                     newest = value;
             }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         }
 
         Consider(path);
@@ -192,8 +185,7 @@ public sealed class InboxPaths
                 foreach (var child in Directory.EnumerateFileSystemEntries(path, "*", SearchOption.AllDirectories))
                     Consider(child);
             }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         }
         return newest;
     }
@@ -268,8 +260,8 @@ public static class InboxWriter
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var source = sources[index];
-                ValidateSource(source);
-                var sourceInfo = new FileInfo(source.SourcePath);
+                // One stat serves validation and the size guards.
+                var sourceInfo = ValidateSource(source);
                 if (sourceInfo.Length > effectiveLimits.MaxFileBytes)
                     throw new InboxValidationException($"文件过大：{source.DisplayName}");
 
@@ -366,17 +358,18 @@ public static class InboxWriter
         }
     }
 
-    private static void ValidateSource(InboxSourceFile source)
+    private static FileInfo ValidateSource(InboxSourceFile source)
     {
-        if (string.IsNullOrWhiteSpace(source.SourcePath) || !File.Exists(source.SourcePath))
+        // FileInfo.Exists is false for a directory too, so a shared folder lands
+        // here exactly as it did under File.Exists.
+        var info = string.IsNullOrWhiteSpace(source.SourcePath) ? null : new FileInfo(source.SourcePath);
+        if (info is not { Exists: true })
             throw new InboxValidationException($"找不到分享文件：{source.DisplayName}，微信可能已清理临时文件，请重新转发。");
-        if (Directory.Exists(source.SourcePath))
-            throw new InboxValidationException($"分享项不是文件：{source.DisplayName}");
-        var attributes = File.GetAttributes(source.SourcePath);
-        if ((attributes & FileAttributes.ReparsePoint) != 0)
+        if ((info.Attributes & FileAttributes.ReparsePoint) != 0)
             throw new InboxValidationException($"不接受符号链接或重解析点：{source.DisplayName}");
         if (!source.DisplayName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
             throw new InboxValidationException($"仅支持微信「合并转发」生成的聊天记录压缩包（.zip），当前文件：{source.DisplayName}");
+        return info;
     }
 
     private static string SanitizeFileName(string name)
@@ -450,21 +443,62 @@ public static class InboxLogger
 {
     private static readonly object Gate = new();
 
+    /// <summary>Lines held by <see cref="Hold"/>, already stamped with their own time.</summary>
+    private static List<string>? _held;
+
     public static void Write(InboxPaths paths, string message, Exception? error = null)
     {
         try
         {
-            paths.EnsureCreated();
-            var line = $"{DateTimeOffset.UtcNow:O} {message}" + (error is null ? string.Empty : $" | {error}");
+            var line = $"{DateTimeOffset.UtcNow:O} {message}" + (error is null ? string.Empty : $" | {error}")
+                + Environment.NewLine;
             lock (Gate)
             {
-                File.AppendAllText(Path.Combine(paths.Logs, "windows.log"), line + Environment.NewLine);
+                if (_held is not null)
+                    _held.Add(line);
+                else
+                    Append(paths, line);
             }
         }
         catch
         {
             // Logging must not break the share path.
         }
+    }
+
+    /// <summary>
+    /// Keeps lines in memory until <see cref="Release"/> — for the stub, whose
+    /// path to the pipe write should not pay a file append per trace line.
+    /// </summary>
+    public static void Hold()
+    {
+        lock (Gate) _held ??= [];
+    }
+
+    /// <summary>Writes the held lines in one append and returns to writing directly.</summary>
+    public static void Release(InboxPaths paths)
+    {
+        try
+        {
+            lock (Gate)
+            {
+                var held = _held;
+                _held = null;
+                if (held is { Count: > 0 })
+                    Append(paths, string.Concat(held));
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private static void Append(InboxPaths paths, string text)
+    {
+        var file = Path.Combine(paths.Logs, "windows.log");
+        // The directory is created on the first miss, not stat'ed on every line.
+        try { File.AppendAllText(file, text); }
+        catch (DirectoryNotFoundException) { Directory.CreateDirectory(paths.Logs); File.AppendAllText(file, text); }
     }
 }
 
@@ -489,6 +523,12 @@ public sealed record ShareIpcPayload(
 public sealed record ShareIpcReply(
     [property: JsonPropertyName("ok")] bool Ok,
     [property: JsonPropertyName("error")] string? Error);
+
+[JsonSerializable(typeof(ShareIpcPayload))]
+[JsonSerializable(typeof(ShareIpcReply))]
+internal sealed partial class ShareIpcJsonContext : JsonSerializerContext
+{
+}
 
 public enum SharePipeSendStatus
 {
@@ -520,6 +560,9 @@ public static class SharePipeTransport
     public static readonly JsonSerializerOptions JsonOptions = new()
     {
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        // Generated metadata first: a freshly started stub serializes its one
+        // payload without paying the reflection warm-up.
+        TypeInfoResolver = JsonTypeInfoResolver.Combine(ShareIpcJsonContext.Default, new DefaultJsonTypeInfoResolver()),
     };
 
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
@@ -530,7 +573,8 @@ public static class SharePipeTransport
         TimeSpan? connectTimeout = null,
         TimeSpan? replyTimeout = null,
         TimeSpan? connectRetryDelay = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Action? onSent = null)
     {
         var connectBudget = connectTimeout ?? DefaultConnectTimeout;
         var retryDelay = connectRetryDelay ?? DefaultConnectRetryDelay;
@@ -568,12 +612,15 @@ public static class SharePipeTransport
             }
         }
 
+        GrantForeground(pipe);
         try
         {
             var json = JsonSerializer.Serialize(payload, JsonOptions) + "\n";
             var bytes = Utf8NoBom.GetBytes(json);
             await pipe.WriteAsync(bytes, 0, bytes.Length, cancellationToken).ConfigureAwait(false);
             await pipe.FlushAsync(cancellationToken).ConfigureAwait(false);
+            PerfTrace.Mark("stub.pipe_sent");
+            onSent?.Invoke();
         }
         catch (UnauthorizedAccessException error)
         {
@@ -616,6 +663,19 @@ public static class SharePipeTransport
             return new SharePipeSendResult(SharePipeSendStatus.DisconnectedBeforeReply, Error: error);
         }
     }
+
+    /// <summary>The share activation holds the foreground right; the keeper whose picker must take focus does not.</summary>
+    private static void GrantForeground(NamedPipeClientStream pipe)
+    {
+        try { if (GetNamedPipeServerProcessId(pipe.SafePipeHandle, out var pid)) AllowSetForegroundWindow(pid); }
+        catch { /* best effort */ }
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern bool GetNamedPipeServerProcessId(SafeHandle pipe, out uint serverProcessId);
+
+    [DllImport("user32.dll")]
+    private static extern bool AllowSetForegroundWindow(uint processId);
 
     public static async Task WriteReplyAsync(Stream pipe, ShareIpcReply reply, CancellationToken cancellationToken = default)
     {

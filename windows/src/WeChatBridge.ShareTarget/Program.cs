@@ -3,7 +3,6 @@ using System.Collections.Specialized;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
-using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
@@ -14,9 +13,6 @@ using WeChatBridge.Windows.Core;
 using WeChatBridge.Windows.Services;
 using Windows.ApplicationModel;
 using Windows.ApplicationModel.Activation;
-using Windows.ApplicationModel.DataTransfer;
-using Windows.ApplicationModel.DataTransfer.ShareTarget;
-using Windows.Storage;
 using WpfClipboard = System.Windows.Clipboard;
 
 namespace WeChatBridge.ShareTarget;
@@ -32,7 +28,7 @@ internal static class Program
     internal const string PipeName = "WeChatBridge.ShareTarget.Pipe";
 
     /// <summary>One keeper per session — doubles as the residency election when two cold starts race.</summary>
-    private const string KeeperMutexName = "Local\\WeChatBridge.ShareTarget.Keeper";
+    internal const string KeeperMutexName = "Local\\WeChatBridge.ShareTarget.Keeper";
 
     /// <summary>Serialises share handling in the keeper: two shares in quick succession must not open two pickers or race the clipboard.</summary>
     private static readonly SemaphoreSlim ActivationGate = new(1, 1);
@@ -63,6 +59,7 @@ internal static class Program
             Environment.Exit(ShareIdentityCheck.Run());
             return;
         }
+        PerfTrace.Mark("stub.main");
         var paths = new InboxPaths();
 
         // Dev/self-test hook: `WeChatBridge.ShareTarget.exe --picker-preview`
@@ -75,12 +72,35 @@ internal static class Program
             return;
         }
 
-        if (StubForwarder.TryForward(paths))
+        // The stub's log lines reach the file after its pipe write (or when
+        // this process turns keeper) instead of one append each ahead of it.
+        InboxLogger.Hold();
+        var activated = ReadActivation(paths);
+        LocalShare? share;
+        bool forwarded;
+        try { forwarded = StubForwarder.TryForward(paths, activated, out share); }
+        finally { InboxLogger.Release(paths); }
+        if (forwarded)
             return;
 
-        // No keeper answered: become it — handle this activation, then stay
-        // resident serving the stubs that follow.
-        RunMessageLoop(() => KeeperMainAsync(paths));
+        // No keeper answered: become it — handle this activation with the
+        // files the stub already collected, then stay resident serving the
+        // stubs that follow.
+        RunMessageLoop(() => KeeperMainAsync(paths, activated, share));
+    }
+
+    /// <summary>Unpackaged/debug/compat-warmup runs have no activation payload — that is not a failure.</summary>
+    private static IActivatedEventArgs? ReadActivation(InboxPaths paths)
+    {
+        try
+        {
+            return AppInstance.GetActivatedEventArgs();
+        }
+        catch (Exception error)
+        {
+            InboxLogger.Write(paths, "读取激活参数失败。", error);
+            return null;
+        }
     }
 
     /// <summary>
@@ -108,7 +128,7 @@ internal static class Program
     /// double cold-start race still handles its own activation — it just does
     /// not become resident.
     /// </summary>
-    private static async Task KeeperMainAsync(InboxPaths paths)
+    private static async Task KeeperMainAsync(InboxPaths paths, IActivatedEventArgs? activated, LocalShare? share)
     {
         var isKeeper = false;
         try
@@ -135,18 +155,7 @@ internal static class Program
             _keeperMutex = null;
         }
 
-        // Unpackaged/debug/compat-warmup runs have no activation payload — a throw
-        // here must not fault the keeper task before the dispatcher even settles.
-        IActivatedEventArgs? activated = null;
-        try
-        {
-            activated = AppInstance.GetActivatedEventArgs();
-        }
-        catch (Exception error)
-        {
-            InboxLogger.Write(paths, "读取激活参数失败。", error);
-        }
-        await HandleActivationAsync(paths, activated);
+        await HandleActivationAsync(paths, activated, share);
 
         // Warm XAML/JSON/JIT after the activation settles, so the first piped
         // share runs on hot paths — residency is worthless if the warm-up
@@ -172,6 +181,7 @@ internal static class Program
                     NamedPipeServerStream.MaxAllowedServerInstances,
                     PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
                 await pipe.WaitForConnectionAsync();
+                PerfTrace.Mark("keeper.accept");
                 _ = Task.Run(() => HandleIncomingPipeAsync(paths, ui, pipe));
             }
             catch (UnauthorizedAccessException error)
@@ -208,7 +218,7 @@ internal static class Program
             {
                 var line = await BoundedLineReader.ReadAsync(pipe);
                 payload = line is null ? null
-                    : JsonSerializer.Deserialize<ShareIpcPayload>(line, StubForwarder.JsonOptions);
+                    : JsonSerializer.Deserialize<ShareIpcPayload>(line, SharePipeTransport.JsonOptions);
             }
             catch (Exception error)
             {
@@ -217,10 +227,14 @@ internal static class Program
                 try { await SharePipeTransport.WriteReplyAsync(pipe, new ShareIpcReply(false, message)); } catch { }
                 return;
             }
+            PerfTrace.Mark("keeper.read");
 
+            // Started before the dispatcher hop, so the read overlaps the
+            // picker's construction instead of following it.
+            var title = payload?.Items is { Count: > 0 } ? StartTitleRead() : null;
             try
             {
-                await ui.InvokeAsync(() => HandleStubShareAsync(paths, pipe, payload)).Task.Unwrap();
+                await ui.InvokeAsync(() => HandleStubShareAsync(paths, pipe, payload, title)).Task.Unwrap();
             }
             catch (Exception error)
             {
@@ -334,8 +348,10 @@ internal static class Program
     /// One piped share, handled inside the keeper on the STA dispatcher.
     /// Payload reading and client authentication already completed off-UI.
     /// </summary>
-    private static async Task HandleStubShareAsync(InboxPaths paths, Stream pipe, ShareIpcPayload? payload)
+    private static async Task HandleStubShareAsync(
+        InboxPaths paths, Stream pipe, ShareIpcPayload? payload, Task<GroupTitleParser.Title?>? title)
     {
+        PerfTrace.Mark("keeper.ui_enter");
         var action = ResolvePipedEntryAction(paths, payload);
         try
         {
@@ -350,26 +366,10 @@ internal static class Program
                     return;
                 }
 
-                var (entryPick, picker) = action == ShareAction.Hub
-                    ? AskShareEntry(paths)
-                    : (Task.FromResult<EntryPickerAnswer?>(null), null);
-                if (picker is not null)
-                    Trace(paths, "share.picker-up");
-
-                try
-                {
-                    var sources = payload.Items.Select((item, index) =>
-                        new InboxSourceFile(item.Path, item.Name, item.ContentType, index, 0)).ToList();
-
-                    await ProcessShareAsync(paths, sources, action, entryPick, picker);
-                    await SharePipeTransport.WriteReplyAsync(pipe, new ShareIpcReply(true, null));
-                }
-                catch (Exception error)
-                {
-                    picker?.Close();
-                    ReportShareFailure(paths, action, error.Message, error);
-                    await SharePipeTransport.WriteReplyAsync(pipe, new ShareIpcReply(false, error.Message));
-                }
+                var sources = payload.Items.Select((item, index) =>
+                    new InboxSourceFile(item.Path, item.Name, item.ContentType, index, 0)).ToList();
+                var error = await RunShareAsync(paths, sources, action, title);
+                await SharePipeTransport.WriteReplyAsync(pipe, new ShareIpcReply(error is null, error));
             }
             finally
             {
@@ -388,69 +388,35 @@ internal static class Program
     }
 
     /// <summary>
-    /// One share activation — the keeper's own, launched by Windows directly.
-    /// Runs entirely on the dispatcher thread, gated so a piped share cannot
-    /// interleave with a picker that is already open.
+    /// The keeper's own activation, launched by Windows directly. Runs on the
+    /// dispatcher thread, gated so a piped share cannot interleave with a
+    /// picker that is already open. <paramref name="share"/> is what the stub
+    /// half of this process already collected; null means no share payload.
     /// </summary>
-    private static async Task HandleActivationAsync(InboxPaths paths, IActivatedEventArgs? activated)
+    private static async Task HandleActivationAsync(InboxPaths paths, IActivatedEventArgs? activated, LocalShare? share)
     {
         await ActivationGate.WaitAsync();
         try
         {
-            if (activated is null || activated.Kind == ActivationKind.Launch)
+            if (share is null)
             {
-                // Normal for compat-layer ShellExecuteW warm-up or unpackaged dev runs.
-                InboxLogger.Write(paths, $"无 Share Target 负载（kind={activated?.Kind.ToString() ?? "null"}），保持常驻等待管道请求。");
+                if (activated is null || activated.Kind == ActivationKind.Launch)
+                    // Normal for compat-layer ShellExecuteW warm-up or unpackaged dev runs.
+                    InboxLogger.Write(paths, $"无 Share Target 负载（kind={activated?.Kind.ToString() ?? "null"}），保持常驻等待管道请求。");
+                else if (activated.Kind != ActivationKind.ShareTarget)
+                    InboxLogger.Write(paths, $"收到非分享激活：{activated.Kind}");
+                else
+                    ReportShareFailure(paths, ShareAction.Hub,
+                        $"Share Target 激活参数类型不匹配：{activated.GetType().FullName}", null);
                 return;
             }
 
-            if (activated.Kind != ActivationKind.ShareTarget)
-            {
-                InboxLogger.Write(paths, $"收到非分享激活：{activated.Kind}");
-                return;
-            }
-
-            // For share activation the args object itself implements
-            // IShareTargetActivatedEventArgs.
-            if (activated is not IShareTargetActivatedEventArgs shareArgs)
-            {
-                var message = $"Share Target 激活参数类型不匹配：{activated.GetType().FullName}";
-                ReportShareFailure(paths, ShareAction.Hub, message, null);
-                return;
-            }
-
-            var operation = shareArgs.ShareOperation;
-            // Reports tolerate duplicates: a stub that fell back to local
-            // handling already issued Started/DataRetrieved on this operation.
-            StubForwarder.ShareReports.Started(operation);
-            var action = TryResolvePackagedEntryAction(paths) ?? ShareAction.Hub;
-            EntryPickerWindow? picker = null;
-
-            try
-            {
-                if (!operation.Data.Contains(StandardDataFormats.StorageItems))
-                    throw new InboxValidationException(StubForwarder.DescribeUnsupportedFormats(operation.Data));
-                var sources = await SourcesAsync(operation);
-                StubForwarder.ShareReports.DataRetrieved(operation);
-
-                var (entryPick, createdPicker) = action == ShareAction.Hub
-                    ? AskShareEntry(paths)
-                    : (Task.FromResult<EntryPickerAnswer?>(null), null);
-                picker = createdPicker;
-                if (picker is not null)
-                    Trace(paths, "share.picker-up");
-
-                await ProcessShareAsync(paths, sources, action, entryPick, picker);
-                StubForwarder.ShareReports.Completed(operation);
-            }
-            catch (Exception error)
-            {
-                // A panel raised before the failure must not linger showing
-                // its receiving strip until the deadline.
-                picker?.Close();
-                ReportShareFailure(paths, action, error.Message, error);
-                StubForwarder.ShareReports.Failed(operation, error.Message);
-            }
+            // Reports tolerate duplicates: the stub half already issued Started/DataRetrieved.
+            var error = await RunShareAsync(paths, share.Sources, share.Action, title: null);
+            if (error is null)
+                StubForwarder.ShareReports.Completed(share.Operation);
+            else
+                StubForwarder.ShareReports.Failed(share.Operation, error);
         }
         catch (Exception error)
         {
@@ -462,48 +428,62 @@ internal static class Program
         }
     }
 
-    /// <summary>The share's file list, validated and flattened — the keeper-local counterpart of what a stub pipes over.</summary>
-    private static async Task<List<InboxSourceFile>> SourcesAsync(ShareOperation operation)
+    /// <summary>
+    /// The picker and the share's tail, identical for both entry paths.
+    /// Returns null on success, or the failure message after it has been
+    /// reported — ShareOperation/pipe replies stay with the caller.
+    /// </summary>
+    private static async Task<string?> RunShareAsync(
+        InboxPaths paths,
+        IReadOnlyList<InboxSourceFile> sources,
+        ShareAction action,
+        Task<GroupTitleParser.Title?>? title)
     {
-        var storageItems = await operation.Data.GetStorageItemsAsync().AsTask();
-        if (storageItems.Count == 0)
-            throw new InboxValidationException("分享中没有文件。");
-
-        var sources = new List<InboxSourceFile>(storageItems.Count);
-        for (var itemIndex = 0; itemIndex < storageItems.Count; itemIndex++)
+        title ??= StartTitleRead();
+        var (entryPick, picker) = action == ShareAction.Hub
+            ? AskShareEntry(paths)
+            : (Task.FromResult<EntryPickerAnswer?>(null), null);
+        if (picker is not null)
+            Trace(paths, "share.picker-up");
+        try
         {
-            if (storageItems[itemIndex] is not StorageFile file)
-                throw new InboxValidationException("分享项不是可读取的文件。");
-            if (string.IsNullOrWhiteSpace(file.Path))
-                throw new InboxValidationException($"无法读取分享文件：{file.Name}");
-
-            sources.Add(new InboxSourceFile(
-                file.Path,
-                file.Name,
-                file.ContentType,
-                itemIndex,
-                0));
+            await ProcessShareAsync(paths, sources, action, entryPick, picker, title);
+            return null;
         }
-        return sources;
+        catch (Exception error)
+        {
+            // A panel raised before the failure must not linger showing
+            // its receiving strip until the deadline.
+            picker?.Close();
+            ReportShareFailure(paths, action, error.Message, error);
+            return error.Message;
+        }
     }
 
     /// <summary>
-    /// The share's tail end, identical for both entry paths: context line,
-    /// staging overlapped with the pick, atomic commit, clipboard, and the
-    /// main process. ShareOperation reporting is the caller's — a stub does
-    /// it for piped shares, this process for its own activation.
+    /// The chat's title, read while WeChat still shows the conversation the
+    /// share came from. Started the moment a share is known so the read
+    /// overlaps the user's pick instead of following the click; off the
+    /// dispatcher so no part of it (UIA, OCR) runs on the picker's thread.
+    /// </summary>
+    private static Task<GroupTitleParser.Title?> StartTitleRead() =>
+        Task.Run(() => WeChatUiTitleReader.ReadWithFallbackAsync());
+
+    /// <summary>
+    /// The share's tail end: context line, staging overlapped with the pick,
+    /// atomic commit, clipboard, and the main process.
     /// </summary>
     private static async Task ProcessShareAsync(
         InboxPaths paths,
         IReadOnlyList<InboxSourceFile> sources,
         ShareAction action,
         Task<EntryPickerAnswer?>? entryPick,
-        EntryPickerWindow? picker)
+        EntryPickerWindow? picker,
+        Task<GroupTitleParser.Title?> titleSnapshot)
     {
         // What arrived, under the picker's title — known the moment the
         // file names are, while the user is still reading the rows.
         picker?.SetContext(ContextLine(sources));
-        var titleSnapshot = WeChatBridge.Windows.Services.WeChatUiTitleReader.ReadWithFallbackAsync();
         Trace(paths, $"share.sources count={sources.Count}");
 
         // Staging overlaps the pick: whatever the user answers, the batch
@@ -521,7 +501,7 @@ internal static class Program
                 var (resolved, _) = ResolveForward(action, choice);
                 if (resolved?.Action != ShareAction.Collect) return;
                 receipt = new CollectionImportSession(paths);
-                try { EnsureMainProcessRunning(paths, Guid.Empty, throwOnFailure: false); }
+                try { await EnsureMainProcessRunningAsync(paths, Guid.Empty, throwOnFailure: false); }
                 catch (Exception error) { InboxLogger.Write(paths, "保存进度唤醒主程序失败", error); }
             }
             catch (OperationCanceledException) { }
@@ -530,11 +510,13 @@ internal static class Program
         {
             var staged = await stageTask;
             // Tell the resident app which batch is coming while the user is still
-            // weighing the rows — its title read and ZIP parse then finish inside
-            // the decision time instead of after the click.
+            // weighing the rows — its ZIP parse then finishes inside the
+            // decision time instead of after the click.
             PrefetchHint.Publish(paths, staged);
-            Trace(paths, $"share.staged batch={staged.BatchId:N}");
+            var batchId = staged.BatchId.ToString("N");
+            Trace(paths, $"share.staged batch={batchId}");
             var answer = entryPick is null ? null : await entryPick;
+            PerfTrace.Mark("keeper.answer", batchId);
             Trace(paths, $"share.answer kind={answer?.Kind.ToString() ?? "none"}");
 
             await receiptChoice;
@@ -543,7 +525,8 @@ internal static class Program
             try { chatName = (await titleSnapshot.WaitAsync(TimeSpan.FromSeconds(3)))?.Name; } catch { }
             var committed = await InboxWriter.CommitAsync(
                 paths, staged, intent, initialOutcome, chatName: chatName);
-            Trace(paths, $"share.committed batch={committed.BatchId:N}");
+            PerfTrace.Mark("keeper.committed", batchId);
+            Trace(paths, $"share.committed batch={batchId}");
             // The batch is durable at this point, so everything below is an
             // optimisation that is allowed to fail. Sweeping here is what keeps
             // debris from a share that was killed mid-copy from accumulating —
@@ -554,8 +537,10 @@ internal static class Program
                 && TryWriteClipboard(committed.Manifest.Items, committed.BatchDirectory, paths);
             Trace(paths, $"share.clipboard ok={clipboardWritten}");
             receipt?.Finish(true);
-            SignalMainProcess(paths);
-            EnsureMainProcessRunning(paths, committed.BatchId, throwOnFailure: true);
+            // The single InboxChanged signal (or a launch): a second Set could
+            // land after the app already woke and buy it a second full Reload.
+            await EnsureMainProcessRunningAsync(paths, committed.BatchId, throwOnFailure: true);
+            PerfTrace.Mark("keeper.signaled", batchId);
             InboxLogger.Write(paths, $"分享批次已提交：{committed.BatchId}; action={action.RawValue()}; intent={intent?.Action.RawValue() ?? "none"}; clipboard={clipboardWritten}");
         }
         finally
@@ -606,11 +591,9 @@ internal static class Program
                     return (Task.FromResult<EntryPickerAnswer?>(
                         EntryPickerAnswer.Picked(options[0].Action, options[0].Target)), null);
                 default:
-                    var window = new EntryPickerWindow(options)
-                    {
-                        ContextLine = "正在接收文件…",
-                        IsReceiving = true,
-                    };
+                    var window = EntryPickerWindow.Acquire(options);
+                    window.ContextLine = "正在接收文件…";
+                    window.IsReceiving = true;
                     return (Await(window), window);
 
                     static async Task<EntryPickerAnswer?> Await(EntryPickerWindow picker) =>
@@ -648,8 +631,8 @@ internal static class Program
 
     private static ((DateTime Settings, DateTime Targets) Writes, AppSettings Settings, List<ForwardTarget> Targets)? _entryCache;
 
-    /// <summary>Stage-boundary marks in windows.log — the only way to see where a share actually spent its time.</summary>
-    private static void Trace(InboxPaths paths, string stage) =>
+    /// <summary>Stage-boundary marks in windows.log, shared by the stub and keeper roles.</summary>
+    internal static void Trace(InboxPaths paths, string stage) =>
         InboxLogger.Write(paths, $"[trace] {stage}");
 
     /// <summary>
@@ -713,6 +696,10 @@ internal static class Program
             $"picker-preview: kind={answer.Kind} action={answer.Action?.RawValue() ?? "null"} target={answer.Target?.DisplayName ?? "null"}");
     }
 
+    /// <summary>The process AUMID never changes: resolved once, then reused by every share this process handles.</summary>
+    private static ShareAction? _packagedAction;
+    private static bool _packagedActionResolved;
+
     /// <summary>
     /// Resolves which share-menu entry invoked this process from package AUMID.
     /// Returns null when running unpackaged (e.g. launched via ShellExecuteW by
@@ -721,6 +708,9 @@ internal static class Program
     /// </summary>
     internal static ShareAction? TryResolvePackagedEntryAction(InboxPaths paths)
     {
+        if (_packagedActionResolved)
+            return _packagedAction;
+        ShareAction? resolved = null;
         try
         {
             var aumid = AppInfo.Current.AppUserModelId;
@@ -729,15 +719,21 @@ internal static class Program
             foreach (var action in ShareActions.All.Append(ShareAction.Hub))
             {
                 if (string.Equals(appId, action.ShareEntryId(), StringComparison.Ordinal))
-                    return action;
+                {
+                    resolved = action;
+                    break;
+                }
             }
-            InboxLogger.Write(paths, $"未识别的分享入口 AUMID：{aumid}");
+            if (resolved is null)
+                InboxLogger.Write(paths, $"未识别的分享入口 AUMID：{aumid}");
         }
         catch (Exception error)
         {
             InboxLogger.Write(paths, "当前进程无打包身份（如兼容层拉起），将按默认入口微信流处理。", error);
         }
-        return null;
+        _packagedAction = resolved;
+        _packagedActionResolved = true;
+        return resolved;
     }
 
     private static ShareAction ResolvePipedEntryAction(InboxPaths paths, ShareIpcPayload? payload)
@@ -757,8 +753,10 @@ internal static class Program
         var display = string.IsNullOrWhiteSpace(message) ? "分享处理失败，请重试。" : message;
         InboxLogger.Write(paths, $"[share-failure] action={action.RawValue()} message={display}", error);
         ShareFailure.Record(new ShareFailure(DateTimeOffset.UtcNow, action, display), paths);
-        SignalMainProcess(paths);
-        var hostReachable = EnsureMainProcessRunning(paths, Guid.Empty, throwOnFailure: false);
+        // Signals a resident app or launches one. Every await inside resumes
+        // off this thread, so blocking here cannot deadlock the dispatcher.
+        var hostReachable = EnsureMainProcessRunningAsync(paths, Guid.Empty, throwOnFailure: false)
+            .GetAwaiter().GetResult();
         if (!hostReachable)
         {
             try
@@ -776,6 +774,12 @@ internal static class Program
         }
     }
 
+    /// <summary>
+    /// Runs on the keeper's dispatcher — an STA thread — so the clipboard is
+    /// written in place. Manifest items are resolved inside the batch
+    /// directory only — same confinement as InboxReader, since the manifest on
+    /// disk is same-user writable (the compat shim writes this protocol too).
+    /// </summary>
     private static bool TryWriteClipboard(
         IReadOnlyList<ManifestItem> items,
         string batchDirectory,
@@ -786,50 +790,12 @@ internal static class Program
             var files = new StringCollection();
             foreach (var item in items)
             {
-                // Manifest items are resolved inside the batch directory only —
-                // same confinement as InboxReader, since the manifest on disk is
-                // same-user writable (the compat shim writes this protocol too).
                 var path = InboxReader.TryResolveItemPath(batchDirectory, item.RelativePath);
                 if (path is null || !File.Exists(path))
                     throw new FileNotFoundException("批次文件不存在", item.RelativePath);
                 files.Add(path);
             }
-
-            Exception? clipboardError = null;
-            if (Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
-            {
-                // The keeper's dispatcher thread is already STA — write in
-                // place instead of paying a thread spawn per share.
-                try
-                {
-                    WpfClipboard.SetFileDropList(files);
-                }
-                catch (Exception error)
-                {
-                    clipboardError = error;
-                }
-            }
-            else
-            {
-                var clipboardThread = new Thread(() =>
-                {
-                    try
-                    {
-                        WpfClipboard.SetFileDropList(files);
-                    }
-                    catch (Exception error)
-                    {
-                        clipboardError = error;
-                    }
-                });
-                clipboardThread.SetApartmentState(ApartmentState.STA);
-                clipboardThread.Start();
-                clipboardThread.Join();
-            }
-
-            if (clipboardError is not null)
-                ExceptionDispatchInfo.Capture(clipboardError).Throw();
-
+            WpfClipboard.SetFileDropList(files);
             return true;
         }
         catch (Exception error)
@@ -885,32 +851,38 @@ internal static class Program
             using var _ = Mutex.OpenExisting(MainMutexName);
             return MainMutexProbe.Running;
         }
-        catch (WaitHandleCannotBeOpenedException)
-        {
-            return MainMutexProbe.NotRunning;
-        }
         catch (UnauthorizedAccessException)
         {
             return MainMutexProbe.ElevatedRunning;
         }
         catch
         {
-            return MainMutexProbe.NotRunning;
+            return MainMutexProbe.NotRunning; // WaitHandleCannotBeOpenedException included
         }
     }
 
-    private static bool EnsureMainProcessRunning(InboxPaths paths, Guid batchId, bool throwOnFailure)
+    /// <summary>
+    /// Signals a resident main app (the one InboxChanged per share), or
+    /// launches it and waits up to 3 s for its mutex. The wait is awaited, not
+    /// slept: the keeper's dispatcher keeps pumping while a cold app starts.
+    /// </summary>
+    private static async Task<bool> EnsureMainProcessRunningAsync(InboxPaths paths, Guid batchId, bool throwOnFailure)
     {
-        var probe = ProbeMainMutex();
-        if (probe == MainMutexProbe.Running)
+        bool Fail(string message, Exception? error = null)
         {
-            Trace(paths, "share.main-resident skip-launch");
-            SignalMainProcess(paths);
-            return true;
+            InboxLogger.Write(paths, message, error);
+            if (throwOnFailure)
+                throw new InvalidOperationException(message, error);
+            return false;
         }
-        if (probe == MainMutexProbe.ElevatedRunning)
+
+        var probe = ProbeMainMutex();
+        if (probe != MainMutexProbe.NotRunning)
         {
-            InboxLogger.Write(paths, "检测到微信流主进程正以更高权限（管理员）运行，跳过重复拉起并依赖 Inbox 自动扫描接管。");
+            if (probe == MainMutexProbe.Running)
+                Trace(paths, "share.main-resident skip-launch");
+            else
+                InboxLogger.Write(paths, "检测到微信流主进程正以更高权限（管理员）运行，跳过重复拉起并依赖 Inbox 自动扫描接管。");
             SignalMainProcess(paths);
             return true;
         }
@@ -920,72 +892,48 @@ internal static class Program
             readHkcuString: ReadHkcuString);
         if (mainPath is null)
         {
-            var message = "未找到微信流主程序（WeChatBridge.Windows.exe），请检查安装目录或重新安装。";
+            const string message = "未找到微信流主程序（WeChatBridge.Windows.exe），请检查安装目录或重新安装。";
             InboxLogger.Write(paths, message);
             if (throwOnFailure)
                 throw new FileNotFoundException(message, MainProcessLocator.MainExecutableName);
             return false;
         }
 
-        var workingDir = Path.GetDirectoryName(mainPath) ?? AppContext.BaseDirectory;
-        var args = batchId == Guid.Empty ? "--background" : $"--background --batch-id {batchId:D}";
         Process? started;
         try
         {
             started = Process.Start(new ProcessStartInfo
             {
                 FileName = mainPath,
-                Arguments = args,
-                WorkingDirectory = workingDir,
+                Arguments = batchId == Guid.Empty ? "--background" : $"--background --batch-id {batchId:D}",
+                WorkingDirectory = Path.GetDirectoryName(mainPath) ?? AppContext.BaseDirectory,
                 UseShellExecute = false,
             });
         }
         catch (Exception error)
         {
-            var message = $"无法启动微信流主程序（{mainPath}）：{error.Message}";
-            InboxLogger.Write(paths, message, error);
-            if (throwOnFailure)
-                throw new InvalidOperationException(message, error);
-            return false;
+            return Fail($"无法启动微信流主程序（{mainPath}）：{error.Message}", error);
         }
-
         if (started is null)
-        {
-            var message = $"未能拉起微信流主程序（{mainPath}）。";
-            InboxLogger.Write(paths, message);
-            if (throwOnFailure)
-                throw new InvalidOperationException(message);
-            return false;
-        }
+            return Fail($"未能拉起微信流主程序（{mainPath}）。");
 
         using (started)
         {
             var deadline = Environment.TickCount64 + 3000;
             while (Environment.TickCount64 < deadline)
             {
-                var current = ProbeMainMutex();
-                if (current is MainMutexProbe.Running or MainMutexProbe.ElevatedRunning)
+                // Exit is sampled before the probe: a clean 0 exit can mean another
+                // instance won the mutex race, and the probe then still finds it.
+                var exited = started.HasExited;
+                if (ProbeMainMutex() != MainMutexProbe.NotRunning)
                 {
                     Trace(paths, "share.main-launched ready");
                     SignalMainProcess(paths);
                     return true;
                 }
-                if (started.HasExited)
-                {
-                    // A clean 0 exit can happen if another instance won the mutex race; re-probe once.
-                    var afterExit = ProbeMainMutex();
-                    if (afterExit is MainMutexProbe.Running or MainMutexProbe.ElevatedRunning)
-                    {
-                        SignalMainProcess(paths);
-                        return true;
-                    }
-                    var message = $"微信流主程序启动后异常退出（退出码 {started.ExitCode}），请手动打开微信流并在记录中重试。";
-                    InboxLogger.Write(paths, message);
-                    if (throwOnFailure)
-                        throw new InvalidOperationException(message);
-                    return false;
-                }
-                Thread.Sleep(100);
+                if (exited)
+                    return Fail($"微信流主程序启动后异常退出（退出码 {started.ExitCode}），请手动打开微信流并在记录中重试。");
+                await Task.Delay(50).ConfigureAwait(false);
             }
         }
 
@@ -997,22 +945,17 @@ internal static class Program
     }
 
     /// <summary>
-    /// Post-activation warm-up for the keeper role: building one picker off
-    /// camera pays the XAML parse and assembly loads, and the JSON runs prime
-    /// the serializers — so the first piped share rides warm code paths.
+    /// Post-activation warm-up for the keeper role: one picker shown off
+    /// camera pays the XAML parse, HwndSource and first render, and the JSON
+    /// runs prime the serializers — so the first piped share rides warm paths.
     /// </summary>
     private static async Task WarmKeeperAsync(InboxPaths paths)
     {
         try
         {
             await Task.Delay(50); // let real share work keep dispatcher priority
-            var probe = new List<EntryPickerOption>
-            {
-                new(ShareAction.Clipboard, null, "warm-up")
-            };
-            var window = new EntryPickerWindow(probe);
-            window.Close();
-            _ = JsonSerializer.Serialize(new ShareIpcReply(true, null), StubForwarder.JsonOptions);
+            EntryPickerWindow.Prewarm();
+            _ = JsonSerializer.Serialize(new ShareIpcReply(true, null), SharePipeTransport.JsonOptions);
             _ = JsonSerializer.Serialize(
                 new BatchManifest(BatchManifest.CurrentSchemaVersion,
                     Guid.NewGuid(), DateTimeOffset.UtcNow, "warmup", []),
