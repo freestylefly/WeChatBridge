@@ -110,10 +110,18 @@ public partial class MainWindow : Window
     public void RefreshBatches() => _model.Reload();
 
     /// <summary>Second launch foregrounds the existing window.</summary>
+    private bool _showing;
+
     public void BringToFront()
     {
+        if (_showing)
+            return;
         if (!IsVisible)
-            Show();
+        {
+            _showing = true;
+            try { Show(); }
+            finally { _showing = false; }
+        }
         if (WindowState == WindowState.Minimized)
             WindowState = WindowState.Normal;
         // Topmost flick: Activate alone cannot steal focus from another app.

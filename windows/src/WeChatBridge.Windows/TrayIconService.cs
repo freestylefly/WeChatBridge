@@ -256,7 +256,11 @@ public sealed class TrayIconService : IDisposable
                 case Native.WmLButtonDblClk:
                 case Native.NinSelect:
                 case Native.NinKeySelect:
-                    ToggleWindow(showOnly: true);
+                    // With NOTIFYICON_VERSION_4 active, a single left-click delivers
+                    // WM_LBUTTONUP (0x0202) followed ~3ms later by NIN_SELECT (0x0400).
+                    // Calling Window.Show() synchronously inside WndProc lets the second
+                    // message re-enter Show() mid-CreateSourceWindow and crash WPF.
+                    ScheduleShowFromTray();
                     handled = true;
                     break;
                 // The pre-v4 contract — and in practice the only one this
@@ -276,9 +280,9 @@ public sealed class TrayIconService : IDisposable
                     // The toast's action, run as if the capsule's button was
                     // pressed — and show the window first, since the action is
                     // usually a pane navigation that a hidden window hides.
-                    ToggleWindow(showOnly: true);
-                    _balloonAction?.Invoke();
+                    var action = _balloonAction;
                     _balloonAction = null;
+                    ScheduleShowFromTray(action);
                     handled = true;
                     break;
                 case Native.NinBalloonHide:
@@ -295,6 +299,28 @@ public sealed class TrayIconService : IDisposable
     }
 
     // MARK: - Actions
+
+    private long _lastTrayShowTick;
+
+    private void ScheduleShowFromTray(Action? afterShow = null)
+    {
+        var now = Environment.TickCount64;
+        if (afterShow is null && now - _lastTrayShowTick < 250)
+            return;
+        _lastTrayShowTick = now;
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is null)
+        {
+            ToggleWindow(showOnly: true);
+            afterShow?.Invoke();
+            return;
+        }
+        _ = dispatcher.BeginInvoke(() =>
+        {
+            ToggleWindow(showOnly: true);
+            afterShow?.Invoke();
+        });
+    }
 
     private void ToggleWindow(bool showOnly = false)
     {
