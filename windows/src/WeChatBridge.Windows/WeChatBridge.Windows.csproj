@@ -29,6 +29,7 @@
   <ItemGroup>
     <Resource Include="..\..\packaging\SparsePackage\Assets\Square150x150Logo.png"
               Link="Assets\AppIcon.png" />
+    <Resource Include="Assets\SupportQR.jpg" />
   </ItemGroup>
 
   <!-- The shared skill catalog ships next to the exe so

@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using WeChatBridge.Windows.Core;
 
 namespace WeChatBridge.Windows.Panes;
@@ -48,6 +50,74 @@ public partial class AboutPane : UserControl
 
     private void OpenIssues_Click(object sender, RoutedEventArgs e) =>
         Open("https://github.com/freestylefly/WeChatBridge/issues/new");
+
+    private void OpenSupport_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Window
+        {
+            Title = L10n.Text("技术支持"),
+            Width = 520,
+            SizeToContent = SizeToContent.Height,
+            ResizeMode = ResizeMode.NoResize,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            ShowInTaskbar = false,
+            Owner = Window.GetWindow(this),
+            Background = (Brush)FindResource("CanvasColor"),
+        };
+
+        var root = new StackPanel { Margin = new Thickness(24) };
+
+        root.Children.Add(new TextBlock
+        {
+            Text = L10n.Text("技术支持"),
+            FontSize = 18,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = (Brush)FindResource("InkColor"),
+        });
+
+        root.Children.Add(new TextBlock
+        {
+            Text = L10n.Text("微信扫码关注公众号「向明」，获取技术支持，请备注来意。"),
+            Margin = new Thickness(0, 8, 0, 16),
+            FontSize = 13,
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = (Brush)FindResource("InkSecondaryColor"),
+        });
+
+        var qrImage = new Image
+        {
+            Source = new BitmapImage(new Uri("pack://application:,,,/Assets/SupportQR.jpg", UriKind.Absolute)),
+            Stretch = Stretch.Uniform,
+            MaxHeight = 200,
+        };
+        RenderOptions.SetBitmapScalingMode(qrImage, BitmapScalingMode.HighQuality);
+
+        root.Children.Add(new Border
+        {
+            Background = Brushes.White,
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(16),
+            BorderBrush = (Brush)FindResource("StrokeColor"),
+            BorderThickness = new Thickness(1),
+            Child = qrImage,
+        });
+
+        var closeButton = new Button
+        {
+            Content = L10n.Text("关闭"),
+            MinWidth = 96,
+            Margin = new Thickness(0, 18, 0, 0),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Style = (Style)FindResource("SettingsButton"),
+            IsCancel = true,
+            IsDefault = true,
+        };
+        closeButton.Click += (_, _) => dialog.Close();
+        root.Children.Add(closeButton);
+
+        dialog.Content = root;
+        dialog.ShowDialog();
+    }
 
     private async void CheckUpdates_Click(object sender, RoutedEventArgs e)
     {

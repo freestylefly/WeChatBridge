@@ -170,6 +170,8 @@
                             Click="OpenWebsite_Click"><Button.Content><loc:Loc Key="访问官网"/></Button.Content></Button>
                     <Button Width="150" Margin="12,0,0,0" Style="{StaticResource SettingsButton}"
                             Click="OpenIssues_Click"><Button.Content><loc:Loc Key="提交反馈"/></Button.Content></Button>
+                    <Button x:Name="SupportButton" Margin="0,0,10,4" Style="{StaticResource SettingsButton}"
+                            Click="OpenSupport_Click"><Button.Content><loc:Loc Key="技术支持"/></Button.Content></Button>
                 </StackPanel>
             </StackPanel>
         </StackPanel>
