@@ -62,7 +62,7 @@ public sealed class UpdateDownloaderTests
             var tamperedPe = TestUpdateHelpers.CreateMinimalPeBytes("tampered-build");
             var expectedSha = TestUpdateHelpers.Sha256Hex(validPe);
 
-            var cnbUrl = "https://cnb.cool/freestylefly/WeChatBridge-Releases/-/releases/download/v1.1.18/WeChatBridge-1.1.18-Windows-Setup.exe";
+            var cnbUrl = "https://cnb.cool/xiangming-ai/WeChatBridge/-/releases/download/v1.1.18/WeChatBridge-1.1.18-Windows-Setup.exe";
             var ghUrl = "https://github.com/freestylefly/WeChatBridge/releases/download/v1.1.18/WeChatBridge-1.1.18-Windows-Setup.exe";
 
             var manifest = TestUpdateHelpers.CreateValidManifest(
@@ -110,7 +110,7 @@ public sealed class UpdateDownloaderTests
                 fileName: "WeChatBridge-1.1.18-Windows-Setup.exe",
                 size: fakeExeBytes.Length,
                 sha256: matchingSha,
-                urls: ["https://cnb.cool/freestylefly/WeChatBridge-Releases/-/releases/download/v1.1.18/WeChatBridge-1.1.18-Windows-Setup.exe"]);
+                urls: ["https://cnb.cool/xiangming-ai/WeChatBridge/-/releases/download/v1.1.18/WeChatBridge-1.1.18-Windows-Setup.exe"]);
 
             var handler = new StubHttpMessageHandler(_ => StubHttpMessageHandler.BytesResponse(fakeExeBytes));
             using var downloader = new UpdateDownloader(handler, tempDir);

@@ -7,7 +7,7 @@ namespace WeChatBridge.Windows.Core.Updates;
 /// </summary>
 public sealed record UpdateSourceConfig
 {
-    public const string DefaultCnbRepo = "freestylefly/WeChatBridge-Releases";
+    public const string DefaultCnbRepo = "xiangming-ai/WeChatBridge";
     public const string DefaultGitHubRepo = "freestylefly/WeChatBridge";
     public const string DefaultGitHubManifestUrl =
         "https://github.com/freestylefly/WeChatBridge/releases/latest/download/windows-latest.json";

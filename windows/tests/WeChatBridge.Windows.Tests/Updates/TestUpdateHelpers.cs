@@ -59,7 +59,7 @@ internal static class TestUpdateHelpers
                 Sha256 = sha256 ?? new string('a', 64),
                 Urls = urls ??
                 [
-                    $"https://cnb.cool/freestylefly/WeChatBridge-Releases/-/releases/download/{effectiveTag}/{fileName}",
+                    $"https://cnb.cool/xiangming-ai/WeChatBridge/-/releases/download/{effectiveTag}/{fileName}",
                     $"https://github.com/freestylefly/WeChatBridge/releases/download/{effectiveTag}/{fileName}",
                 ],
             },

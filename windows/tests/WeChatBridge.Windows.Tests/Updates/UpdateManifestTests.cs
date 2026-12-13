@@ -20,7 +20,7 @@ public sealed class UpdateManifestTests
             "size": 12345678,
             "sha256": "0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef",
             "urls": [
-              "https://cnb.cool/freestylefly/WeChatBridge-Releases/-/releases/download/v1.1.18/WeChatBridge-1.1.18-Windows-Setup.exe",
+              "https://cnb.cool/xiangming-ai/WeChatBridge/-/releases/download/v1.1.18/WeChatBridge-1.1.18-Windows-Setup.exe",
               "https://github.com/freestylefly/WeChatBridge/releases/download/v1.1.18/WeChatBridge-1.1.18-Windows-Setup.exe"
             ]
           }

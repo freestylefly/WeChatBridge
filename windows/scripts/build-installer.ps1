@@ -14,7 +14,7 @@ if ([string]::IsNullOrWhiteSpace($CnbRepo)) {
     $CnbRepo = $env:WCB_CNB_REPO
 }
 if ([string]::IsNullOrWhiteSpace($CnbRepo)) {
-    $CnbRepo = 'freestylefly/WeChatBridge-Releases'
+    $CnbRepo = 'xiangming-ai/WeChatBridge'
 }
 $CnbRepo = $CnbRepo.Trim().Trim('/')
 if ($MinimumOsBuild -le 0) { throw 'MinimumOsBuild must be a positive integer.' }
@@ -280,7 +280,15 @@ if ($LASTEXITCODE -ne 0) { throw 'Burn engine extraction failed.' }
 if ($LASTEXITCODE -ne 0) { throw 'Burn engine signing failed.' }
 & wix burn reattach $setup -engine $engine -o $reattached
 if ($LASTEXITCODE -ne 0) { throw 'Signed Burn engine reattachment failed.' }
-Copy-Item -LiteralPath $reattached -Destination $setup -Force
+for ($copyTry = 1; $copyTry -le 8; $copyTry++) {
+    try {
+        Copy-Item -LiteralPath $reattached -Destination $setup -Force
+        break
+    } catch {
+        if ($copyTry -eq 8) { throw }
+        Start-Sleep -Seconds 1
+    }
+}
 & $signtool sign /fd SHA256 /sha1 $SigningThumbprint /s My /tr http://timestamp.digicert.com /td sha256 $setup
 if ($LASTEXITCODE -ne 0) { throw 'Setup signing failed.' }
 
@@ -312,8 +320,8 @@ $manifestObject = [ordered]@{
         size     = [long]$setupItem.Length
         sha256   = $setupSha256
         urls     = @(
-            "https://cnb.cool/$CnbRepo/-/releases/download/$tag/$setupFileName",
-            "https://github.com/freestylefly/WeChatBridge/releases/download/$tag/$setupFileName"
+            "https://cnb.cool/$CnbRepo/-/releases/latest/download/$setupFileName",
+            "https://github.com/freestylefly/WeChatBridge/releases/latest/download/$setupFileName"
         )
     }
 }

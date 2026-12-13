@@ -424,7 +424,7 @@ public sealed class UiSmokeTests
                             FileName = "WeChatBridge-Setup-1.5.0.exe",
                             Size = 1024 * 1024,
                             Sha256 = sha,
-                            Urls = ["https://cnb.cool/freestylefly/WeChatBridge-Releases/-/releases/download/v1.5.0/WeChatBridge-Setup-1.5.0.exe"],
+                            Urls = ["https://cnb.cool/xiangming-ai/WeChatBridge/-/releases/download/v1.5.0/WeChatBridge-Setup-1.5.0.exe"],
                         },
                     };
                     return Task.FromResult(new Core.Updates.UpdateCheckResult

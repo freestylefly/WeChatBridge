@@ -10,9 +10,9 @@ public sealed class UpdateSourceConfigTests
         var config = UpdateSourceConfig.Resolve(getEnvironmentVariable: _ => null);
 
         Assert.Null(config.CustomFeedUrl);
-        Assert.Equal("freestylefly/WeChatBridge-Releases", config.CnbRepo);
+        Assert.Equal("xiangming-ai/WeChatBridge", config.CnbRepo);
         Assert.Equal(
-            "https://cnb.cool/freestylefly/WeChatBridge-Releases/-/releases/latest/download/windows-latest.json",
+            "https://cnb.cool/xiangming-ai/WeChatBridge/-/releases/latest/download/windows-latest.json",
             config.CnbManifestUrl);
         Assert.DoesNotContain("api.cnb.cool", config.CnbManifestUrl, StringComparison.OrdinalIgnoreCase);
 
@@ -27,7 +27,7 @@ public sealed class UpdateSourceConfigTests
             "v1.1.18",
             "WeChatBridge-1.1.18-Windows-Setup.exe");
         Assert.Equal(
-            "https://cnb.cool/freestylefly/WeChatBridge-Releases/-/releases/download/v1.1.18/WeChatBridge-1.1.18-Windows-Setup.exe",
+            "https://cnb.cool/xiangming-ai/WeChatBridge/-/releases/download/v1.1.18/WeChatBridge-1.1.18-Windows-Setup.exe",
             installerUrl);
         Assert.DoesNotContain("api.cnb.cool", installerUrl, StringComparison.OrdinalIgnoreCase);
     }

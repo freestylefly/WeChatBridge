@@ -22,7 +22,7 @@ public sealed class AppUpdateTests
             FileName = $"WeChatBridge-Setup-{version}.exe",
             Size = 40 * 1024 * 1024,
             Sha256 = SampleSha256,
-            Urls = [$"https://cnb.cool/freestylefly/WeChatBridge-Releases/-/releases/download/v{version}/WeChatBridge-Setup-{version}.exe"],
+            Urls = [$"https://cnb.cool/xiangming-ai/WeChatBridge/-/releases/download/v{version}/WeChatBridge-Setup-{version}.exe"],
         },
     };
 

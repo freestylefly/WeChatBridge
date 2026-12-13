@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Publish WeChatBridge Windows release artifacts to a cnb.cool Release.
 
@@ -126,7 +126,7 @@ if ([string]::IsNullOrWhiteSpace($CnbRepo)) {
     $CnbRepo = $env:WCB_CNB_REPO
 }
 if ([string]::IsNullOrWhiteSpace($CnbRepo)) {
-    $CnbRepo = 'freestylefly/WeChatBridge-Releases'
+    $CnbRepo = 'xiangming-ai/WeChatBridge'
 }
 $CnbRepo = $CnbRepo.Trim().Trim('/')
 
