@@ -212,7 +212,7 @@
                                Foreground="{StaticResource InkSecondaryColor}" TextWrapping="Wrap"
                                Text="{loc:Loc Key='每天检查一次安全更新。'}" />
                 </StackPanel>
-                <CheckBox Grid.Column="1" VerticalAlignment="Center" Margin="16,0,0,0"
+                <CheckBox x:Name="AutoUpdateCheckToggle" Grid.Column="1" VerticalAlignment="Center" Margin="16,0,0,0"
                           Style="{StaticResource MacToggle}"
                           IsChecked="{Binding AutoUpdateCheckEnabled, Mode=TwoWay}" />
             </Grid>

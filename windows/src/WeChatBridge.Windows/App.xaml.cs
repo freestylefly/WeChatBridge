@@ -126,9 +126,6 @@ public partial class App : Application
             if (new OnboardingStateStore().NeedsOnboarding())
                 new OnboardingWindow(model) { Owner = window }.Show();
             CompatLayerStatus.PromptCleanupIfLeftover(window);
-            // T13's daily GitHub Releases probe — fire-and-forget so a slow or
-            // absent network never holds startup; a newer build lands as a toast.
-            _ = model.CheckForUpdatesAsync(manual: false);
         }
         // MainWindow's inbox load rides the Loaded event — a hidden window
         // never raises it, so a background launch must load explicitly or it
@@ -161,6 +158,10 @@ public partial class App : Application
             }, DispatcherPriority.ApplicationIdle);
         });
         _ = WaitForChangesAsync(_paths, _shutdown.Token);
+        // Delayed (15s) silent daily update check — runs for both interactive
+        // and --background resident launches without ever popping a dialog or
+        // stealing focus during WeChat forwarding.
+        _ = model.RunDelayedAutoUpdateCheckAsync(_shutdown.Token);
     }
 
     /// <summary>

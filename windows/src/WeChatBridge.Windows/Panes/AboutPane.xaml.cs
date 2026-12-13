@@ -1,8 +1,8 @@
-using WeChatBridge.Windows.Core;
 using System.Diagnostics;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
+using WeChatBridge.Windows.Core;
 
 namespace WeChatBridge.Windows.Panes;
 
@@ -14,7 +14,6 @@ public partial class AboutPane : UserControl
         var informational = Assembly.GetExecutingAssembly()
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
         VersionText.Text = L10n.Format($"版本 {ShortVersion(informational)} · Windows");
-
     }
 
     /// <summary>1.0.0+commithash → 1.0.0 (short hash): the NuGet metadata stays, the label stays readable.</summary>
@@ -54,13 +53,27 @@ public partial class AboutPane : UserControl
     {
         if (DataContext is not MainViewModel model)
             return;
-        UpdateStatus.Text = L10n.Text("正在检查更新…");
-        var outcome = await model.CheckForUpdatesAsync(manual: true);
-        UpdateStatus.Text = outcome switch
-        {
-            UpdateCheckOutcome.Newer => L10n.Text("发现新版本，点击通知中的按钮前往下载。"),
-            UpdateCheckOutcome.UpToDate => L10n.Text("已是最新版本"),
-            _ => L10n.Text("检查更新失败，请稍后重试"),
-        };
+        await model.CheckForUpdatesAsync(manual: true);
+    }
+
+    private async void InstallUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainViewModel model)
+            return;
+        await model.StartUpdateDownloadAndInstallAsync();
+    }
+
+    private void OpenDownloadPage_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainViewModel model)
+            return;
+        model.OpenUpdateDownloadPage();
+    }
+
+    private void CancelUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainViewModel model)
+            return;
+        model.CancelUpdateDownload();
     }
 }

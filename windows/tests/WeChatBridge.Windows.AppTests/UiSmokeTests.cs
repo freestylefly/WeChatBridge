@@ -246,6 +246,7 @@ public sealed class UiSmokeTests
                     model.Collections.Save();
                 }
                 VerifyCompatUiStates(fixture.Paths, config);
+                VerifyUpdateUiStates(fixture.Paths, config);
                 app.Shutdown();
             }
             catch (Exception error) { failure = error; }
@@ -393,6 +394,102 @@ public sealed class UiSmokeTests
 
             pane.ApplyHealthReport(MakeReport(armPreCompat), completePayload, canCleanup: true);
             Assert.Equal(Visibility.Collapsed, ((WrapPanel)pane.FindName("ShareActionBar")).Visibility);
+        }
+        finally
+        {
+            model.DisposeServices();
+        }
+    }
+
+    private static void VerifyUpdateUiStates(InboxPaths paths, string config)
+    {
+        L10n.Language = "zh-Hans";
+        var configDir = Path.Combine(config, "update-ui");
+        const string sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        var mode = "direct";
+        var backend = new AppUpdateBackend
+        {
+            CheckAsync = (_, current, _, _) =>
+            {
+                if (mode == "direct")
+                {
+                    var manifest = new Core.Updates.UpdateManifest
+                    {
+                        SchemaVersion = Core.Updates.UpdateManifest.CurrentSchemaVersion,
+                        Version = "1.5.0",
+                        Tag = "v1.5.0",
+                        Notes = "新增自动更新支持",
+                        Installer = new Core.Updates.UpdateInstallerAsset
+                        {
+                            FileName = "WeChatBridge-Setup-1.5.0.exe",
+                            Size = 1024 * 1024,
+                            Sha256 = sha,
+                            Urls = ["https://cnb.cool/freestylefly/WeChatBridge-Releases/-/releases/download/v1.5.0/WeChatBridge-Setup-1.5.0.exe"],
+                        },
+                    };
+                    return Task.FromResult(new Core.Updates.UpdateCheckResult
+                    {
+                        Status = Core.Updates.UpdateCheckStatus.UpdateAvailable,
+                        Source = Core.Updates.UpdateSourceKind.Cnb,
+                        CurrentVersion = current,
+                        AvailableVersion = new Core.Updates.UpdateVersion(1, 5, 0),
+                        Manifest = manifest,
+                        ReleaseNotes = manifest.Notes,
+                        CanDirectInstall = true,
+                    });
+                }
+                return Task.FromResult(new Core.Updates.UpdateCheckResult
+                {
+                    Status = Core.Updates.UpdateCheckStatus.UpdateAvailable,
+                    Source = Core.Updates.UpdateSourceKind.Lanzou,
+                    CurrentVersion = current,
+                    AvailableVersion = new Core.Updates.UpdateVersion(1, 5, 1),
+                    DownloadPageUrl = Core.Updates.UpdateSourceConfig.DefaultLanzouShareUrl,
+                    LanzouPassword = Core.Updates.UpdateSourceConfig.DefaultLanzouPassword,
+                    CanDirectInstall = false,
+                });
+            },
+            DownloadAsync = (_, _, _) => Task.FromResult(new Core.Updates.UpdateDownloadResult { Succeeded = false }),
+            VerifyAndLaunchHandoff = (_, _) => new Core.Updates.UpdateHandoffResult(false, null, null),
+            OpenUrl = _ => { },
+            ShutdownApp = () => { },
+            UtcNow = () => DateTimeOffset.UtcNow,
+            CurrentVersion = () => new Core.Updates.UpdateVersion(1, 1, 17),
+            CurrentOsBuild = () => 26100,
+        };
+
+        var model = new MainViewModel(paths, configDir, manageLogin: false, updateBackend: backend);
+        try
+        {
+            var about = new AboutPane { DataContext = model };
+            Render(about, "about-initial", "zh-Hans", null);
+            Assert.Equal("未检查", ((TextBlock)about.FindName("UpdateStatusText")).Text);
+            Assert.Equal(Visibility.Collapsed, ((Button)about.FindName("InstallUpdateButton")).Visibility);
+            Assert.Equal(Visibility.Collapsed, ((Button)about.FindName("OpenDownloadPageButton")).Visibility);
+
+            model.CheckForUpdatesAsync(manual: true).GetAwaiter().GetResult();
+            Render(about, "about-cnb", "zh-Hans", null);
+            Assert.Equal("发现新版本 v1.5.0", ((TextBlock)about.FindName("UpdateStatusText")).Text);
+            Assert.Equal("腾讯 CNB", ((TextBlock)about.FindName("UpdateSourceText")).Text);
+            Assert.Equal(Visibility.Visible, ((Button)about.FindName("InstallUpdateButton")).Visibility);
+            Assert.Equal(Visibility.Collapsed, ((Button)about.FindName("OpenDownloadPageButton")).Visibility);
+            Assert.Equal(Visibility.Visible, ((Border)about.FindName("UpdateReleaseNotesPanel")).Visibility);
+
+            mode = "lanzou";
+            model.CheckForUpdatesAsync(manual: true).GetAwaiter().GetResult();
+            Render(about, "about-lanzou", "zh-Hans", null);
+            Assert.Equal("发现新版本 v1.5.1", ((TextBlock)about.FindName("UpdateStatusText")).Text);
+            Assert.Equal("蓝奏云", ((TextBlock)about.FindName("UpdateSourceText")).Text);
+            Assert.Equal(Visibility.Collapsed, ((Button)about.FindName("InstallUpdateButton")).Visibility);
+            Assert.Equal(Visibility.Visible, ((Button)about.FindName("OpenDownloadPageButton")).Visibility);
+
+            var general = new GeneralPane { DataContext = model };
+            Render(general, "general-update-toggle", "zh-Hans", null);
+            var toggle = (CheckBox)general.FindName("AutoUpdateCheckToggle");
+            Assert.True(toggle.IsChecked);
+            toggle.IsChecked = false;
+            Assert.False(model.AutoUpdateCheckEnabled);
+            Assert.False(new AppSettingsStore(configDir).Load().AutoCheckUpdates);
         }
         finally
         {

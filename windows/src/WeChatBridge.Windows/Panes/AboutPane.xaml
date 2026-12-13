@@ -1,77 +1,187 @@
 <UserControl x:Class="WeChatBridge.Windows.Panes.AboutPane"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:loc="clr-namespace:WeChatBridge.Windows">
-    <StackPanel>
-        <!-- App header — the macOS AboutPane header: icon, name, version pill, tagline. -->
-        <StackPanel Orientation="Horizontal">
-            <Image x:Name="AppIconImage" Width="76" Height="76"
-                   Source="/WeChatBridge.Windows;component/Assets/AppIcon.png"
-                   Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
-                   AutomationProperties.Name="{loc:Loc Key='微信流'}" />
-            <StackPanel Margin="20,2,0,0" VerticalAlignment="Top">
-                <TextBlock FontSize="26" FontWeight="SemiBold"
-                           Foreground="{StaticResource InkColor}" Text="{loc:Loc Key='微信流'}" />
-                <Border Margin="0,10,0,0" CornerRadius="9" Padding="9,4"
-                        HorizontalAlignment="Left"
-                        Background="{StaticResource SelectedColor}">
-                    <StackPanel Orientation="Horizontal">
-                        <Ellipse Width="6" Height="6" VerticalAlignment="Center"
-                                 Fill="{StaticResource NeutralInkColor}" />
-                        <TextBlock x:Name="VersionText" Margin="6,0,0,0" FontSize="11.5"
-                                   FontWeight="SemiBold" VerticalAlignment="Center"
-                                   Foreground="{StaticResource NeutralInkColor}" />
+             xmlns:loc="clr-namespace:WeChatBridge.Windows">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="0,0,4,0">
+            <!-- App header — the macOS AboutPane header: icon, name, version pill, tagline. -->
+            <StackPanel Orientation="Horizontal">
+                <Image x:Name="AppIconImage" Width="76" Height="76"
+                       Source="/WeChatBridge.Windows;component/Assets/AppIcon.png"
+                       Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                       AutomationProperties.Name="{loc:Loc Key='微信流'}" />
+                <StackPanel Margin="20,2,0,0" VerticalAlignment="Top">
+                    <TextBlock FontSize="26" FontWeight="SemiBold"
+                               Foreground="{StaticResource InkColor}" Text="{loc:Loc Key='微信流'}" />
+                    <Border Margin="0,10,0,0" CornerRadius="9" Padding="9,4"
+                            HorizontalAlignment="Left"
+                            Background="{StaticResource SelectedColor}">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="6" Height="6" VerticalAlignment="Center"
+                                     Fill="{StaticResource NeutralInkColor}" />
+                            <TextBlock x:Name="VersionText" Margin="6,0,0,0" FontSize="11.5"
+                                       FontWeight="SemiBold" VerticalAlignment="Center"
+                                       Foreground="{StaticResource NeutralInkColor}" />
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Margin="0,10,0,0" FontSize="14"
+                               Foreground="{StaticResource InkSecondaryColor}"
+                               Text="{loc:Loc Key='让微信的内容，流向你需要的地方。'}" />
+                </StackPanel>
+            </StackPanel>
+
+            <Border Height="1" Background="{StaticResource StrokeColor}" Margin="0,24,0,0" />
+
+            <!-- 软件更新 -->
+            <StackPanel Margin="0,24">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="17" Width="26"
+                               VerticalAlignment="Center"
+                               Foreground="{StaticResource InkSecondaryColor}" Text="&#xE895;" />
+                    <TextBlock FontSize="17.5" FontWeight="SemiBold"
+                               Foreground="{StaticResource InkColor}" Text="{loc:Loc Key='软件更新'}" />
+                </StackPanel>
+                <Border Margin="38,14,0,0" Style="{StaticResource Card}" MaxWidth="620" HorizontalAlignment="Left">
+                    <StackPanel MinWidth="460">
+                        <!-- Status line + source badge -->
+                        <DockPanel>
+                            <Border x:Name="UpdateSourceBadge" DockPanel.Dock="Right"
+                                    CornerRadius="8" Padding="8,3" VerticalAlignment="Center"
+                                    Margin="10,0,0,0"
+                                    Background="{StaticResource SunkenColor}"
+                                    BorderBrush="{StaticResource StrokeColor}" BorderThickness="1"
+                                    Visibility="{Binding HasUpdateSource, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock x:Name="UpdateSourceText" FontSize="11.5"
+                                           Foreground="{StaticResource InkSecondaryColor}"
+                                           Text="{Binding UpdateSourceLabel}" />
+                            </Border>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Ellipse Width="7" Height="7" VerticalAlignment="Center" Margin="0,0,8,0">
+                                    <Ellipse.Style>
+                                        <Style TargetType="Ellipse">
+                                            <Setter Property="Fill" Value="{StaticResource NeutralInkColor}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding UpdateStatusTone}" Value="Live">
+                                                    <Setter Property="Fill" Value="{StaticResource BrandColor}" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding UpdateStatusTone}" Value="Warn">
+                                                    <Setter Property="Fill" Value="{StaticResource WarningColor}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Ellipse.Style>
+                                </Ellipse>
+                                <TextBlock x:Name="UpdateStatusText" FontSize="13.5" FontWeight="SemiBold"
+                                           Foreground="{StaticResource InkColor}" TextWrapping="Wrap"
+                                           Text="{Binding UpdateStatusText}" />
+                            </StackPanel>
+                        </DockPanel>
+
+                        <!-- Detail / fallback passcode / cancellation / error explanation -->
+                        <TextBlock x:Name="UpdateDetailText" Margin="0,8,0,0" FontSize="12"
+                                   Foreground="{StaticResource InkSecondaryColor}" TextWrapping="Wrap"
+                                   Visibility="{Binding HasUpdateDetail, Converter={StaticResource BoolToVisibility}}"
+                                   Text="{Binding UpdateDetailText}" />
+
+                        <!-- Download / verification progress -->
+                        <StackPanel x:Name="UpdateProgressPanel" Margin="0,12,0,0"
+                                    Visibility="{Binding ShowUpdateProgress, Converter={StaticResource BoolToVisibility}}">
+                            <ProgressBar x:Name="UpdateProgressBar" Height="6" Minimum="0" Maximum="100"
+                                         Value="{Binding UpdateDownloadPercent, Mode=OneWay}"
+                                         IsIndeterminate="{Binding IsUpdateProgressIndeterminate, Mode=OneWay}"
+                                         Foreground="{StaticResource BrandColor}"
+                                         Background="{StaticResource SunkenColor}"
+                                         BorderThickness="0" />
+                            <TextBlock x:Name="UpdateProgressDetailText" Margin="0,6,0,0" FontSize="11.5"
+                                       Foreground="{StaticResource InkSecondaryColor}"
+                                       Text="{Binding UpdateProgressDetailText}" />
+                        </StackPanel>
+
+                        <!-- Release notes -->
+                        <Border x:Name="UpdateReleaseNotesPanel" Margin="0,12,0,0"
+                                CornerRadius="8" Padding="12,10"
+                                Background="{StaticResource SunkenColor}"
+                                Visibility="{Binding HasUpdateReleaseNotes, Converter={StaticResource BoolToVisibility}}">
+                            <StackPanel>
+                                <TextBlock FontSize="11.5" FontWeight="SemiBold"
+                                           Foreground="{StaticResource InkSecondaryColor}"
+                                           Text="{loc:Loc Key='更新日志'}" />
+                                <ScrollViewer Margin="0,6,0,0" MaxHeight="140" VerticalScrollBarVisibility="Auto">
+                                    <TextBlock x:Name="UpdateReleaseNotesText" FontSize="12"
+                                               Foreground="{StaticResource InkColor}" TextWrapping="Wrap"
+                                               Text="{Binding UpdateReleaseNotes}" />
+                                </ScrollViewer>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Action buttons -->
+                        <WrapPanel Margin="0,14,0,0">
+                            <Button x:Name="CheckUpdatesButton" MinWidth="112" Margin="0,0,10,4"
+                                    Style="{StaticResource SettingsButton}"
+                                    IsEnabled="{Binding CanCheckForUpdates}"
+                                    Click="CheckUpdates_Click">
+                                <Button.Content><loc:Loc Key="检查更新"/></Button.Content>
+                            </Button>
+                            <Button x:Name="InstallUpdateButton" MinWidth="112" Margin="0,0,10,4"
+                                    Style="{StaticResource PrimaryButton}"
+                                    Visibility="{Binding CanInstallUpdateNow, Converter={StaticResource BoolToVisibility}}"
+                                    Click="InstallUpdate_Click">
+                                <Button.Content><loc:Loc Key="立即更新"/></Button.Content>
+                            </Button>
+                            <Button x:Name="OpenDownloadPageButton" MinWidth="112" Margin="0,0,10,4"
+                                    Style="{StaticResource PrimaryButton}"
+                                    Visibility="{Binding CanOpenDownloadPage, Converter={StaticResource BoolToVisibility}}"
+                                    Click="OpenDownloadPage_Click">
+                                <Button.Content><loc:Loc Key="前往下载"/></Button.Content>
+                            </Button>
+                            <Button x:Name="CancelUpdateButton" MinWidth="88" Margin="0,0,10,4"
+                                    Style="{StaticResource SettingsButton}"
+                                    Visibility="{Binding CanCancelUpdateDownload, Converter={StaticResource BoolToVisibility}}"
+                                    Click="CancelUpdate_Click">
+                                <Button.Content><loc:Loc Key="取消"/></Button.Content>
+                            </Button>
+                        </WrapPanel>
                     </StackPanel>
                 </Border>
-                <TextBlock Margin="0,10,0,0" FontSize="14"
-                           Foreground="{StaticResource InkSecondaryColor}"
-                           Text="{loc:Loc Key='让微信的内容，流向你需要的地方。'}" />
+            </StackPanel>
+
+            <Border Height="1" Background="{StaticResource StrokeColor}" />
+
+            <!-- 微信流做什么 -->
+            <StackPanel Margin="0,24">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="17" Width="26"
+                               Foreground="{StaticResource InkSecondaryColor}" Text="&#xE946;" />
+                    <TextBlock FontSize="17.5" FontWeight="SemiBold"
+                               Foreground="{StaticResource InkColor}" Text="{loc:Loc Key='微信流做什么'}" />
+                </StackPanel>
+                <TextBlock Margin="38,14,0,0" FontSize="14" MaxWidth="620"
+                           Foreground="{StaticResource InkSecondaryColor}" TextWrapping="Wrap"
+                           Text="{loc:Loc Key='在微信的转发菜单里，直接把聊天记录送到你要用的地方。'}" />
+            </StackPanel>
+
+            <Border Height="1" Background="{StaticResource StrokeColor}" />
+
+            <!-- 项目与支持 -->
+            <StackPanel Margin="0,24">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="17" Width="26"
+                               Foreground="{StaticResource InkSecondaryColor}" Text="&#xE8A7;" />
+                    <TextBlock FontSize="17.5" FontWeight="SemiBold"
+                               Foreground="{StaticResource InkColor}" Text="{loc:Loc Key='项目与支持'}" />
+                </StackPanel>
+                <TextBlock Margin="38,14,0,0" FontSize="14" MaxWidth="620"
+                           Foreground="{StaticResource InkSecondaryColor}" TextWrapping="Wrap"
+                           Text="{loc:Loc Key='在 GitHub 上查看项目，访问官网，或向我们提交建议与问题。'}" />
+                <StackPanel Orientation="Horizontal" Margin="38,14,0,0">
+                    <Button Width="150" Style="{StaticResource SettingsButton}"
+                            Click="OpenProject_Click"><Button.Content><loc:Loc Key="访问项目"/></Button.Content></Button>
+                    <Button Width="150" Margin="12,0,0,0" Style="{StaticResource SettingsButton}"
+                            Click="OpenWebsite_Click"><Button.Content><loc:Loc Key="访问官网"/></Button.Content></Button>
+                    <Button Width="150" Margin="12,0,0,0" Style="{StaticResource SettingsButton}"
+                            Click="OpenIssues_Click"><Button.Content><loc:Loc Key="提交反馈"/></Button.Content></Button>
+                </StackPanel>
             </StackPanel>
         </StackPanel>
-
-        <Border Height="1" Background="{StaticResource StrokeColor}" Margin="0,24,0,0" />
-
-        <!-- WeChatBridge 做什么 -->
-        <StackPanel Margin="0,24">
-            <StackPanel Orientation="Horizontal">
-                <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="17" Width="26"
-                           Foreground="{StaticResource InkSecondaryColor}" Text="&#xE946;" />
-                <TextBlock FontSize="17.5" FontWeight="SemiBold"
-                           Foreground="{StaticResource InkColor}" Text="{loc:Loc Key='微信流做什么'}" />
-            </StackPanel>
-            <TextBlock Margin="38,14,0,0" FontSize="14" MaxWidth="620"
-                       Foreground="{StaticResource InkSecondaryColor}" TextWrapping="Wrap"
-                       Text="{loc:Loc Key='在微信的转发菜单里，直接把聊天记录送到你要用的地方。'}" />
-        </StackPanel>
-
-        <Border Height="1" Background="{StaticResource StrokeColor}" />
-
-        <!-- 项目与支持 -->
-        <StackPanel Margin="0,24">
-            <StackPanel Orientation="Horizontal">
-                <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="17" Width="26"
-                           Foreground="{StaticResource InkSecondaryColor}" Text="&#xE8A7;" />
-                <TextBlock FontSize="17.5" FontWeight="SemiBold"
-                           Foreground="{StaticResource InkColor}" Text="{loc:Loc Key='项目与支持'}" />
-            </StackPanel>
-            <TextBlock Margin="38,14,0,0" FontSize="14" MaxWidth="620"
-                       Foreground="{StaticResource InkSecondaryColor}" TextWrapping="Wrap"
-                       Text="{loc:Loc Key='在 GitHub 上查看项目，访问官网，或向我们提交建议与问题。'}" />
-            <StackPanel Orientation="Horizontal" Margin="38,14,0,0">
-                <Button Width="150" Style="{StaticResource SettingsButton}"
-                        Click="OpenProject_Click"><Button.Content><loc:Loc Key="访问项目"/></Button.Content></Button>
-                <Button Width="150" Margin="12,0,0,0" Style="{StaticResource SettingsButton}"
-                        Click="OpenWebsite_Click"><Button.Content><loc:Loc Key="访问官网"/></Button.Content></Button>
-                <Button Width="150" Margin="12,0,0,0" Style="{StaticResource SettingsButton}"
-                        Click="OpenIssues_Click"><Button.Content><loc:Loc Key="提交反馈"/></Button.Content></Button>
-            </StackPanel>
-            <StackPanel Orientation="Horizontal" Margin="38,12,0,0">
-                <Button Width="150" Style="{StaticResource SettingsButton}"
-                        Click="CheckUpdates_Click"><Button.Content><loc:Loc Key="检查更新…"/></Button.Content></Button>
-                <TextBlock x:Name="UpdateStatus" Margin="14,0,0,0" FontSize="12.5"
-                           VerticalAlignment="Center"
-                           Foreground="{StaticResource InkSecondaryColor}" />
-            </StackPanel>
-        </StackPanel>
-    </StackPanel>
+    </ScrollViewer>
 </UserControl>

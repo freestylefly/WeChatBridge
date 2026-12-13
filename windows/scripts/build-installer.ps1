@@ -4,9 +4,20 @@ param(
     [string]$DistDirectory = '',
     [string]$WixExtensionDirectory = $env:WECHATBRIDGE_WIXEXT,
     [string]$SigningThumbprint = '5D4FA84DA21873846053259620653FB595E02761',
+    [string]$CnbRepo = '',
+    [string]$ReleaseNotes = '',
+    [int]$MinimumOsBuild = 19041,
     [switch]$SkipPublish
 )
 $ErrorActionPreference = 'Stop'
+if ([string]::IsNullOrWhiteSpace($CnbRepo)) {
+    $CnbRepo = $env:WCB_CNB_REPO
+}
+if ([string]::IsNullOrWhiteSpace($CnbRepo)) {
+    $CnbRepo = 'freestylefly/WeChatBridge-Releases'
+}
+$CnbRepo = $CnbRepo.Trim().Trim('/')
+if ($MinimumOsBuild -le 0) { throw 'MinimumOsBuild must be a positive integer.' }
 if (-not $DistDirectory) {
     $DistDirectory = Join-Path $PSScriptRoot '..\artifacts\dist-unified'
 }
@@ -280,7 +291,56 @@ foreach ($file in @($mainExe, $shareTargetExe, $compatDll, $compatLauncher, $msi
 if (Get-ChildItem $payload -Recurse -File | Where-Object Extension -in '.pfx','.p12','.key','.pem') { throw 'Private signing material must never be packaged.' }
 Get-ChildItem $DistDirectory -Filter '*.wixpdb' | Move-Item -Destination $buildDirectory -Force
 $hashes = foreach ($file in @($trustMsi, $msi, $setup)) { (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash + '  ' + [IO.Path]::GetFileName($file) }
-$hashes | Set-Content -LiteralPath (Join-Path $DistDirectory 'SHA256SUMS.txt') -Encoding ascii
+$sha256SumsPath = Join-Path $DistDirectory 'SHA256SUMS.txt'
+$hashes | Set-Content -LiteralPath $sha256SumsPath -Encoding ascii
+
+# Generate auto-update manifest (windows-latest.json, UTF-8 without BOM) and
+# cross-check its installer.sha256 against SHA256SUMS.txt on disk.
+$tag = "v$Version"
+$setupFileName = [IO.Path]::GetFileName($setup)
+$setupItem = Get-Item -LiteralPath $setup
+$setupSha256 = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+$manifestObject = [ordered]@{
+    schemaVersion  = 1
+    version        = $Version
+    tag            = $tag
+    publishedAt    = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [System.Globalization.CultureInfo]::InvariantCulture)
+    notes          = $ReleaseNotes
+    minimumOsBuild = $MinimumOsBuild
+    installer      = [ordered]@{
+        fileName = $setupFileName
+        size     = [long]$setupItem.Length
+        sha256   = $setupSha256
+        urls     = @(
+            "https://cnb.cool/$CnbRepo/-/releases/download/$tag/$setupFileName",
+            "https://github.com/freestylefly/WeChatBridge/releases/download/$tag/$setupFileName"
+        )
+    }
+}
+$manifestPath = Join-Path $DistDirectory 'windows-latest.json'
+$manifestJson = ($manifestObject | ConvertTo-Json -Depth 5) + "`n"
+[IO.File]::WriteAllText($manifestPath, $manifestJson, (New-Object System.Text.UTF8Encoding($false)))
+
+$parsedManifest = [IO.File]::ReadAllText($manifestPath, (New-Object System.Text.UTF8Encoding($false))) | ConvertFrom-Json
+$manifestSha256 = [string]$parsedManifest.installer.sha256
+if ($manifestSha256 -notmatch '^[0-9a-f]{64}$') {
+    throw "Invalid installer.sha256 in windows-latest.json: '$manifestSha256'"
+}
+$sumsSha256 = $null
+foreach ($sumLine in (Get-Content -LiteralPath $sha256SumsPath -Encoding ascii)) {
+    if ($sumLine -match '^([0-9A-Fa-f]{64})\s+\*?(.+?)\s*$') {
+        if ($Matches[2].Equals($setupFileName, [System.StringComparison]::OrdinalIgnoreCase)) {
+            $sumsSha256 = $Matches[1]
+            break
+        }
+    }
+}
+if (-not $sumsSha256) {
+    throw "Entry for '$setupFileName' not found in SHA256SUMS.txt."
+}
+if (-not $manifestSha256.Equals($sumsSha256, [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw "SHA-256 mismatch between windows-latest.json ($manifestSha256) and SHA256SUMS.txt ($sumsSha256) for '$setupFileName'."
+}
 
 # Distribution zips: each artifact in its own zip so every download stays a
 # plain zip (Feishu attachment, chat, etc.) and nobody pulls a 120MB bundle
@@ -304,3 +364,4 @@ foreach ($file in @($setup, $msi, $trustMsi)) {
 }
 Write-Output "Release folder:    $releaseFolder"
 Write-Output "Offline installer: $setup"
+Write-Output "Update manifest:   $manifestPath"

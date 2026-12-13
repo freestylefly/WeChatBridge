@@ -51,8 +51,10 @@ public static class TrayMenu
         IReadOnlyList<ReadyBatch> batches,
         bool windowVisible,
         DateTimeOffset now,
-        BatchCollection? current = null)
+        BatchCollection? current = null,
+        string? availableUpdateVersion = null)
     {
+        var updateTitle = FormatUpdateMenuTitle(availableUpdateVersion);
         return
         [
             new Entry(windowVisible ? L10n.Text("隐藏主窗口") : L10n.Text("显示主窗口"), Action: Command.ToggleWindow),
@@ -61,11 +63,21 @@ public static class TrayMenu
             new Entry(null),
             new Entry(L10n.Text("打开 Inbox"), Action: Command.OpenInbox),
             new Entry(L10n.Text("设置…"), Action: Command.Settings),
-            new Entry(L10n.Text("检查更新…"), Action: Command.CheckForUpdates),
+            new Entry(updateTitle, Action: Command.CheckForUpdates),
             new Entry(L10n.Text("关于微信流…"), Action: Command.About),
             new Entry(null),
             new Entry(L10n.Text("退出微信流"), Action: Command.Quit),
         ];
+    }
+
+    private static string FormatUpdateMenuTitle(string? availableUpdateVersion)
+    {
+        if (string.IsNullOrWhiteSpace(availableUpdateVersion))
+            return L10n.Text("检查更新…");
+        var normalized = availableUpdateVersion.Trim().TrimStart('v', 'V');
+        return normalized.Length == 0
+            ? L10n.Text("检查更新…")
+            : L10n.Format($"发现新版本 v{normalized}…");
     }
 
     private static IReadOnlyList<Entry> BuildRecent(IReadOnlyList<ReadyBatch> batches, DateTimeOffset now)
@@ -348,7 +360,11 @@ public sealed class TrayIconService : IDisposable
             case TrayMenu.Command.Collections: _model.ShowCollection(); break;
             case TrayMenu.Command.OpenInbox: _model.RevealInbox(); break;
             case TrayMenu.Command.Settings: OpenTab(AppTab.General); break;
-            case TrayMenu.Command.CheckForUpdates: _ = _model.CheckForUpdatesAsync(manual: true); break;
+            case TrayMenu.Command.CheckForUpdates:
+                OpenTab(AppTab.About);
+                if (!_model.HasAvailableUpdate)
+                    _ = _model.CheckForUpdatesAsync(manual: true);
+                break;
             case TrayMenu.Command.About: OpenTab(AppTab.About); break;
             case TrayMenu.Command.Quit: _quit(); break;
         }
@@ -435,7 +451,12 @@ public sealed class TrayIconService : IDisposable
         _commands.Clear();
         _nextCommandId = 1;
         var windowVisible = _window()?.IsVisible == true;
-        Populate(menu, TrayMenu.Build(_model.Batches, windowVisible, DateTimeOffset.Now, _model.Collections.Ledger.Current));
+        Populate(menu, TrayMenu.Build(
+            _model.Batches,
+            windowVisible,
+            DateTimeOffset.Now,
+            _model.Collections.Ledger.Current,
+            _model.AvailableUpdateVersion));
 
         Native.GetCursorPos(out var point);
         // The foreground trick every tray menu needs: without it the popup does
