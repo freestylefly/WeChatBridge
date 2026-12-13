@@ -470,7 +470,7 @@ public sealed class UiSmokeTests
             model.CheckForUpdatesAsync(manual: true).GetAwaiter().GetResult();
             Render(about, "about-cnb", "zh-Hans", null);
             Assert.Equal("发现新版本 v1.5.0", ((TextBlock)about.FindName("UpdateStatusText")).Text);
-            Assert.Equal("腾讯 CNB", ((TextBlock)about.FindName("UpdateSourceText")).Text);
+            Assert.Null(about.FindName("UpdateSourceText"));
             Assert.Equal(Visibility.Visible, ((Button)about.FindName("InstallUpdateButton")).Visibility);
             Assert.Equal(Visibility.Collapsed, ((Button)about.FindName("OpenDownloadPageButton")).Visibility);
             Assert.Equal(Visibility.Visible, ((Border)about.FindName("UpdateReleaseNotesPanel")).Visibility);
@@ -479,7 +479,7 @@ public sealed class UiSmokeTests
             model.CheckForUpdatesAsync(manual: true).GetAwaiter().GetResult();
             Render(about, "about-lanzou", "zh-Hans", null);
             Assert.Equal("发现新版本 v1.5.1", ((TextBlock)about.FindName("UpdateStatusText")).Text);
-            Assert.Equal("蓝奏云", ((TextBlock)about.FindName("UpdateSourceText")).Text);
+            Assert.Null(about.FindName("UpdateSourceText"));
             Assert.Equal(Visibility.Collapsed, ((Button)about.FindName("InstallUpdateButton")).Visibility);
             Assert.Equal(Visibility.Visible, ((Button)about.FindName("OpenDownloadPageButton")).Visibility);
 

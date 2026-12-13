@@ -94,7 +94,12 @@ public sealed partial class MainViewModel
             ? null
             : _lastUpdateCheck.ReleaseNotes.Trim();
 
-    public bool HasUpdateReleaseNotes => !string.IsNullOrWhiteSpace(UpdateReleaseNotes);
+    public bool HasUpdateReleaseNotes =>
+        _updateState is UpdateUiState.UpdateAvailable
+            or UpdateUiState.Downloading
+            or UpdateUiState.Verifying
+            or UpdateUiState.ReadyToInstall
+        && !string.IsNullOrWhiteSpace(UpdateReleaseNotes);
 
     public string? UpdateDetailText => _updateDetailText;
     public bool HasUpdateDetail => !string.IsNullOrWhiteSpace(_updateDetailText);

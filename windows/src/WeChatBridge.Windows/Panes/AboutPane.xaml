@@ -45,16 +45,6 @@
                     <StackPanel MinWidth="460">
                         <!-- Status line + source badge -->
                         <DockPanel>
-                            <Border x:Name="UpdateSourceBadge" DockPanel.Dock="Right"
-                                    CornerRadius="8" Padding="8,3" VerticalAlignment="Center"
-                                    Margin="10,0,0,0"
-                                    Background="{StaticResource SunkenColor}"
-                                    BorderBrush="{StaticResource StrokeColor}" BorderThickness="1"
-                                    Visibility="{Binding HasUpdateSource, Converter={StaticResource BoolToVisibility}}">
-                                <TextBlock x:Name="UpdateSourceText" FontSize="11.5"
-                                           Foreground="{StaticResource InkSecondaryColor}"
-                                           Text="{Binding UpdateSourceLabel}" />
-                            </Border>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <Ellipse Width="7" Height="7" VerticalAlignment="Center" Margin="0,0,8,0">
                                     <Ellipse.Style>
