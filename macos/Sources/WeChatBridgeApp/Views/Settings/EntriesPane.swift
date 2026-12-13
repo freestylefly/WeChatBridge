@@ -37,15 +37,31 @@ struct EntriesPane: View {
                 }
             }
 
-            Button {
-                LoginItem.openExtensionsSettings()
-            } label: {
-                Label(L10n.text("入口没有出现在微信菜单里？"), systemImage: "questionmark.circle")
+            HStack(spacing: Space.l) {
+                Button {
+                    LoginItem.openExtensionsSettings()
+                } label: {
+                    Label(L10n.text("入口没有出现在微信菜单里？"), systemImage: "questionmark.circle")
+                        .font(Typo.paneCaption)
+                        .foregroundStyle(Theme.systemBlue)
+                }
+                .buttonStyle(PlainPressButtonStyle(staticFeedback: true))
+                .accessibilityIdentifier("entries.system-settings")
+
+                Button {
+                    probe.reregister()
+                } label: {
+                    Label(
+                        probe.isRegistering ? L10n.text("正在修复…") : L10n.text("重新注册入口"),
+                        systemImage: "arrow.clockwise"
+                    )
                     .font(Typo.paneCaption)
                     .foregroundStyle(Theme.systemBlue)
+                }
+                .buttonStyle(PlainPressButtonStyle(staticFeedback: true))
+                .disabled(probe.isRegistering)
+                .accessibilityIdentifier("entries.reregister-manual")
             }
-            .buttonStyle(PlainPressButtonStyle(staticFeedback: true))
-            .accessibilityIdentifier("entries.system-settings")
         }
         .sheet(item: $configuration) { item in
             VStack(alignment: .leading, spacing: Space.xl) {

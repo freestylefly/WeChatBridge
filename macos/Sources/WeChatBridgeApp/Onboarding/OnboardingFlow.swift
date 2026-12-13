@@ -50,24 +50,23 @@ struct OnboardingFlow: View {
     }
 
     var body: some View {
-        OnboardingFrame(width: Metrics.onboardingWidth, minHeight: Metrics.onboardingHeight) {
-            content
-        }
-        .background(Theme.raised)
-        .onAppear {
-            authorization.refresh()
-            probe.refresh()
-            preferences.onboardingStep = step.rawValue
-        }
-        .compatOnChange(of: step) { _, new in preferences.onboardingStep = new.rawValue }
-        // The permission is granted, and the entries can be switched, in System
-        // Settings — in another process, while this window waits. Both have to
-        // be re-read the moment the user comes back.
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            authorization.refresh()
-            probe.refresh()
-        }
-        .animation(Motion.reduced(.easeInOut(duration: 0.22)), value: step)
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.raised)
+            .onAppear {
+                authorization.refresh()
+                probe.refresh()
+                preferences.onboardingStep = step.rawValue
+            }
+            .compatOnChange(of: step) { _, new in preferences.onboardingStep = new.rawValue }
+            // The permission is granted, and the entries can be switched, in System
+            // Settings — in another process, while this window waits. Both have to
+            // be re-read the moment the user comes back.
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                authorization.refresh()
+                probe.refresh()
+            }
+            .animation(Motion.reduced(.easeInOut(duration: 0.22)), value: step)
     }
 
     /// The guide itself, at the design's width. Its height is the step's own:
@@ -106,17 +105,22 @@ struct OnboardingFlow: View {
     private var art: some View {
         ZStack {
             AuroraBackdrop()
-            Group {
-                switch step {
-                case .entries: ShareMenuArt()
-                case .permissions: PermissionArt()
-                // The same menu step 1 promised, now as the thing to go and
-                // look for. It is the one picture the last step's sentence is
-                // actually about.
-                case .done: ShareMenuArt()
+            ScrollView(.vertical, showsIndicators: false) {
+                Group {
+                    switch step {
+                    case .entries: ShareMenuArt()
+                    case .permissions: PermissionArt()
+                    // The same menu step 1 promised, now as the thing to go and
+                    // look for. It is the one picture the last step's sentence is
+                    // actually about.
+                    case .done: ShareMenuArt()
+                    }
                 }
+                .frame(width: Metrics.onboardingArtContentWidth)
+                .padding(.vertical, 24)
+                .frame(maxWidth: .infinity)
             }
-            .frame(width: Metrics.onboardingArtContentWidth)
+            .compatScrollBounceBasedOnSize()
         }
     }
 
@@ -129,10 +133,10 @@ struct OnboardingFlow: View {
             case .permissions: permissionsStep
             case .done: doneStep
             }
-            // Every step but the last is read top-down. The last one is a full
-            // stop, and a full stop belongs in the middle of the pane rather
-            // than pinned under a step bar it no longer belongs to.
-            if step != .done { Spacer(minLength: 0) }
+            // Every step but the last is read top-down. `entriesStep` owns its
+            // own scrollable middle region and pinned footer; `permissionsStep`
+            // stays top-aligned.
+            if step == .permissions { Spacer(minLength: 0) }
         }
         .padding(.horizontal, 40)
         .padding(.vertical, 28)
@@ -145,17 +149,30 @@ struct OnboardingFlow: View {
                 subtitle: L10n.text("把微信里的聊天记录压缩包接住，再交给目标 App。")
             )
 
-            ShareEntryList(probe: probe, spacing: Space.m, carded: false)
-                .padding(.top, 20)
+            ScrollView(.vertical) {
+                ShareEntryList(probe: probe, spacing: Space.m, carded: false)
+                    .padding(.vertical, Space.s)
+                    .padding(.trailing, Space.xs)
+            }
+            .compatScrollBounceBasedOnSize()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.top, 16)
 
-            Text(L10n.text("以后随时能在设置 → 入口 里改。"))
-                .font(Typo.paneCaption)
-                .foregroundStyle(Theme.inkTertiary)
-                .padding(.top, 14)
+            Rectangle()
+                .fill(Theme.stroke)
+                .frame(height: Stroke.hairline)
+                .padding(.top, Space.s)
 
-            StepFooter(next: (L10n.text("继续"), { step = .permissions }))
-                .padding(.top, 20)
+            HStack(alignment: .center, spacing: Space.m) {
+                Text(L10n.text("以后随时能在设置 → 入口 里改。"))
+                    .font(Typo.paneCaption)
+                    .foregroundStyle(Theme.inkTertiary)
+                Spacer(minLength: Space.s)
+                StepFooter(next: (L10n.text("继续"), { step = .permissions }))
+            }
+            .padding(.top, 14)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private var permissionsStep: some View {

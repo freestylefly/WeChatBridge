@@ -48,7 +48,35 @@ struct ShareEntryList: View {
             }
 
             if probe.hasUnregisteredEntry {
-                Notice(L10n.text("WeChatBridge 需要安装在「应用程序」文件夹里，系统才会登记这些入口。"))
+                VStack(alignment: .leading, spacing: Space.s) {
+                    Notice(
+                        probe.registrationMessage ?? L10n.text("WeChatBridge 需要安装在「应用程序」文件夹里，系统才会登记这些入口。"),
+                        tone: .warn
+                    )
+                    HStack(spacing: Space.s) {
+                        Button {
+                            probe.reregister()
+                        } label: {
+                            HStack(spacing: Space.xs) {
+                                if probe.isRegistering {
+                                    ProgressView().controlSize(.small)
+                                }
+                                Text(probe.isRegistering ? L10n.text("正在修复…") : L10n.text("一键修复"))
+                            }
+                        }
+                        .buttonStyle(SettingsActionButtonStyle(primary: true, width: nil))
+                        .disabled(probe.isRegistering)
+                        .accessibilityIdentifier("entries.reregister")
+
+                        Button(L10n.text("打开系统设置")) {
+                            LoginItem.openExtensionsSettings()
+                        }
+                        .buttonStyle(SettingsActionButtonStyle(width: nil))
+                        .accessibilityIdentifier("entries.open-extensions-settings")
+                    }
+                }
+            } else if let message = probe.registrationMessage, !probe.registrationFailed {
+                Notice(message, tone: .good)
             }
         }
         .alert(L10n.text("未安装"), isPresented: Binding(

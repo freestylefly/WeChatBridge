@@ -8,6 +8,7 @@ struct CollectionHistoryCard: View {
     @State private var expanded = false
     @State private var renaming = false
     @State private var name = ""
+    @State private var renameError: String?
     @State private var confirmingTrash = false
 
     private var busy: Bool { collection.status == .delivering }
@@ -47,12 +48,22 @@ struct CollectionHistoryCard: View {
                 Text(detail).font(Typo.paneCaption).foregroundStyle(collection.status == .retry ? Theme.warning : Theme.inkSecondary)
             }
             if renaming {
-                HStack {
-                    TextField(L10n.text("收集名称"), text: $name)
-                    Button(L10n.text("保存")) {
-                        if model.changeCollections({ try $0.rename(collection.id, to: name) }) { renaming = false }
-                    }.buttonStyle(SettingsActionButtonStyle())
-                    Button(L10n.text("取消")) { renaming = false }.buttonStyle(SettingsActionButtonStyle())
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    HStack {
+                        TextField(L10n.text("收集名称"), text: $name)
+                            .onSubmit(saveCollectionName)
+                        Button(L10n.text("保存"), action: saveCollectionName)
+                            .buttonStyle(SettingsActionButtonStyle())
+                        Button(L10n.text("取消")) {
+                            renaming = false
+                            renameError = nil
+                        }.buttonStyle(SettingsActionButtonStyle())
+                    }
+                    if let renameError {
+                        Text(renameError)
+                            .font(Typo.paneCaption)
+                            .foregroundStyle(Theme.danger)
+                    }
                 }
             }
             ViewThatFits(in: .horizontal) {
@@ -111,6 +122,15 @@ struct CollectionHistoryCard: View {
         }
     }
 
+    private func saveCollectionName() {
+        if model.changeCollections({ try $0.rename(collection.id, to: name) }) {
+            renaming = false
+            renameError = nil
+        } else {
+            renameError = model.inboxFailure ?? L10n.text("保存失败，请重试。")
+        }
+    }
+
     private var expandButton: some View {
         Button(expanded ? L10n.text("收起批次") : L10n.text("查看批次")) { expanded.toggle() }
             .buttonStyle(SettingsActionButtonStyle())
@@ -138,6 +158,8 @@ struct BatchConversationField: View {
     @State private var name = ""
     @State private var useAsDefault = false
     @State private var error: String?
+    @State private var savedFeedback = false
+    @FocusState private var fieldFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
@@ -148,9 +170,17 @@ struct BatchConversationField: View {
                 }
             } else if editing || model.batchConversation(batchID) == nil {
                 HStack(spacing: Space.s) {
-                    TextField(L10n.text("群名或聊天人"), text: Binding(get: { name }, set: { name = $0; editing = true }))
-                        .textFieldStyle(.roundedBorder)
-                        .onSubmit(save)
+                    TextField(L10n.text("群名或聊天人"), text: Binding(
+                        get: { name },
+                        set: {
+                            name = $0
+                            editing = true
+                            error = nil
+                        }
+                    ))
+                    .textFieldStyle(.roundedBorder)
+                    .focused($fieldFocused)
+                    .onSubmit(save)
                     Button(L10n.text("保存"), action: save)
                         .buttonStyle(SettingsActionButtonStyle(width: nil))
                         .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -159,15 +189,32 @@ struct BatchConversationField: View {
                     .toggleStyle(.checkbox).font(Typo.paneCaption)
                 Button(L10n.text("识别当前微信")) {
                     editing = false
+                    fieldFocused = false
                     error = nil
                     model.recognizeBatchConversation(batchID)
                 }.buttonStyle(SettingsActionButtonStyle(width: nil))
-                if let error { Text(error).font(Typo.paneCaption).foregroundStyle(Theme.danger) }
+                if let error {
+                    Text(error)
+                        .font(Typo.paneCaption)
+                        .foregroundStyle(Theme.danger)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             } else if let source = model.batchConversation(batchID) {
                 HStack(alignment: .top, spacing: Space.s) {
                     Text(source).font(Typo.paneBodyStrong).lineLimit(2)
+                    if savedFeedback {
+                        Label(L10n.text("已保存"), systemImage: "checkmark.circle.fill")
+                            .font(Typo.paneCaption)
+                            .foregroundStyle(Theme.positive)
+                    }
                     Spacer(minLength: 0)
-                    Button { name = source; editing = true } label: { Image(systemName: "pencil") }
+                    Button {
+                        name = source
+                        error = nil
+                        savedFeedback = false
+                        editing = true
+                        DispatchQueue.main.async { fieldFocused = true }
+                    } label: { Image(systemName: "pencil") }
                         .buttonStyle(IconButtonStyle(size: 24))
                         .help(L10n.text("修改群名或聊天人"))
                         .accessibilityLabel(L10n.text("修改群名或聊天人"))
@@ -179,12 +226,28 @@ struct BatchConversationField: View {
         .compatOnChange(of: model.batchConversation(batchID)) { _, source in
             if !editing, let source { name = source }
         }
+        .task(id: savedFeedback) {
+            guard savedFeedback else { return }
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard !Task.isCancelled else { return }
+            savedFeedback = false
+        }
     }
 
     private func save() {
-        if model.setBatchConversation(batchID, name: name, defaultFor: useAsDefault ? collectionID : nil) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            error = L10n.text("请输入群名或聊天人，最多 200 字。")
+            return
+        }
+        if model.setBatchConversation(batchID, name: trimmed, defaultFor: useAsDefault ? collectionID : nil) {
+            name = trimmed
             editing = false
+            fieldFocused = false
             error = nil
-        } else { error = model.inboxFailure }
+            savedFeedback = true
+        } else {
+            error = model.inboxFailure ?? L10n.text("保存群名失败，请重试。")
+        }
     }
 }

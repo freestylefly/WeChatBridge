@@ -42,4 +42,79 @@ final class ShareEntryAvailabilityTests: XCTestCase {
             XCTAssertNil(probe.installationFailure(for: action))
         }
     }
+
+    func testLaunchWindowPolicyOpensOnExplicitLaunchAndActiveReopenOnly() {
+        XCTAssertTrue(LaunchWindowPolicy.shouldOpenWindowOnLaunch(launchedInBackground: false, launchedAsLoginItem: false))
+        XCTAssertFalse(LaunchWindowPolicy.shouldOpenWindowOnLaunch(launchedInBackground: true, launchedAsLoginItem: false))
+        XCTAssertFalse(LaunchWindowPolicy.shouldOpenWindowOnLaunch(launchedInBackground: false, launchedAsLoginItem: true))
+
+        XCTAssertTrue(LaunchWindowPolicy.shouldOpenWindowOnReopen(isActive: true, hasVisibleWindows: false))
+        XCTAssertTrue(LaunchWindowPolicy.shouldOpenWindowOnReopen(isActive: true, hasVisibleWindows: true))
+        XCTAssertFalse(LaunchWindowPolicy.shouldOpenWindowOnReopen(isActive: false, hasVisibleWindows: false))
+        XCTAssertFalse(LaunchWindowPolicy.shouldOpenWindowOnReopen(isActive: false, hasVisibleWindows: true))
+    }
+
+    func testRegisterExtensionsFallsBackToLSRegisterAndReprobes() throws {
+        let appURL = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension("app")
+        let plugIns = appURL.appendingPathComponent("Contents/PlugIns", isDirectory: true)
+        let appex = plugIns.appendingPathComponent("ShareCodex.appex", isDirectory: true)
+        try FileManager.default.createDirectory(at: appex, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: appURL) }
+
+        let discovered = ShareEntryProbe.discoverAppexURLs(in: appURL)
+        XCTAssertEqual(discovered.map(\.lastPathComponent), ["ShareCodex.appex"])
+
+        let lock = NSLock()
+        var commands: [(String, [String])] = []
+        var registered = false
+        let entries: [(ShareAction, String)] = [(.codex, "com.example.app.ShareCodex")]
+
+        let states = ShareEntryProbe.registerExtensions(
+            bundleURL: appURL,
+            appexURLs: discovered,
+            entries: entries
+        ) { path, args in
+            lock.lock()
+            defer { lock.unlock() }
+            commands.append((path, args))
+            if path == ShareEntryProbe.lsregisterPath {
+                registered = true
+                return .init(status: 0, text: "")
+            }
+            if path == ShareEntryProbe.pluginkitPath, args.first == "-m" {
+                return .init(status: 0, text: registered ? "     com.example.app.ShareCodex(1.0)\n" : "")
+            }
+            return .init(status: 0, text: "")
+        }
+
+        XCTAssertEqual(states[.codex], .disabled)
+        XCTAssertTrue(commands.contains { $0.0 == ShareEntryProbe.pluginkitPath && $0.1 == ["-a", appex.path] })
+        XCTAssertTrue(commands.contains { $0.0 == ShareEntryProbe.lsregisterPath && $0.1 == ["-f", appURL.path] })
+    }
+
+    @MainActor
+    func testReregisterReportsActionableMessageWhenStillUnregistered() async throws {
+        let appURL = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension("app")
+        try FileManager.default.createDirectory(
+            at: appURL.appendingPathComponent("Contents/PlugIns", isDirectory: true),
+            withIntermediateDirectories: true
+        )
+        defer { try? FileManager.default.removeItem(at: appURL) }
+
+        let probe = ShareEntryProbe(
+            bundleIdentifier: { "com.example.app" },
+            bundleURL: { appURL },
+            runTool: { _, _ in .init(status: 0, text: "") }
+        )
+        probe.reregister()
+        try await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertFalse(probe.isRegistering)
+        XCTAssertTrue(probe.hasUnregisteredEntry)
+        XCTAssertTrue(probe.registrationFailed)
+        XCTAssertNotNil(probe.registrationMessage)
+    }
 }

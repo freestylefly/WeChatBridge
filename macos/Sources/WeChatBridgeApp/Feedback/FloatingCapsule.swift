@@ -20,10 +20,10 @@ enum FloatingCapsule {
     /// target picker needs its own `NSPanel` subclass for the keyboard, and two
     /// floating panels configured differently is exactly how one of them ends up
     /// vanishing when WeChatBridge is deactivated.
-    static func configure(_ panel: NSPanel) {
+    static func configure(_ panel: NSPanel, becomesKeyOnlyIfNeeded: Bool = true) {
         panel.isFloatingPanel = true
         panel.level = .floating
-        panel.becomesKeyOnlyIfNeeded = true
+        panel.becomesKeyOnlyIfNeeded = becomesKeyOnlyIfNeeded
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.isOpaque = false

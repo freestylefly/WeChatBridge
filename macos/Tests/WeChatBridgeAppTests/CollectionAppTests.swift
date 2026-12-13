@@ -358,6 +358,59 @@ final class CollectionAppTests: XCTestCase {
     }
 
     @MainActor
+    func testSetBatchConversationReportsFailureInsteadOfSilentReturn() throws {
+        // Unstarted model (reader == nil) must populate inboxFailure rather than failing silently.
+        let unstarted = AppModel(preferences: preferences())
+        XCTAssertFalse(unstarted.setBatchConversation(UUID(), name: "测试群"))
+        XCTAssertNotNil(unstarted.inboxFailure)
+
+        let root = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = AppModel(preferences: preferences())
+        model.start(inbox: Inbox(root: root), watch: false)
+
+        // Missing batch ID must populate inboxFailure.
+        XCTAssertFalse(model.setBatchConversation(UUID(), name: "测试群"))
+        XCTAssertNotNil(model.inboxFailure)
+
+        let first = try share(in: model.inbox!, action: .collect)
+        model.reload()
+
+        // Invalid collectionID for defaultFor must populate inboxFailure.
+        XCTAssertFalse(model.setBatchConversation(first, name: "测试群", defaultFor: UUID()))
+        XCTAssertNotNil(model.inboxFailure)
+
+        // Valid save succeeds and clears previous inboxFailure.
+        XCTAssertTrue(model.setBatchConversation(first, name: "研发群"))
+        XCTAssertNil(model.inboxFailure)
+        XCTAssertEqual(model.batchConversation(first), "研发群")
+
+        // Delivering collection cannot be edited and must report failure.
+        let group = try XCTUnwrap(model.collectionLedger.current)
+        XCTAssertNotNil(model.freezeCollection(group.id))
+        XCTAssertFalse(model.setBatchConversation(first, name: "新群名"))
+        XCTAssertNotNil(model.inboxFailure)
+    }
+
+    @MainActor
+    func testScreenRecordingAuthorizationRefreshesAndInvokesRelaunch() {
+        var granted = false
+        var relaunched = false
+        let auth = ScreenRecordingAuthorization(
+            preflight: { granted },
+            requestAccess: { false },
+            openSettings: {},
+            relaunchApp: { relaunched = true }
+        )
+        XCTAssertFalse(auth.isGranted)
+        granted = true
+        auth.refresh()
+        XCTAssertTrue(auth.isGranted)
+        auth.relaunch()
+        XCTAssertTrue(relaunched)
+    }
+
+    @MainActor
     private func snapshot(_ name: String, output: String) throws {
         let window = try XCTUnwrap(NSApplication.shared.windows.first { String(describing: type(of: $0)).contains("CollectionPanel") && $0.isVisible })
         let view = try XCTUnwrap(window.contentView)

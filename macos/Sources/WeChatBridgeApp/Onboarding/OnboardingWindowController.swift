@@ -23,6 +23,30 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
 
     var isVisible: Bool { window?.isVisible ?? false }
 
+    struct WindowSizing: Equatable {
+        let initialSize: NSSize
+        let minSize: NSSize
+        let maxSize: NSSize
+    }
+
+    static func windowSizing(for visibleFrame: NSRect) -> WindowSizing {
+        let screenMargin: CGFloat = 40
+        let availableWidth = max(320, visibleFrame.width - screenMargin)
+        let availableHeight = max(360, visibleFrame.height - screenMargin)
+
+        let minWidth = min(Metrics.onboardingMinWidth, availableWidth)
+        let minHeight = min(Metrics.onboardingMinHeight, availableHeight)
+        let maxHeight = max(minHeight, availableHeight)
+        let initialWidth = min(max(Metrics.onboardingWidth, minWidth), availableWidth)
+        let initialHeight = min(max(Metrics.onboardingDefaultHeight, minHeight), maxHeight)
+
+        return WindowSizing(
+            initialSize: NSSize(width: initialWidth, height: initialHeight),
+            minSize: NSSize(width: minWidth, height: minHeight),
+            maxSize: NSSize(width: max(initialWidth, visibleFrame.width), height: maxHeight)
+        )
+    }
+
     func show() {
         // An accessory app is never activated by the system on its own, so a
         // window ordered in without this appears behind whatever the user is
@@ -30,41 +54,41 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps: true)
 
         if let window {
+            if window.isMiniaturized { window.deminiaturize(nil) }
             window.makeKeyAndOrderFront(nil)
             return
         }
 
         let controller = NSHostingController(rootView: content())
-        // The width is part of the layout; the height is the current step's
-        // intrinsic height. Without `.preferredContentSize`, macOS 15 leaves
-        // this fixed at the starting frame and clips step one's footer.
-        // `OnboardingFrame` keeps that size independent of the window's, which
-        // is what stops macOS 14 looping on it at launch (issue #54).
-        controller.sizingOptions = [.preferredContentSize]
+        // Let the resizable NSWindow own the frame (just like
+        // `SettingsWindowController`), avoiding both macOS 14's constraint
+        // feedback loop (issue #54) and tall steps pushing the footer off
+        // shorter laptop screens (B-13).
+        controller.sizingOptions = []
+        controller.view.translatesAutoresizingMaskIntoConstraints = true
+        controller.view.autoresizingMask = [.width, .height]
         let window = NSWindow(contentViewController: controller)
         window.title = ""
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
-        // No `.resizable`: every step is laid out to fit the design width, and
-        // the height is settled below.
-        window.styleMask = [.titled, .closable, .fullSizeContentView]
+        window.styleMask = [.titled, .closable, .resizable, .fullSizeContentView]
         window.isMovableByWindowBackground = true
         window.isReleasedWhenClosed = false
         // The permission step sends the user to System Settings, which macOS may
         // open on another Space. The guide has to follow them there.
         window.collectionBehavior = [.canJoinAllSpaces]
         window.delegate = self
+
+        let visibleFrame = NSScreen.main?.visibleFrame
+            ?? NSScreen.screens.first?.visibleFrame
+            ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let sizing = Self.windowSizing(for: visibleFrame)
+        window.contentMinSize = sizing.minSize
+        window.contentMaxSize = sizing.maxSize
         // `fullSizeContentView` puts the content view over the whole frame, so
-        // use the hosting view's size as the frame rather than adding a title
-        // bar back through `setContentSize`.
-        let preferredHeight = max(Metrics.onboardingHeight, controller.preferredContentSize.height)
-        window.setFrame(
-            NSRect(
-                origin: .zero,
-                size: NSSize(width: Metrics.onboardingWidth, height: preferredHeight)
-            ),
-            display: false
-        )
+        // use `setFrame` rather than adding a title bar back through
+        // `setContentSize`.
+        window.setFrame(NSRect(origin: .zero, size: sizing.initialSize), display: false)
         window.center()
         self.window = window
 

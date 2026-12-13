@@ -104,7 +104,7 @@
 "自动粘贴" = "Auto-Paste";
 "开启辅助功能后，可自动切换应用并粘贴。" = "Grant Accessibility to switch apps and paste automatically.";
 "识别群聊名称" = "Recognize Group Names";
-"开启屏幕录制后，可自动匹配群聊场景。" = "Grant Screen Recording to match group scenes automatically.";
+"开启屏幕录制后，可自动匹配群聊场景。如已在系统设置中开启，请重启微信流生效。" = "Grant Screen Recording to match group scenes automatically. If already enabled in System Settings, relaunch WeChatBridge to apply.";
 "开启" = "Enable";
 "登录时自动启动" = "Open at login";
 "开机后静默运行，随时响应微信转发。" = "Runs quietly after login and stays ready for WeChat forwards.";
@@ -670,3 +670,33 @@
 "已扣积分" = "Charged Points";
 
 "恢复此接口" = "Resume This Step";
+
+"一键修复" = "Fix Now";
+
+"重新注册入口" = "Re-register Entries";
+
+"正在修复…" = "Repairing…";
+
+"已重新注册分享入口，现在可以直接开启。" = "Share entries have been re-registered and can now be enabled.";
+
+"仍有入口未注册。请确认已将 WeChatBridge 拖入「应用程序」文件夹，或在系统设置中手动开启。" = "Some entries are still unregistered. Make sure WeChatBridge is in Applications, or enable them in System Settings.";
+
+"未检测到应用包，请将 WeChatBridge 安装到「应用程序」文件夹后重试。" = "App bundle not found. Move WeChatBridge to the Applications folder and try again.";
+
+"如已在系统设置中开启屏幕录制权限，请重启微信流生效。" = "If Screen Recording is already enabled in System Settings, relaunch WeChatBridge for it to take effect.";
+
+"重启生效" = "Relaunch to Apply";
+
+"已保存" = "Saved";
+
+"保存失败，请重试。" = "Could not save. Please try again.";
+
+"保存群名失败，请重试。" = "Could not save the chat name. Please try again.";
+
+"收件箱尚未就绪，无法保存群名，请稍后重试。" = "Inbox is not ready yet. Please try saving the chat name again in a moment.";
+
+"该批次文件已不存在，无法保存群名。" = "This batch is no longer available, so the chat name could not be saved.";
+
+"该组收集正在交付中，暂不能修改群名。" = "This collection is currently delivering and its chat name cannot be changed.";
+
+"当前批次不在该组收集中，无法设为默认群名。" = "This batch is not part of the collection and cannot be set as its default chat name.";

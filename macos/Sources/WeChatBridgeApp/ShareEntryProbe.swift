@@ -35,6 +35,16 @@ final class ShareEntryProbe: ObservableObject {
     /// spinning for the rest of the session.
     private nonisolated static let timeout: TimeInterval = 3
 
+    nonisolated static let pluginkitPath = "/usr/bin/pluginkit"
+    nonisolated static let lsregisterPath = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+
+    struct ToolResult: Sendable {
+        let status: Int32
+        let text: String
+    }
+
+    typealias ToolRunner = @Sendable (String, [String]) -> ToolResult?
+
     /// Absent means "not read yet", which the pane draws as a spinner. An entry
     /// that has never been probed must not borrow the appearance of one that
     /// answered.
@@ -45,17 +55,30 @@ final class ShareEntryProbe: ObservableObject {
     /// user just asked for. The read-back in `setEnabled` replaces it with
     /// what pkd actually did, so a refused election animates straight back.
     @Published private(set) var requested: [ShareAction: Bool] = [:]
+    @Published private(set) var isRegistering = false
+    @Published private(set) var registrationMessage: String?
+    @Published private(set) var registrationFailed = false
     private var isRefreshing = false
+    private var hasAttemptedAutoRegister = false
     @Published var enablingFailure: String?
     private let isAppInstalled: @MainActor (String) -> Bool
     private let customTargets: () -> [ForwardTarget]
+    private let bundleIdentifier: () -> String?
+    private let bundleURL: () -> URL
+    private let runTool: ToolRunner
 
     init(
         isAppInstalled: @escaping @MainActor (String) -> Bool = { InstalledApp.isInstalledNow($0) },
-        customTargets: @escaping () -> [ForwardTarget] = { ForwardTargetStore().load() }
+        customTargets: @escaping () -> [ForwardTarget] = { ForwardTargetStore().load() },
+        bundleIdentifier: @escaping () -> String? = { Bundle.main.bundleIdentifier },
+        bundleURL: @escaping () -> URL = { Bundle.main.bundleURL },
+        runTool: @escaping ToolRunner = { ShareEntryProbe.runProcess(executablePath: $0, arguments: $1) }
     ) {
         self.isAppInstalled = isAppInstalled
         self.customTargets = customTargets
+        self.bundleIdentifier = bundleIdentifier
+        self.bundleURL = bundleURL
+        self.runTool = runTool
     }
 
     func state(of action: ShareAction) -> ShareEntryState? { states[action] }
@@ -75,8 +98,8 @@ final class ShareEntryProbe: ObservableObject {
     func refresh() {
         // Overwriting a row mid-election would show the value the switch is
         // being moved away from.
-        guard !isRefreshing, switching.isEmpty else { return }
-        guard let base = Bundle.main.bundleIdentifier else {
+        guard !isRefreshing, !isRegistering, switching.isEmpty else { return }
+        guard let base = bundleIdentifier() else {
             // No bundle identifier means no bundle: this is a `swift run`
             // binary, which installs no appex for pkd to have heard of.
             states = Dictionary(uniqueKeysWithValues: ShareAction.allCases.map { ($0, .unregistered) })
@@ -84,14 +107,67 @@ final class ShareEntryProbe: ObservableObject {
         }
         isRefreshing = true
         let entries = ShareAction.allCases.map { ($0, "\(base).\($0.bundleIdentifierSuffix)") }
+        let shouldAutoRegister = !hasAttemptedAutoRegister
+        let appURL = bundleURL()
+        let tool = runTool
         Self.queue.async {
-            var probed: [ShareAction: ShareEntryState] = [:]
-            for (action, identifier) in entries {
-                probed[action] = Self.probe(identifier)
+            var probed = Self.probeAll(entries, runTool: tool)
+            var didAutoRegister = false
+            if shouldAutoRegister, probed.values.contains(.unregistered) {
+                let appexURLs = Self.discoverAppexURLs(in: appURL)
+                if !appexURLs.isEmpty {
+                    didAutoRegister = true
+                    probed = Self.registerExtensions(
+                        bundleURL: appURL,
+                        appexURLs: appexURLs,
+                        entries: entries,
+                        runTool: tool
+                    )
+                }
             }
-            Task { @MainActor [probed] in
+            Task { @MainActor [probed, didAutoRegister] in
+                if didAutoRegister { self.hasAttemptedAutoRegister = true }
                 self.states = probed
                 self.isRefreshing = false
+            }
+        }
+    }
+
+    /// Explicitly re-registers bundled `.appex` plugins with `pluginkit -a`
+    /// (falling back to `lsregister -f` when Launch Services has not indexed
+    /// the app bundle yet), then re-probes every entry.
+    func reregister() {
+        guard !isRegistering else { return }
+        guard let base = bundleIdentifier() else {
+            registrationFailed = true
+            registrationMessage = L10n.text("未检测到应用包，请将 WeChatBridge 安装到「应用程序」文件夹后重试。")
+            return
+        }
+        isRegistering = true
+        registrationMessage = nil
+        registrationFailed = false
+        let entries = ShareAction.allCases.map { ($0, "\(base).\($0.bundleIdentifierSuffix)") }
+        let appURL = bundleURL()
+        let tool = runTool
+        Self.queue.async {
+            let appexURLs = Self.discoverAppexURLs(in: appURL)
+            let probed = Self.registerExtensions(
+                bundleURL: appURL,
+                appexURLs: appexURLs,
+                entries: entries,
+                runTool: tool
+            )
+            Task { @MainActor [probed] in
+                self.hasAttemptedAutoRegister = true
+                self.states = probed
+                self.isRegistering = false
+                if self.hasUnregisteredEntry {
+                    self.registrationFailed = true
+                    self.registrationMessage = L10n.text("仍有入口未注册。请确认已将 WeChatBridge 拖入「应用程序」文件夹，或在系统设置中手动开启。")
+                } else {
+                    self.registrationFailed = false
+                    self.registrationMessage = L10n.text("已重新注册分享入口，现在可以直接开启。")
+                }
             }
         }
     }
@@ -111,13 +187,14 @@ final class ShareEntryProbe: ObservableObject {
             enablingFailure = failure
             return
         }
-        guard !switching.contains(action), let base = Bundle.main.bundleIdentifier else { return }
+        guard !switching.contains(action), let base = bundleIdentifier() else { return }
         let identifier = "\(base).\(action.bundleIdentifierSuffix)"
+        let tool = runTool
         switching.insert(action)
         requested[action] = enabled
         Self.queue.async {
-            _ = Self.run(["-e", enabled ? "use" : "ignore", "-i", identifier])
-            let state = Self.probe(identifier)
+            _ = tool(Self.pluginkitPath, ["-e", enabled ? "use" : "ignore", "-i", identifier])
+            let state = Self.probe(identifier, runTool: tool)
             Task { @MainActor in
                 self.states[action] = state
                 self.requested[action] = nil
@@ -157,26 +234,66 @@ final class ShareEntryProbe: ObservableObject {
     )
 
     /// Blocking; called only from `queue`.
-    private nonisolated static func probe(_ identifier: String) -> ShareEntryState {
-        guard let result = run(["-m", "-i", identifier]), result.status == 0 else {
+    private nonisolated static func probe(_ identifier: String, runTool: ToolRunner) -> ShareEntryState {
+        guard let result = runTool(pluginkitPath, ["-m", "-i", identifier]), result.status == 0 else {
             return .unregistered
         }
         return state(fromOutput: result.text, identifier: identifier)
     }
 
-    private struct ToolResult {
-        let status: Int32
-        let text: String
+    private nonisolated static func probeAll(
+        _ entries: [(ShareAction, String)],
+        runTool: ToolRunner
+    ) -> [ShareAction: ShareEntryState] {
+        var probed: [ShareAction: ShareEntryState] = [:]
+        for (action, identifier) in entries {
+            probed[action] = probe(identifier, runTool: runTool)
+        }
+        return probed
     }
 
-    private nonisolated static func run(_ arguments: [String]) -> ToolResult? {
+    nonisolated static func discoverAppexURLs(in bundleURL: URL) -> [URL] {
+        let plugIns = bundleURL.appendingPathComponent("Contents/PlugIns", isDirectory: true)
+        guard let contents = try? FileManager.default.contentsOfDirectory(
+            at: plugIns,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) else {
+            return []
+        }
+        return contents
+            .filter { $0.pathExtension == "appex" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    nonisolated static func registerExtensions(
+        bundleURL: URL,
+        appexURLs: [URL],
+        entries: [(ShareAction, String)],
+        runTool: ToolRunner
+    ) -> [ShareAction: ShareEntryState] {
+        for appex in appexURLs {
+            _ = runTool(pluginkitPath, ["-a", appex.path])
+        }
+        var probed = probeAll(entries, runTool: runTool)
+        if probed.values.contains(.unregistered), bundleURL.pathExtension == "app" {
+            _ = runTool(lsregisterPath, ["-f", bundleURL.path])
+            for appex in appexURLs {
+                _ = runTool(pluginkitPath, ["-a", appex.path])
+            }
+            probed = probeAll(entries, runTool: runTool)
+        }
+        return probed
+    }
+
+    private nonisolated static func runProcess(executablePath: String, arguments: [String]) -> ToolResult? {
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/pluginkit")
+        process.executableURL = URL(fileURLWithPath: executablePath)
         process.arguments = arguments
         let pipe = Pipe()
         process.standardOutput = pipe
-        // pluginkit's stderr is diagnostics for a human at a terminal; the exit
-        // status is what this code acts on.
+        // pluginkit/lsregister stderr is diagnostics for a human at a terminal;
+        // the exit status is what this code acts on.
         process.standardError = FileHandle.nullDevice
 
         let finished = DispatchSemaphore(value: 0)

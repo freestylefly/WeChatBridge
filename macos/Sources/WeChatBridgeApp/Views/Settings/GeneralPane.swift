@@ -188,13 +188,24 @@ struct GeneralPane: View {
 
             if !screenRecording.isGranted {
                 GeneralDivider(color: Theme.warning.opacity(0.18))
-                enhancementRow(
+                GeneralSettingRow(
                     systemImage: "person.2",
                     title: L10n.text("识别群聊名称"),
-                    detail: L10n.text("开启屏幕录制后，可自动匹配群聊场景。"),
-                    requested: screenRecordingRequested,
-                    action: enableScreenRecording
-                )
+                    detail: L10n.text("开启屏幕录制后，可自动匹配群聊场景。如已在系统设置中开启，请重启微信流生效。")
+                ) {
+                    HStack(spacing: Space.s) {
+                        Button(L10n.text("重启生效")) {
+                            screenRecording.relaunch()
+                        }
+                        .buttonStyle(SettingsActionButtonStyle(width: nil))
+                        .accessibilityIdentifier("general.screen-recording-relaunch")
+
+                        Button(screenRecordingRequested ? L10n.text("打开系统设置") : L10n.text("开启"), action: enableScreenRecording)
+                            .buttonStyle(SettingsActionButtonStyle(width: nil))
+                    }
+                }
+                .padding(.horizontal, Space.m)
+                .padding(.vertical, 9)
             }
         }
         .background(Theme.warningSoft, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))

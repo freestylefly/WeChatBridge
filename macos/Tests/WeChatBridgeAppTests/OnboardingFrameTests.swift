@@ -48,4 +48,26 @@ final class OnboardingFrameTests: XCTestCase {
         let large = host.sizeThatFits(in: CGSize(width: 920, height: 2000)).height
         XCTAssertNotEqual(small, large)
     }
+
+    @MainActor
+    func testOnboardingWindowSizingClampsToCompactScreenVisibleFrame() {
+        let compact = NSRect(x: 0, y: 0, width: 1280, height: 700)
+        let sizing = OnboardingWindowController.windowSizing(for: compact)
+        XCTAssertLessThanOrEqual(sizing.initialSize.height, compact.height - 40)
+        XCTAssertLessThanOrEqual(sizing.maxSize.height, compact.height - 40)
+        XCTAssertLessThanOrEqual(sizing.minSize.height, sizing.initialSize.height)
+        XCTAssertLessThanOrEqual(sizing.initialSize.width, compact.width - 40)
+        XCTAssertLessThanOrEqual(sizing.minSize.width, sizing.initialSize.width)
+    }
+
+    @MainActor
+    func testOnboardingWindowSizingUsesDesignDefaultsOnLargeScreen() {
+        let large = NSRect(x: 0, y: 0, width: 2560, height: 1400)
+        let sizing = OnboardingWindowController.windowSizing(for: large)
+        XCTAssertEqual(sizing.initialSize.width, Metrics.onboardingWidth)
+        XCTAssertEqual(sizing.initialSize.height, Metrics.onboardingDefaultHeight)
+        XCTAssertEqual(sizing.minSize.width, Metrics.onboardingMinWidth)
+        XCTAssertEqual(sizing.minSize.height, Metrics.onboardingMinHeight)
+        XCTAssertEqual(sizing.maxSize.height, large.height - 40)
+    }
 }

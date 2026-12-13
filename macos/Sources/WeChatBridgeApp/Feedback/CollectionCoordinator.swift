@@ -124,21 +124,27 @@ final class CollectionCoordinator: ObservableObject {
     }
 
     private func present(key: Bool) {
-        let window = panel ?? {
+        let window: CollectionPanel
+        if let existing = panel {
+            window = existing
+        } else {
             let p = CollectionPanel(contentRect: .zero, styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
-            FloatingCapsule.configure(p)
+            FloatingCapsule.configure(p, becomesKeyOnlyIfNeeded: true)
             p.isMovableByWindowBackground = true
             p.onCancel = { [weak self] in
                 guard let self else { return }
                 if self.isDelivery { self.cancelDelivery() } else { self.hide() }
             }
+            let root = CollectionPanelView(coordinator: self, model: model, targets: targets, preferences: preferences)
+            p.contentView = NSHostingView(rootView: root)
             panel = p
-            return p
-        }()
-        let root = CollectionPanelView(coordinator: self, model: model, targets: targets, preferences: preferences)
-        window.contentView = NSHostingView(rootView: root)
+            window = p
+        }
         resize()
-        if key { window.makeKeyAndOrderFront(nil) }
+        if key {
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+        }
         window.orderFrontRegardless()
     }
 
@@ -229,6 +235,30 @@ private final class CollectionPanel: NSPanel {
     var onCancel: (() -> Void)?
     override var canBecomeKey: Bool { true }
     override func cancelOperation(_ sender: Any?) { onCancel?() }
+
+    /// A `.nonactivatingPanel` in an accessory app must explicitly activate and
+    /// become key when the user clicks into an editable field; otherwise key
+    /// events (including Return) stay with the previously active app.
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown,
+           let hit = contentView?.hitTest(event.locationInWindow),
+           Self.isTextInput(hit) {
+            NSApp.activate(ignoringOtherApps: true)
+            makeKey()
+        }
+        super.sendEvent(event)
+    }
+
+    private static func isTextInput(_ view: NSView) -> Bool {
+        var current: NSView? = view
+        while let candidate = current {
+            if candidate is NSTextField || candidate is NSTextView {
+                return true
+            }
+            current = candidate.superview
+        }
+        return false
+    }
 }
 
 private struct CollectionPanelView: View {

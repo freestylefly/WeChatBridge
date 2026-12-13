@@ -46,6 +46,7 @@ final class SettingsWindowController {
         NSApp.activate(ignoringOtherApps: true)
 
         if let window {
+            if window.isMiniaturized { window.deminiaturize(nil) }
             window.makeKeyAndOrderFront(nil)
             // An external link can change the pane while a control in the old
             // pane still owns focus. Let the next Tab start in this pane.

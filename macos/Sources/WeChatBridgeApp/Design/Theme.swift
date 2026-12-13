@@ -219,6 +219,9 @@ enum Metrics {
     /// to this number, which is not a thing a constant can keep up with.
     static let onboardingWidth: CGFloat = 920
     static let onboardingHeight: CGFloat = 600
+    static let onboardingMinWidth: CGFloat = 780
+    static let onboardingMinHeight: CGFloat = 520
+    static let onboardingDefaultHeight: CGFloat = 680
     /// The art column on the left. The card inside it stops short of the edges
     /// so the aurora reads as a ground rather than as a border.
     static let onboardingArtWidth: CGFloat = 300
