@@ -13,10 +13,20 @@ public enum DisplayName {
     /// APFS allows almost anything except NUL and `/`, but Finder renders a
     /// stored `:` as `/`, which makes a name look like a path it is not.
     private static let forbidden = CharacterSet(charactersIn: "/:\0")
+    private static let invisibleScalars: Set<UInt32> = [
+        0x00AD, // soft hyphen
+        0x200B, // zero width space
+        0x200C, // zero width non-joiner
+        0x200D, // zero width joiner
+        0x2060, // word joiner
+        0xFEFF, // BOM / zero width no-break space
+    ]
 
     public static func sanitize(_ raw: String?, fallbackExtension: String? = nil) -> String {
-        var name = (raw as NSString?)?.lastPathComponent ?? ""
-        name = String(name.unicodeScalars.map { scalar -> Character in
+        var name = ((raw as NSString?)?.lastPathComponent ?? "")
+            .precomposedStringWithCanonicalMapping
+        name = String(name.unicodeScalars.compactMap { scalar -> Character? in
+            if invisibleScalars.contains(scalar.value) { return nil }
             if forbidden.contains(scalar) { return "-" }
             // Control characters (including newlines a host might smuggle in)
             // have no place in a filename shown in a list.

@@ -11,16 +11,18 @@ public enum ObsidianNote {
 
     /// A readable note title for Obsidian. The name captured from WeChat's title
     /// bar wins, matching the 群名 shown in 记录; transcript participants are
-    /// only a fallback when OCR found nothing.
+    /// only a fallback when OCR/AX found nothing. Both paths are canonicalized
+    /// so member-count changes or different speaker orders never split a chat
+    /// across multiple notes.
     public static func title(
         chatName: String?,
         transcript: WeChatNativeArchive.Transcript?,
         archiveName: String
     ) -> String {
-        if let chatName = usable(chatName) {
+        if let chatName = canonicalChatName(chatName) {
             return chatName.hasSuffix("的聊天") ? chatName : "\(chatName)的聊天"
         }
-        let participants = orderedParticipants(in: transcript)
+        let participants = canonicalParticipants(in: transcript)
         switch participants.count {
         case 0:
             break
@@ -45,21 +47,21 @@ public enum ObsidianNote {
         fallbackBody: String? = nil,
         timeZone: TimeZone = .current
     ) -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        let formatter = makeDateFormatter(timeZone: timeZone)
+        let canonicalChat = canonicalChatName(chatName)
+        let uniqueRecords = transcript?.records.map { deduplicateRecords($0, formatter: formatter) }
+        let missingAttachments = transcript?.missingAttachments ?? []
+        let missingKeys = Set(missingAttachments.map { $0.precomposedStringWithCanonicalMapping.lowercased() })
 
         var yaml: [String] = [
             "---",
             "title: \(quoted(title))",
             "source: WeChat",
         ]
-        if let chatName, !chatName.isEmpty { yaml.append("chat: \(quoted(chatName))") }
+        if let canonicalChat, !canonicalChat.isEmpty { yaml.append("chat: \(quoted(canonicalChat))") }
         if let sceneName, !sceneName.isEmpty { yaml.append("scene: \(quoted(sceneName))") }
         yaml.append("exported: \(formatter.string(from: createdAt))")
-        if let count = transcript?.records?.count { yaml.append("messages: \(count)") }
+        if let count = uniqueRecords?.count { yaml.append("messages: \(count)") }
         yaml.append("archive: \(quoted("附件/\(archiveName)"))")
         yaml.append("---")
 
@@ -69,10 +71,18 @@ public enum ObsidianNote {
         lines.append("")
         lines.append("> 来源：微信 · 原始归档：[[附件/\(archiveName)]]")
 
+        if !missingAttachments.isEmpty {
+            lines.append("")
+            lines.append("> [!warning] 以下附件未包含在转发包中（请先在微信中点击下载原文件后再转发）")
+            for name in missingAttachments {
+                lines.append("> - `\(name)`")
+            }
+        }
+
         if let transcript {
             lines.append("")
             lines.append("## 聊天记录")
-            if let records = transcript.records, !records.isEmpty {
+            if let records = uniqueRecords, !records.isEmpty {
                 for record in records {
                     lines.append("")
                     lines.append("**\(record.sender)** · \(formatter.string(from: record.date))")
@@ -81,6 +91,10 @@ public enum ObsidianNote {
                     for attachment in referencedAttachments(in: record.text, available: attachments) {
                         lines.append("")
                         lines.append(attachmentLink(attachment))
+                    }
+                    for missing in Self.missingAttachments(in: record.text, missingKeys: missingKeys, available: attachments) {
+                        lines.append("")
+                        lines.append(missingAttachmentCallout(missing))
                     }
                 }
             } else {
@@ -125,11 +139,7 @@ public enum ObsidianNote {
             .components(separatedBy: "\n")
         guard frontMatter.contains("source: WeChat") else { return .notApplicable }
 
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        let formatter = makeDateFormatter(timeZone: timeZone)
         guard let regex = try? NSRegularExpression(
             pattern: #"(?m)^\*\*(.+?)\*\* · (\d{4}-\d{2}-\d{2} \d{2}:\d{2})$"#
         ) else { return .notApplicable }
@@ -150,14 +160,23 @@ public enum ObsidianNote {
             ))
         }
 
-        let fresh = records.filter {
-            !known.contains(messageKey(
-                sender: $0.sender,
-                stamp: formatter.string(from: $0.date),
-                body: $0.text
-            ))
+        var fresh: [WeChatTranscriptRecord] = []
+        for record in records {
+            let key = messageKey(
+                sender: record.sender,
+                stamp: formatter.string(from: record.date),
+                body: record.text
+            )
+            if known.insert(key).inserted {
+                fresh.append(record)
+            }
         }
         guard !fresh.isEmpty else { return .nothingNew }
+
+        let canonicalChat = canonicalChatName(chatName)
+        let missingKeys = Set(transcript.missingAttachments.map {
+            $0.precomposedStringWithCanonicalMapping.lowercased()
+        })
 
         func upsert(_ name: String, _ line: String) {
             if let index = frontMatter.firstIndex(where: { $0.hasPrefix(name + ":") }) {
@@ -167,9 +186,9 @@ public enum ObsidianNote {
             }
         }
         upsert("exported", "exported: \(formatter.string(from: mergedAt))")
-        upsert("messages", "messages: \(matches.count + fresh.count)")
-        if let chatName, !chatName.isEmpty, !frontMatter.contains(where: { $0.hasPrefix("chat:") }) {
-            frontMatter.append("chat: \(quoted(chatName))")
+        upsert("messages", "messages: \(known.count)")
+        if let canonicalChat, !canonicalChat.isEmpty, !frontMatter.contains(where: { $0.hasPrefix("chat:") }) {
+            frontMatter.append("chat: \(quoted(canonicalChat))")
         }
         if let sceneName, !sceneName.isEmpty, !frontMatter.contains(where: { $0.hasPrefix("scene:") }) {
             frontMatter.append("scene: \(quoted(sceneName))")
@@ -178,17 +197,49 @@ public enum ObsidianNote {
         var result = "---\n" + frontMatter.joined(separator: "\n") + "\n---\n"
         result += markdown[closing.upperBound...].trimmingCharacters(in: CharacterSet(charactersIn: "\n"))
         result += "\n\n> 追加归档：\(attachmentLink(archiveName))（\(formatter.string(from: mergedAt))）\n"
+        if !transcript.missingAttachments.isEmpty {
+            let listed = transcript.missingAttachments.map { "`\($0)`" }.joined(separator: "、")
+            result += "> [!warning] 本次转发缺失附件（请先在微信中点击下载原文件后再转发）：\(listed)\n"
+        }
         for record in fresh {
             result += "\n**\(record.sender)** · \(formatter.string(from: record.date))\n\n\(record.text)\n"
             for attachment in referencedAttachments(in: record.text, available: attachments) {
                 result += "\n\(attachmentLink(attachment))\n"
             }
+            for missing in missingAttachments(in: record.text, missingKeys: missingKeys, available: attachments) {
+                result += "\n\(missingAttachmentCallout(missing))\n"
+            }
         }
         return .merged(result)
     }
 
+    private static func makeDateFormatter(timeZone: TimeZone) -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        return formatter
+    }
+
+    private static func deduplicateRecords(
+        _ records: [WeChatTranscriptRecord],
+        formatter: DateFormatter
+    ) -> [WeChatTranscriptRecord] {
+        var seen = Set<String>()
+        return records.filter { record in
+            let key = messageKey(
+                sender: record.sender,
+                stamp: formatter.string(from: record.date),
+                body: record.text
+            )
+            return seen.insert(key).inserted
+        }
+    }
+
     private static func messageKey(sender: String, stamp: String, body: String) -> String {
         let content = body
+            .precomposedStringWithCanonicalMapping
             .replacingOccurrences(of: "\r\n", with: "\n")
             .components(separatedBy: "\n")
             .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -197,9 +248,27 @@ public enum ObsidianNote {
                     && !$0.hasPrefix("[[")
                     && !$0.hasPrefix("![[")
                     && !$0.hasPrefix("> 追加归档：")
+                    && !$0.hasPrefix("> [!warning]")
             }
             .joined(separator: "\n")
-        return "\(sender.trimmingCharacters(in: .whitespacesAndNewlines))\n\(stamp)\n\(content)"
+        return "\(GroupName.normalizeSender(sender))\n\(stamp)\n\(content)"
+    }
+
+    private static func missingAttachments(
+        in text: String,
+        missingKeys: Set<String>,
+        available: [String: String]
+    ) -> [String] {
+        guard !missingKeys.isEmpty else { return [] }
+        let availableKeys = Set(available.keys.map { $0.precomposedStringWithCanonicalMapping.lowercased() })
+        return WeChatNativeArchive.referencedFileAttachments(in: text).filter { name in
+            let key = name.precomposedStringWithCanonicalMapping.lowercased()
+            return missingKeys.contains(key) && !availableKeys.contains(key)
+        }
+    }
+
+    private static func missingAttachmentCallout(_ name: String) -> String {
+        "> [!warning] 附件 `\(name)` 未打包进转发包，请先在微信中点击下载该文件后再转发。"
     }
 
     private static func referencedAttachments(
@@ -247,19 +316,54 @@ public enum ObsidianNote {
             .replacingOccurrences(of: "\n", with: "\\n") + "\""
     }
 
-    private static func orderedParticipants(in transcript: WeChatNativeArchive.Transcript?) -> [String] {
-        var seen = Set<String>()
-        return (transcript?.records ?? []).compactMap { record in
-            let sender = record.sender.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !sender.isEmpty, seen.insert(sender).inserted else { return nil }
-            return sender
-        }
+    public static func isWeChatNote(_ markdown: String) -> Bool {
+        guard let lines = frontMatterLines(in: markdown) else { return false }
+        return lines.contains("source: WeChat")
     }
 
-    private static func usable(_ value: String?) -> String? {
-        guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else {
-            return nil
+    public static func frontMatterChatName(in markdown: String) -> String? {
+        guard let lines = frontMatterLines(in: markdown),
+              let line = lines.first(where: { $0.hasPrefix("chat:") })
+        else { return nil }
+        var raw = String(line.dropFirst("chat:".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        if raw.hasPrefix("\""), raw.hasSuffix("\""), raw.count >= 2 {
+            raw = String(raw.dropFirst().dropLast())
+                .replacingOccurrences(of: "\\\"", with: "\"")
+                .replacingOccurrences(of: "\\\\", with: "\\")
         }
-        return value
+        return canonicalChatName(raw)
+    }
+
+    private static func frontMatterLines(in markdown: String) -> [String]? {
+        let normalized = markdown
+            .trimmingCharacters(in: CharacterSet(charactersIn: "\u{feff}"))
+            .replacingOccurrences(of: "\r\n", with: "\n")
+        guard normalized.hasPrefix("---\n"),
+              let closing = normalized.range(
+                  of: "\n---",
+                  range: normalized.index(normalized.startIndex, offsetBy: 4)..<normalized.endIndex
+              )
+        else { return nil }
+        return String(normalized[normalized.index(normalized.startIndex, offsetBy: 4)..<closing.lowerBound])
+            .components(separatedBy: "\n")
+    }
+
+    private static func canonicalParticipants(in transcript: WeChatNativeArchive.Transcript?) -> [String] {
+        var byKey: [String: String] = [:]
+        for record in transcript?.records ?? [] {
+            let trimmed = record.sender
+                .precomposedStringWithCanonicalMapping
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let key = GroupName.normalizeSender(trimmed)
+            guard !key.isEmpty, byKey[key] == nil else { continue }
+            byKey[key] = trimmed
+        }
+        return byKey.keys.sorted().compactMap { byKey[$0] }
+    }
+
+    private static func canonicalChatName(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let cleaned = GroupName.canonicalize(value)
+        return cleaned.isEmpty ? nil : cleaned
     }
 }

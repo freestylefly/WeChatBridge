@@ -547,13 +547,59 @@ public struct GroupMemory: Codable, Hashable, Sendable {
 }
 
 public enum GroupName {
+    private static let invisibleScalars: Set<UInt32> = [
+        0x00AD, 0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF,
+    ]
+    private static let badgeRegex = try! NSRegularExpression(
+        pattern: #"(?:\s*(?:[（(]\s*\d{1,5}\+?\s*[)）]|\[\s*(?:\d+\+?\s*条?|免打扰|消息免打扰|置顶)\s*\]|[🔕🔇🔔🔈🔊🔴🆕●•]))+\s*$"#
+    )
+    private static let leadingNoiseRegex = try! NSRegularExpression(
+        pattern: #"^(?:[🔕🔇🔔🔈🔊🔴🆕●•]\s*|\[\s*(?:免打扰|消息免打扰|置顶)\s*\]\s*)+"#
+    )
+    private static let whitespaceRegex = try! NSRegularExpression(pattern: #"[\s\u{3000}]+"#)
+
+    /// Cleans a WeChat group/chat display name for stable display and filenames:
+    /// strips trailing member counts like `(128)` / `（128）`, mute/unread
+    /// badges, invisible formatting characters, and collapses whitespace.
+    public static func canonicalize(_ raw: String) -> String {
+        var text = stripInvisible(raw).precomposedStringWithCanonicalMapping
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return "" }
+
+        text = replaceMatches(of: leadingNoiseRegex, in: text, with: "")
+        text = replaceMatches(of: badgeRegex, in: text, with: "")
+        text = replaceMatches(of: whitespaceRegex, in: text, with: " ")
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     public static func normalize(_ raw: String) -> String {
-        raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+        canonicalize(raw)
+            .folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current)
     }
 
     public static func normalizeSender(_ raw: String) -> String {
-        normalize(raw)
+        let cleaned = replaceMatches(
+            of: whitespaceRegex,
+            in: stripInvisible(raw).precomposedStringWithCanonicalMapping,
+            with: " "
+        ).trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.folding(
+            options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
+            locale: .current
+        )
+    }
+
+    private static func stripInvisible(_ value: String) -> String {
+        String(value.unicodeScalars.filter { !invisibleScalars.contains($0.value) })
+    }
+
+    private static func replaceMatches(
+        of regex: NSRegularExpression,
+        in text: String,
+        with replacement: String
+    ) -> String {
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        return regex.stringByReplacingMatches(in: text, range: range, withTemplate: replacement)
     }
 }
 
@@ -568,29 +614,61 @@ public enum GroupTitleParser {
         }
     }
 
+    private static let memberCountRegex = try! NSRegularExpression(
+        pattern: #"[（(]\s*(\d{1,5})\s*[)）](?:\s*[🔕🔇🔔🔈🔊🔴🆕●•])*\s*$"#
+    )
+    private static let timestampOrCountRegex = try! NSRegularExpression(
+        pattern: #"^(?:\d{1,2}:\d{2}|\d{4}[-/年]\d{1,2}[-/月]\d{1,2}日?|\d+\+?)$"#
+    )
+    private static let ignoredChromeNames: Set<String> = [
+        "微信", "wechat", "搜索", "search", "聊天", "通讯录", "收藏",
+        "朋友圈", "视频号", "看一看", "搜一搜", "小程序", "聊天信息",
+        "更多", "置顶", "关闭", "最小化", "最大化", "全屏", "昨天", "今天",
+        "消息", "联系人", "文件", "语音通话", "视频通话", "发起群聊",
+    ]
+
+    /// Parses and cleans a single title candidate (from Accessibility or OCR).
+    public static func parseTitleText(_ raw: String, memberCount: Int? = nil) -> Title? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        var extractedCount = memberCount
+        let range = NSRange(trimmed.startIndex..<trimmed.endIndex, in: trimmed)
+        if let match = memberCountRegex.firstMatch(in: trimmed, range: range),
+           let numberRange = Range(match.range(at: 1), in: trimmed),
+           let count = Int(trimmed[numberRange]) {
+            extractedCount = extractedCount ?? count
+        }
+
+        let cleaned = GroupName.canonicalize(trimmed)
+        guard !cleaned.isEmpty, !isChromeNoise(cleaned) else { return nil }
+        return Title(name: cleaned, memberCount: extractedCount)
+    }
+
     public static func parse(_ lines: [String]) -> Title? {
-        let candidates = lines.map {
-            $0.trimmingCharacters(in: .whitespacesAndNewlines)
-        }.filter { !$0.isEmpty }
+        let parsed = lines.compactMap { parseTitleText($0) }
+        guard !parsed.isEmpty else { return nil }
 
         // A group title usually carries a member count. Prefer that over
         // unrelated chrome OCR'd from elsewhere in the same title strip.
-        for line in candidates {
-            let range = NSRange(line.startIndex..<line.endIndex, in: line)
-            if let match = try? NSRegularExpression(pattern: #"[（(]\s*(\d{1,5})\s*[)）]\s*$"#)
-                .firstMatch(in: line, range: range),
-               let full = Range(match.range(at: 0), in: line),
-               let numberRange = Range(match.range(at: 1), in: line),
-               let count = Int(line[numberRange]) {
-                let name = String(line[..<full.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
-                if !name.isEmpty { return Title(name: name, memberCount: count) }
-            }
+        if let withCount = parsed.first(where: { $0.memberCount != nil }) {
+            return withCount
         }
-        var best: String?
-        for line in candidates where best == nil || line.count > best!.count {
-            best = line
+        var best: Title?
+        for candidate in parsed where best == nil || candidate.name.count > best!.name.count {
+            best = candidate
         }
-        return best.map { Title(name: $0, memberCount: nil) }
+        return best
+    }
+
+    private static func isChromeNoise(_ cleaned: String) -> Bool {
+        let lowered = cleaned.folding(
+            options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
+            locale: .current
+        )
+        if ignoredChromeNames.contains(lowered) { return true }
+        let range = NSRange(cleaned.startIndex..<cleaned.endIndex, in: cleaned)
+        return timestampOrCountRegex.firstMatch(in: cleaned, range: range) != nil
     }
 }
 

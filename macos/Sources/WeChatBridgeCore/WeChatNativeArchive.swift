@@ -10,19 +10,158 @@ public enum WeChatNativeArchive {
         public let path: String
         public let body: String
         public let records: [WeChatTranscriptRecord]?
+        public let missingAttachments: [String]
         public var start: Date? { records?.map(\.date).min() }
         public var end: Date? { records?.map(\.date).max() }
+
+        public init(
+            path: String,
+            body: String,
+            records: [WeChatTranscriptRecord]?,
+            missingAttachments: [String] = []
+        ) {
+            self.path = path
+            self.body = body
+            self.records = records
+            self.missingAttachments = missingAttachments
+        }
+    }
+
+    private static let fileTagRegex = try! NSRegularExpression(
+        pattern: #"(?i)\[(?:文件|file)\]\s*([^\r\n]+?\.[A-Za-z0-9]{1,10})(?=$|[\s,，。;；\)）\]】"'`])"#
+    )
+    private static let xmlTitleRegex = try! NSRegularExpression(
+        pattern: #"(?is)<title>\s*(?:<!\[CDATA\[)?\s*([^<\r\n]+?)\s*(?:\]\]>)?\s*</title>"#
+    )
+    private static let inlineDocumentRegex = try! NSRegularExpression(
+        pattern: #"(?i)(?:^|[\s:：,，;；(（\[【])((?:[A-Za-z0-9_\-\.]+/)?[^\s/\\:*?"<>|\r\n]+?\.(?:pdf|docx?|xlsx?|pptx?|zip|rar|7z|csv|pages|numbers|key|epub))(?=$|[\s,，。;；)）\]】"'`])"#
+    )
+    private static let documentExtensions: Set<String> = [
+        "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
+        "zip", "rar", "7z", "csv", "pages", "numbers", "key", "epub", "txt", "md",
+    ]
+
+    /// Extracts file/PDF attachment names mentioned in a WeChat transcript
+    /// (`[文件] xxx.pdf`, `<title>xxx.pdf</title>`, or inline document paths),
+    /// deduplicated in first-seen order.
+    public static func referencedFileAttachments(in text: String) -> [String] {
+        let normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
+        let fullRange = NSRange(normalized.startIndex..<normalized.endIndex, in: normalized)
+        var seen = Set<String>()
+        var result: [String] = []
+
+        func record(_ raw: String) {
+            let trimmed = raw
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .precomposedStringWithCanonicalMapping
+            guard !trimmed.isEmpty else { return }
+            let basename = (trimmed as NSString).lastPathComponent
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !basename.isEmpty, !(basename as NSString).pathExtension.isEmpty else { return }
+            let key = basename.lowercased()
+            if seen.insert(key).inserted {
+                result.append(basename)
+            }
+        }
+
+        for match in fileTagRegex.matches(in: normalized, range: fullRange) {
+            guard let range = Range(match.range(at: 1), in: normalized) else { continue }
+            record(String(normalized[range]))
+        }
+
+        for match in xmlTitleRegex.matches(in: normalized, range: fullRange) {
+            guard let range = Range(match.range(at: 1), in: normalized) else { continue }
+            let candidate = String(normalized[range]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let ext = (candidate as NSString).pathExtension.lowercased()
+            if documentExtensions.contains(ext) {
+                record(candidate)
+            }
+        }
+
+        for line in normalized.components(separatedBy: "\n") {
+            let loweredLine = line.lowercased()
+            if loweredLine.contains("http://") || loweredLine.contains("https://") || loweredLine.contains("www.") {
+                continue
+            }
+            let lineRange = NSRange(line.startIndex..<line.endIndex, in: line)
+            for match in inlineDocumentRegex.matches(in: line, range: lineRange) {
+                guard let range = Range(match.range(at: 1), in: line) else { continue }
+                record(String(line[range]))
+            }
+        }
+
+        return result
+    }
+
+    /// Returns file/PDF attachments referenced in `text` that are not present
+    /// among `archiveEntryNames`.
+    public static func missingAttachments(
+        in text: String,
+        archiveEntryNames: [String]
+    ) -> [String] {
+        let referenced = referencedFileAttachments(in: text)
+        guard !referenced.isEmpty else { return [] }
+
+        var available = Set<String>()
+        for entry in archiveEntryNames {
+            let normalized = entry.precomposedStringWithCanonicalMapping.lowercased()
+            available.insert(normalized)
+            let basename = (entry as NSString).lastPathComponent
+                .precomposedStringWithCanonicalMapping.lowercased()
+            available.insert(basename)
+            let sanitized = DisplayName.sanitize((entry as NSString).lastPathComponent)
+                .precomposedStringWithCanonicalMapping.lowercased()
+            available.insert(sanitized)
+        }
+
+        return referenced.filter { name in
+            let lowered = name.precomposedStringWithCanonicalMapping.lowercased()
+            let sanitized = DisplayName.sanitize(name).precomposedStringWithCanonicalMapping.lowercased()
+            return !available.contains(lowered) && !available.contains(sanitized)
+        }
+    }
+
+    /// Convenience helper for scanning a batch of archive URLs for missing
+    /// file/PDF attachments, deduplicated in first-seen order.
+    public static func missingAttachments(in urls: [URL]) -> [String] {
+        var seen = Set<String>()
+        var missing: [String] = []
+        for url in urls where url.pathExtension.lowercased() == "zip" {
+            guard let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+                  let transcript = try? transcript(data)
+            else { continue }
+            for name in transcript.missingAttachments {
+                let key = name.precomposedStringWithCanonicalMapping.lowercased()
+                if seen.insert(key).inserted {
+                    missing.append(name)
+                }
+            }
+        }
+        return missing
     }
 
     /// Metadata is optional. A new text format can still be named and merged,
     /// and its original bytes remain available alongside the combined text.
     public static func transcript(_ data: Data, checkCancellation: () throws -> Void = {}) throws -> Transcript? {
+        let entries = try directory(data)
+        let presentFiles = entries
+            .filter { !$0.name.hasSuffix("/") && $0.expanded > 0 }
+            .map(\.name)
+
         var candidates: [Transcript] = []
-        for entry in try directory(data) where entry.name.lowercased().hasSuffix(".txt") && entry.expanded <= 16_777_216 {
+        for entry in entries where entry.name.lowercased().hasSuffix(".txt") && entry.expanded <= 16_777_216 {
             try checkCancellation()
             let body = try read(entry, from: data, collect: true, checkCancellation: checkCancellation)
             guard let text = String(data: body, encoding: .utf8) else { continue }
-            candidates.append(Transcript(path: entry.name, body: text, records: try? WeChatTranscriptRecord.parse(text)))
+            let records = try? WeChatTranscriptRecord.parse(text)
+            let otherEntries = presentFiles.filter { $0 != entry.name }
+            let missing = missingAttachments(in: text, archiveEntryNames: otherEntries)
+            candidates.append(Transcript(
+                path: entry.name,
+                body: text,
+                records: records,
+                missingAttachments: missing
+            ))
         }
         if let native = candidates.first(where: { ($0.path as NSString).lastPathComponent == "聊天记录.txt" }) { return native }
         return candidates.max { ($0.records?.count ?? 0) < ($1.records?.count ?? 0) }

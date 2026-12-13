@@ -207,6 +207,12 @@ final class CollectionCoordinator: ObservableObject {
                     } else if !FilePasteboard.write(urls) { throw CocoaError(.fileWriteUnknown) }
                     self.model.recordDelivery(urls: urls, action: .clipboard)
                     self.complete(id, succeeded: true, target: copied ? L10n.text("剪贴板") : L10n.text("文件夹"), detail: copied ? L10n.text("已复制文件") : L10n.text("已保存到文件夹"))
+                    let missingAttachments = await Task.detached(priority: .utility) {
+                        WeChatNativeArchive.missingAttachments(in: urls)
+                    }.value
+                    if let warning = DeliveryNotifier.missingAttachmentsSummary(missingAttachments) {
+                        self.runner.notify(warning)
+                    }
                 } catch {
                     self.complete(id, succeeded: false, target: copied ? L10n.text("剪贴板") : L10n.text("文件夹"), detail: error.localizedDescription)
                 }

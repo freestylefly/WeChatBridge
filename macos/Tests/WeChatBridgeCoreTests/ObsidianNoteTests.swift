@@ -24,10 +24,10 @@ final class ObsidianNoteTests: XCTestCase {
                 transcript: transcript,
                 archiveName: "Zip归档.zip"
             ),
-            "项目群 (8)的聊天"
+            "项目群的聊天"
         )
         let note = ObsidianNote.render(
-            title: "项目群 (8)的聊天",
+            title: "项目群的聊天",
             chatName: "项目群 (8)",
             sceneName: "项目周会",
             createdAt: Date(timeIntervalSince1970: 0),
@@ -36,8 +36,8 @@ final class ObsidianNoteTests: XCTestCase {
             timeZone: TimeZone(secondsFromGMT: 0)!
         )
 
-        XCTAssertTrue(note.contains("title: \"项目群 (8)的聊天\""))
-        XCTAssertTrue(note.contains("chat: \"项目群 (8)\""))
+        XCTAssertTrue(note.contains("title: \"项目群的聊天\""))
+        XCTAssertTrue(note.contains("chat: \"项目群\""))
         XCTAssertTrue(note.contains("scene: \"项目周会\""))
         XCTAssertTrue(note.contains("archive: \"附件/项目群.zip\""))
         XCTAssertTrue(note.contains("[[附件/项目群.zip]]"))
@@ -256,6 +256,125 @@ final class ObsidianNoteTests: XCTestCase {
                 timeZone: zone
             ),
             .notApplicable
+        )
+    }
+
+    func testCanonicalizesChatNameAndSortsParticipantsDeterministically() throws {
+        let zone = TimeZone(secondsFromGMT: 0)!
+        let bodyAB = "·甲\n2026年9月20日 09:10\n你好\n\n·乙\n2026年9月20日 09:11\n收到\n"
+        let bodyBA = "·乙\n2026年9月20日 09:12\n继续\n\n·甲\n2026年9月20日 09:13\n好的\n"
+        let transcriptAB = WeChatNativeArchive.Transcript(
+            path: "聊天记录.txt",
+            body: bodyAB,
+            records: try WeChatTranscriptRecord.parse(bodyAB, timeZone: zone)
+        )
+        let transcriptBA = WeChatNativeArchive.Transcript(
+            path: "聊天记录.txt",
+            body: bodyBA,
+            records: try WeChatTranscriptRecord.parse(bodyBA, timeZone: zone)
+        )
+
+        for variant in ["项目群 (8)", "项目群（128）", "项目群  🔕", "项目群 (42) 🔇", "项目群 [3条]"] {
+            XCTAssertEqual(
+                ObsidianNote.title(chatName: variant, transcript: transcriptAB, archiveName: "a.zip"),
+                "项目群的聊天"
+            )
+        }
+
+        XCTAssertEqual(
+            ObsidianNote.title(chatName: nil, transcript: transcriptAB, archiveName: "a.zip"),
+            ObsidianNote.title(chatName: nil, transcript: transcriptBA, archiveName: "b.zip")
+        )
+    }
+
+    func testDeduplicatesIntraBatchAndPreservesDedupAcrossMissingAttachmentWarnings() throws {
+        let zone = TimeZone(secondsFromGMT: 0)!
+        let body = """
+        ·甲
+        2026年9月20日 09:10
+        [文件] 2026年度报告.pdf
+
+        ·甲
+        2026年9月20日 09:10
+        [文件] 2026年度报告.pdf
+        """
+        let transcript = WeChatNativeArchive.Transcript(
+            path: "聊天记录.txt",
+            body: body,
+            records: try WeChatTranscriptRecord.parse(body, timeZone: zone),
+            missingAttachments: ["2026年度报告.pdf"]
+        )
+
+        let note = ObsidianNote.render(
+            title: "项目群的聊天",
+            chatName: "项目群 (12)",
+            sceneName: nil,
+            createdAt: Date(timeIntervalSince1970: 0),
+            transcript: transcript,
+            archiveName: "a.zip",
+            timeZone: zone
+        )
+        XCTAssertTrue(note.contains("messages: 1"))
+        XCTAssertTrue(note.contains("以下附件未包含在转发包中"))
+        XCTAssertTrue(note.contains("`2026年度报告.pdf`"))
+        XCTAssertTrue(note.contains("请先在微信中点击下载该文件后再转发"))
+
+        XCTAssertEqual(
+            ObsidianNote.merge(
+                existingMarkdown: note,
+                transcript: transcript,
+                archiveName: "b.zip",
+                chatName: "项目群 (13)",
+                sceneName: nil,
+                mergedAt: Date(timeIntervalSince1970: 60),
+                timeZone: zone
+            ),
+            .nothingNew
+        )
+
+        let nextBody = """
+        ·甲
+        2026年9月20日 09:10
+        [文件] 2026年度报告.pdf
+
+        ·乙
+        2026年9月20日 09:15
+        [文件] 补充协议.pdf
+
+        ·乙
+        2026年9月20日 09:15
+        [文件] 补充协议.pdf
+        """
+        let nextTranscript = WeChatNativeArchive.Transcript(
+            path: "聊天记录.txt",
+            body: nextBody,
+            records: try WeChatTranscriptRecord.parse(nextBody, timeZone: zone),
+            missingAttachments: ["2026年度报告.pdf", "补充协议.pdf"]
+        )
+        guard case .merged(let merged) = ObsidianNote.merge(
+            existingMarkdown: note,
+            transcript: nextTranscript,
+            archiveName: "c.zip",
+            chatName: "项目群 (13)",
+            sceneName: nil,
+            mergedAt: Date(timeIntervalSince1970: 120),
+            timeZone: zone
+        ) else { return XCTFail("应只追加一条新消息并附带缺失附件提示") }
+
+        XCTAssertTrue(merged.contains("messages: 2"))
+        XCTAssertEqual(merged.components(separatedBy: "**乙** · 2026-09-20 09:15").count - 1, 1)
+        XCTAssertTrue(merged.contains("补充协议.pdf"))
+        XCTAssertEqual(
+            ObsidianNote.merge(
+                existingMarkdown: merged,
+                transcript: nextTranscript,
+                archiveName: "d.zip",
+                chatName: "项目群",
+                sceneName: nil,
+                mergedAt: Date(timeIntervalSince1970: 180),
+                timeZone: zone
+            ),
+            .nothingNew
         )
     }
 }

@@ -64,9 +64,14 @@ final class DeliveryNotifier: NSObject, UNUserNotificationCenterDelegate {
 
     /// The folder delivery's notice: `folderName` lands in the title, `notes`
     /// come back when 「在访达中显示」 is clicked.
-    func notify(savedTo folderName: String, revealing notes: [URL]) async {
+    func notify(
+        savedTo folderName: String,
+        revealing notes: [URL],
+        missingAttachments: [String] = []
+    ) async {
         await add(
             title: L10n.format("已保存到 %@", folderName),
+            body: Self.missingAttachmentsSummary(missingAttachments),
             category: Self.folderCategoryIdentifier,
             userInfo: Self.userInfo(forRevealing: notes)
         )
@@ -79,7 +84,11 @@ final class DeliveryNotifier: NSObject, UNUserNotificationCenterDelegate {
     /// obsidian URL to open, and a notification whose button does nothing is
     /// worse than silence, so such a delivery stays quiet — the old auto-open
     /// skipped those notes the same way.
-    func notify(savedToVault vaultPath: String, notes: [URL]) async {
+    func notify(
+        savedToVault vaultPath: String,
+        notes: [URL],
+        missingAttachments: [String] = []
+    ) async {
         let vault = URL(fileURLWithPath: vaultPath, isDirectory: true).standardizedFileURL
         let prefix = vault.path.hasSuffix("/") ? vault.path : vault.path + "/"
         let files = notes.compactMap { note -> String? in
@@ -90,6 +99,7 @@ final class DeliveryNotifier: NSObject, UNUserNotificationCenterDelegate {
         guard !files.isEmpty else { return }
         await add(
             title: L10n.format("已保存到 %@", vault.lastPathComponent),
+            body: Self.missingAttachmentsSummary(missingAttachments),
             category: Self.obsidianCategoryIdentifier,
             userInfo: Self.userInfo(forOpeningIn: vault.lastPathComponent, files: files)
         )
@@ -112,6 +122,22 @@ final class DeliveryNotifier: NSObject, UNUserNotificationCenterDelegate {
         )
     }
 
+    /// Human-readable warning shown in both the system notification body and
+    /// toast when the forwarded WeChat ZIP omitted undownloaded PDF/file
+    /// attachments.
+    nonisolated static func missingAttachmentsSummary(_ missingAttachments: [String]) -> String? {
+        let cleaned = missingAttachments
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard !cleaned.isEmpty else { return nil }
+        if cleaned.count == 1 {
+            return L10n.format("未包含附件「%@」，请先在微信中点击下载原文件后再转发。", cleaned[0])
+        }
+        let preview = cleaned.prefix(2).joined(separator: "、")
+        let display = cleaned.count > 2 ? L10n.format("%@ 等", preview) : preview
+        return L10n.format("有 %d 个附件未包含在转发包中（%@），请先在微信中点击下载原文件后再转发。", cleaned.count, display)
+    }
+
     // MARK: - Adding a notice
 
     /// Asking for permission here — not at launch — means the prompt appears
@@ -125,7 +151,12 @@ final class DeliveryNotifier: NSObject, UNUserNotificationCenterDelegate {
     /// which holds the delivery queue behind it — harmless, because the modal
     /// prompt has the user's attention anyway, and it never appears again once
     /// answered.
-    private func add(title: String, category: String, userInfo: [AnyHashable: Any]) async {
+    private func add(
+        title: String,
+        body: String? = nil,
+        category: String,
+        userInfo: [AnyHashable: Any]
+    ) async {
         configure()
 
         let center = self.center
@@ -136,6 +167,9 @@ final class DeliveryNotifier: NSObject, UNUserNotificationCenterDelegate {
         // an "it worked" banner, not an alarm; its visual presence is the
         // whole message.
         content.title = title
+        if let body, !body.isEmpty {
+            content.body = body
+        }
         content.categoryIdentifier = category
         content.userInfo = userInfo
         try? await center.add(

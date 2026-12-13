@@ -264,6 +264,16 @@ final class SceneTests: XCTestCase {
             GroupTitleParser.parse(["微信", "华东客户群 (128)", "搜索"])?.name,
             "华东客户群"
         )
+        XCTAssertEqual(
+            GroupTitleParser.parse(["微信", "搜索", "14:30", "项目沟通群（42） 🔕"])?.name,
+            "项目沟通群"
+        )
+        XCTAssertEqual(
+            GroupTitleParser.parseTitleText("产品讨论群 (15) 🔇")?.memberCount,
+            15
+        )
+        XCTAssertNil(GroupTitleParser.parse(["微信", "搜索", "聊天信息", "14:30", "99+"]))
+        XCTAssertEqual(GroupName.normalize("项目群 (8)"), GroupName.normalize("项目群（12） 🔕"))
     }
 
     func testDefaultSceneRequiresExplicitSelection() {

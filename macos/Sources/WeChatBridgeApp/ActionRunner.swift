@@ -306,7 +306,7 @@ final class ActionRunner {
         }
 
         do {
-            let notes = try KnowledgeDelivery.deliver(
+            let result = try KnowledgeDelivery.deliverWithResult(
                 urls: arrival.urls,
                 vaultPath: vaultPath,
                 subfolder: preferences.obsidianSubfolder,
@@ -315,7 +315,14 @@ final class ActionRunner {
             )
             model.recordDelivery(urls: arrival.urls, action: .obsidian)
             sceneCoordinator.advance(context)
-            await notifier.notify(savedToVault: vaultPath, notes: notes)
+            await notifier.notify(
+                savedToVault: vaultPath,
+                notes: result.notes,
+                missingAttachments: result.missingAttachments
+            )
+            if let warning = DeliveryNotifier.missingAttachmentsSummary(result.missingAttachments) {
+                toast.show(warning, symbol: "exclamationmark.triangle.fill", tone: .warning)
+            }
         } catch {
             fallBack(
                 arrival,
@@ -336,7 +343,7 @@ final class ActionRunner {
         context: SceneCoordinator.Selection
     ) async {
         do {
-            let notes = try KnowledgeDelivery.deliver(
+            let result = try KnowledgeDelivery.deliverWithResult(
                 urls: arrival.urls,
                 folderPath: preferences.folderDeliveryPath,
                 subfolder: preferences.folderDeliverySubfolder,
@@ -349,7 +356,14 @@ final class ActionRunner {
                 fileURLWithPath: preferences.folderDeliveryPath,
                 isDirectory: true
             )
-            await notifier.notify(savedTo: folder.lastPathComponent, revealing: notes)
+            await notifier.notify(
+                savedTo: folder.lastPathComponent,
+                revealing: result.notes,
+                missingAttachments: result.missingAttachments
+            )
+            if let warning = DeliveryNotifier.missingAttachmentsSummary(result.missingAttachments) {
+                toast.show(warning, symbol: "exclamationmark.triangle.fill", tone: .warning)
+            }
         } catch {
             fallBack(
                 arrival,
@@ -529,6 +543,9 @@ final class ActionRunner {
             )
             sceneCoordinator.advance(context)
             let missing = missingSkills(for: context.scene, bundleIdentifier: bundleIdentifier)
+            let missingAttachments = context.insights.missingAttachments.isEmpty
+                ? WeChatNativeArchive.missingAttachments(in: arrival.urls)
+                : context.insights.missingAttachments
             if !missing.isEmpty {
                 let names = missing.joined(separator: "、")
                 toast.show(
@@ -539,6 +556,8 @@ final class ActionRunner {
                         self?.openSkills?()
                     }
                 )
+            } else if let warning = DeliveryNotifier.missingAttachmentsSummary(missingAttachments) {
+                toast.show(warning, symbol: "exclamationmark.triangle.fill", tone: .warning)
             }
             // No confirmation: the user is looking at the target app with their
             // files already pasted into it. Telling them it worked is a capsule

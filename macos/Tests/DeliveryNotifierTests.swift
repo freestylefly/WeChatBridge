@@ -100,14 +100,58 @@ final class DeliveryNotifierTests: XCTestCase {
         XCTAssertNotEqual(DeliveryNotifier.folderCategoryIdentifier, DeliveryNotifier.obsidianCategoryIdentifier)
         XCTAssertNotEqual(DeliveryNotifier.revealActionIdentifier, DeliveryNotifier.openNoteActionIdentifier)
     }
+
+    func testMissingAttachmentsSummaryFormatsSingleAndMultipleFiles() {
+        XCTAssertNil(DeliveryNotifier.missingAttachmentsSummary([]))
+        XCTAssertNil(DeliveryNotifier.missingAttachmentsSummary(["   "]))
+
+        let single = DeliveryNotifier.missingAttachmentsSummary(["年度报告.pdf"])
+        XCTAssertTrue(single?.contains("年度报告.pdf") == true)
+
+        let multiple = DeliveryNotifier.missingAttachmentsSummary(["a.pdf", "b.pdf", "c.pdf"])
+        XCTAssertTrue(multiple?.contains("3") == true)
+        XCTAssertTrue(multiple?.contains("a.pdf") == true)
+        XCTAssertTrue(multiple?.contains("b.pdf") == true)
+    }
+
+    @MainActor
+    func testNotifyIncludesMissingAttachmentWarningInNotificationBody() async {
+        let center = TestNotificationCenter(authorized: true)
+        let notifier = DeliveryNotifier(center: center)
+        let note = URL(fileURLWithPath: "/tmp/Vault/微信流/法务群的聊天.md")
+
+        await notifier.notify(
+            savedToVault: "/tmp/Vault",
+            notes: [note],
+            missingAttachments: ["未下载合同.pdf"]
+        )
+        await notifier.notify(
+            savedTo: "Notes",
+            revealing: [note],
+            missingAttachments: []
+        )
+
+        XCTAssertEqual(center.addedRequests.count, 2)
+        XCTAssertTrue(center.addedRequests[0].content.body.contains("未下载合同.pdf"))
+        XCTAssertTrue(center.addedRequests[1].content.body.isEmpty)
+    }
 }
 
 private final class TestNotificationCenter: DeliveryNotificationCenter {
     weak var delegate: UNUserNotificationCenterDelegate?
     private(set) var categories = Set<UNNotificationCategory>()
     private(set) var registrationCount = 0
-    func requestAuthorization(options: UNAuthorizationOptions) async throws -> Bool { false }
-    func add(_ request: UNNotificationRequest) async throws {}
+    private(set) var addedRequests: [UNNotificationRequest] = []
+    private let authorized: Bool
+
+    init(authorized: Bool = false) {
+        self.authorized = authorized
+    }
+
+    func requestAuthorization(options: UNAuthorizationOptions) async throws -> Bool { authorized }
+    func add(_ request: UNNotificationRequest) async throws {
+        addedRequests.append(request)
+    }
     func setNotificationCategories(_ categories: Set<UNNotificationCategory>) {
         self.categories = categories
         registrationCount += 1
