@@ -62,6 +62,20 @@ public sealed record DeliveryEnvironment
     /// </summary>
     public Func<nint, bool>? FocusTextInput { get; init; }
 
+    /// <summary>
+    /// Optional readiness probe for foreground settle: returns true once the
+    /// target window's message loop responds (e.g. <c>SendMessageTimeout(WM_NULL, 30ms)</c>).
+    /// When wired, replaces blind <see cref="DeliveryEngine.ForegroundSettle"/> sleep.
+    /// </summary>
+    public Func<nint, bool>? IsWindowResponsive { get; init; }
+
+    /// <summary>
+    /// Optional readiness probe for focus settle: returns true once keyboard
+    /// focus is confirmed inside an editable composer of the target window.
+    /// When wired, replaces blind <see cref="DeliveryEngine.FocusSettle"/> sleep.
+    /// </summary>
+    public Func<nint, bool>? IsComposerFocused { get; init; }
+
     /// <summary>This process's id — the "not ours" marker for AUMID targets with no known pid.</summary>
     public Func<uint> ThisProcessId { get; init; } = () => (uint)Environment.ProcessId;
 
@@ -105,5 +119,7 @@ public sealed record DeliveryEnvironment
         SendCtrlV = Win32.SendCtrlV,
         SendCtrlKey = Win32.SendCtrlKey,
         FocusTextInput = Win32.FocusTextInput,
+        IsWindowResponsive = hwnd => Win32.IsWindowResponsive(hwnd, 30),
+        IsComposerFocused = hwnd => Win32.GetFocusedChildWindow(hwnd) != 0,
     };
 }

@@ -24,6 +24,8 @@ public sealed class SharePipeServer : IDisposable
 {
     public const string DefaultPipeName = SharePipeTransport.DefaultPipeName;
     public const string ShareTargetExecutableName = "WeChatBridge.ShareTarget.exe";
+    /// <summary>Upper bound on waiting for WeChat's chat title snapshot before committing.</summary>
+    public static readonly TimeSpan TitleWaitTimeout = TimeSpan.FromMilliseconds(50);
     private const string CompatShimModuleName = "TransferTargetShim.dll";
 
     private static readonly HashSet<string> ShimHostImages = new(StringComparer.OrdinalIgnoreCase)
@@ -327,7 +329,7 @@ public sealed class SharePipeServer : IDisposable
             await receiptChoice;
             var (intent, initialOutcome) = ResolveForward(action, answer);
             string? chatName = null;
-            try { chatName = (await titleSnapshot.WaitAsync(TimeSpan.FromSeconds(3)))?.Name; } catch { }
+            try { chatName = (await titleSnapshot.WaitAsync(TitleWaitTimeout))?.Name; } catch { }
 
             var committed = await InboxWriter.CommitAsync(
                 _paths, staged, intent, initialOutcome, chatName: chatName);

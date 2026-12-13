@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -6,32 +7,109 @@ namespace WeChatBridge.Windows.Services;
 
 /// <summary>
 /// Focuses the chat composer inside Electron / Chromium / native target windows
-/// via native COM UI Automation 3 (<c>CUIAutomation8</c> + <c>ControlViewWalker</c>)
-/// before <c>Ctrl+V</c> is sent — the Windows counterpart to macOS's
-/// <c>AutoPaste.focusTextInput</c>.
+/// via native COM UI Automation 3 (<c>CUIAutomation8</c>).
 ///
-/// Uses <c>ControlViewWalker</c> BFS (bounded by node count, depth, and time)
-/// instead of <c>FindAll(TreeScope_Descendants)</c> because Electron/Chromium
-/// top-level windows frequently return 0 results from <c>FindAll</c> while
-/// exposing the full <c>Document → Group → Edit</c> subtree to tree walking.
+/// Three-tier fast path:
+/// 1. 0 ms focused-element check: queries <c>GetFocusedElement()</c>; if keyboard
+///    focus already rests on an editable composer belonging to the target process
+///    (WorkBuddy <c>Edit</c>, Antigravity <c>ComboBox "Message input"</c>, Doubao
+///    ProseMirror/tiptap <c>Group</c>, or contenteditable <c>Document</c>), returns
+///    immediately without touching the UIA tree or mouse.
+/// 2. &lt;2 ms relative-coordinate cache: keyed by <c>(hwnd, width, height)</c>;
+///    validates foreground + <c>WindowFromPoint</c> PID guard before clicking and
+///    confirms focus landed on an editable composer, invalidating on miss.
+/// 3. Bounded <c>ControlViewWalker</c> BFS: only on first delivery or after window
+///    resize; no blind <c>Thread.Sleep</c>.
 /// </summary>
 internal static class UiaComposerFocus
 {
     private const int UiaBoundingRectanglePropertyId = 30001;
+    private const int UiaProcessIdPropertyId = 30002;
     private const int UiaControlTypePropertyId = 30003;
+    private const int UiaNamePropertyId = 30005;
     private const int UiaHasKeyboardFocusPropertyId = 30008;
     private const int UiaIsKeyboardFocusablePropertyId = 30009;
     private const int UiaIsEnabledPropertyId = 30010;
+    private const int UiaClassNamePropertyId = 30012;
     private const int UiaIsOffscreenPropertyId = 30022;
+    private const int UiaIsTextPatternAvailablePropertyId = 30040;
+    private const int UiaIsValuePatternAvailablePropertyId = 30043;
     private const int UiaValueIsReadOnlyPropertyId = 30046;
-    private const int UiaEditControlTypeId = 50004;
+
+    internal const int UiaComboBoxControlTypeId = 50003;
+    internal const int UiaEditControlTypeId = 50004;
+    internal const int UiaGroupControlTypeId = 50026;
+    internal const int UiaDocumentControlTypeId = 50030;
 
     private const int MaxWalkNodes = 500;
     private const int MaxWalkDepth = 22;
     private const long MaxWalkMs = 1500;
 
+    private const int ColdProbeMaxNodes = 300;
+    private const long ColdProbeMaxMs = 40;
+
     private static readonly Guid ClsidCuiAutomation8 = new("E22AD333-B25F-460C-83D0-0581107395C9");
     private static readonly Guid ClsidCuiAutomation = new("FF48DBA4-60EF-4201-AA87-54103EEF594E");
+
+    private static readonly string[] RichEditorClassHints =
+    [
+        "ProseMirror",
+        "tiptap",
+        "ql-editor",
+        "DraftEditor",
+        "slate",
+        "lexical",
+        "contenteditable",
+        "composer",
+        "chat-input",
+        "cursor-text",
+    ];
+
+    private static readonly ComposerPointCache SharedCache = new();
+
+    internal sealed class ComposerPointCache
+    {
+        private readonly record struct Entry(int WindowWidth, int WindowHeight, int RelX, int RelY);
+        private readonly ConcurrentDictionary<nint, Entry> _entries = new();
+
+        public void Set(nint hwnd, int winLeft, int winTop, int winWidth, int winHeight, int clickX, int clickY)
+        {
+            if (hwnd == 0 || winWidth <= 0 || winHeight <= 0)
+                return;
+            var relX = clickX - winLeft;
+            var relY = clickY - winTop;
+            if (relX <= 0 || relX >= winWidth || relY <= 0 || relY >= winHeight)
+                return;
+            _entries[hwnd] = new Entry(winWidth, winHeight, relX, relY);
+        }
+
+        public bool TryGetScreenPoint(
+            nint hwnd,
+            int winLeft,
+            int winTop,
+            int winWidth,
+            int winHeight,
+            out int x,
+            out int y)
+        {
+            x = y = 0;
+            if (hwnd == 0 || winWidth <= 0 || winHeight <= 0)
+                return false;
+            if (!_entries.TryGetValue(hwnd, out var entry))
+                return false;
+            if (entry.WindowWidth != winWidth || entry.WindowHeight != winHeight)
+            {
+                _entries.TryRemove(hwnd, out _);
+                return false;
+            }
+            x = winLeft + entry.RelX;
+            y = winTop + entry.RelY;
+            return true;
+        }
+
+        public void Invalidate(nint hwnd) => _entries.TryRemove(hwnd, out _);
+        public void Clear() => _entries.Clear();
+    }
 
     internal readonly record struct ComposerCandidate(
         int Index,
@@ -42,18 +120,79 @@ internal static class UiaComposerFocus
         bool IsEnabled,
         bool IsOffscreen,
         bool IsReadOnly,
-        bool IsKeyboardFocusable)
+        bool IsKeyboardFocusable,
+        int ControlType = UiaEditControlTypeId,
+        bool HasTextOrValuePattern = true,
+        string? ClassName = null,
+        bool HasValuePattern = true)
     {
         public double Bottom => Top + Height;
         public double Area => Width * Height;
     }
+
+    /// <summary>
+    /// Classifies whether a UIA control is an editable chat composer across frameworks:
+    /// - WorkBuddy / Codex / Claude / native: <c>Edit(50004)</c>
+    /// - Antigravity: <c>ComboBox(50003)</c> (<c>Name="Message input"</c>, Text/Value pattern, writable)
+    /// - Doubao: <c>Group(50026)</c> (<c>Class="tiptap ProseMirror ..."</c>, TextPattern=True,
+    ///   ValuePattern=False so <c>ValueIsReadOnly</c> is unavailable and must not disqualify it)
+    /// - Generic contenteditable: <c>Document(50030)</c> (Text/Value pattern, writable)
+    /// </summary>
+    internal static bool IsEditableComposerControl(
+        int controlType,
+        bool isEnabled,
+        bool isOffscreen,
+        bool isReadOnly,
+        bool hasTextOrValuePattern,
+        string? className = null,
+        bool isKeyboardFocusable = true,
+        bool hasValuePattern = true)
+    {
+        if (!isEnabled || isOffscreen)
+            return false;
+
+        // Doubao's ProseMirror Group exposes TextPattern without ValuePattern;
+        // UIA's Value.IsReadOnly defaults to true when ValuePattern is absent.
+        if (controlType == UiaGroupControlTypeId)
+        {
+            return isKeyboardFocusable
+                && hasTextOrValuePattern
+                && (!hasValuePattern || !isReadOnly)
+                && HasRichEditorClass(className);
+        }
+
+        if (isReadOnly)
+            return false;
+
+        return controlType switch
+        {
+            UiaEditControlTypeId => true,
+            UiaComboBoxControlTypeId => hasTextOrValuePattern,
+            UiaDocumentControlTypeId => hasTextOrValuePattern,
+            _ => false,
+        };
+    }
+
+    internal static bool ShouldAllowPointClick(nint targetHwnd, uint targetPid, nint foregroundHwnd, uint pointPid) =>
+        targetHwnd != 0
+        && targetPid != 0
+        && foregroundHwnd == targetHwnd
+        && pointPid == targetPid;
 
     internal static int? SelectBestCandidate(IReadOnlyList<ComposerCandidate> candidates)
     {
         ComposerCandidate? best = null;
         foreach (var candidate in candidates)
         {
-            if (!candidate.IsEnabled || candidate.IsOffscreen || candidate.IsReadOnly)
+            if (!IsEditableComposerControl(
+                    candidate.ControlType,
+                    candidate.IsEnabled,
+                    candidate.IsOffscreen,
+                    candidate.IsReadOnly,
+                    candidate.HasTextOrValuePattern,
+                    candidate.ClassName,
+                    candidate.IsKeyboardFocusable,
+                    candidate.HasValuePattern))
                 continue;
             if (!double.IsFinite(candidate.Left) || !double.IsFinite(candidate.Top)
                 || !double.IsFinite(candidate.Width) || !double.IsFinite(candidate.Height))
@@ -71,6 +210,12 @@ internal static class UiaComposerFocus
     {
         if (candidate.IsKeyboardFocusable != incumbent.IsKeyboardFocusable)
             return candidate.IsKeyboardFocusable;
+        // Prefer dedicated input controls (Edit / ComboBox / ProseMirror Group)
+        // over broad Document containers when both are candidates.
+        var candidatePriority = ControlTypePriority(candidate.ControlType);
+        var incumbentPriority = ControlTypePriority(incumbent.ControlType);
+        if (candidatePriority != incumbentPriority)
+            return candidatePriority > incumbentPriority;
         // Prefer the bottommost composer box (chat inputs live near the bottom,
         // search bars live near the top). Within 24 px vertically, prefer the larger box.
         var bottomDelta = candidate.Bottom - incumbent.Bottom;
@@ -79,11 +224,128 @@ internal static class UiaComposerFocus
         return candidate.Area > incumbent.Area;
     }
 
+    private static int ControlTypePriority(int controlType) => controlType switch
+    {
+        UiaEditControlTypeId => 3,
+        UiaComboBoxControlTypeId => 2,
+        UiaGroupControlTypeId => 2,
+        UiaDocumentControlTypeId => 1,
+        _ => 0,
+    };
+
+    /// <summary>
+    /// Fast 0 ms check via <c>GetFocusedElement()</c>: true when keyboard focus
+    /// already sits on an editable composer owned by <paramref name="hwnd"/>'s process.
+    /// </summary>
+    public static bool IsComposerFocused(nint hwnd) =>
+        IsComposerFocused(hwnd, log: null);
+
+    public static bool IsComposerFocused(nint hwnd, Action<string>? log)
+    {
+        if (hwnd == 0)
+            return false;
+        Native.GetWindowThreadProcessId(hwnd, out var targetPid);
+        if (targetPid == 0)
+            return false;
+
+        IUIAutomation? uia = null;
+        try
+        {
+            uia = CreateAutomation();
+            if (uia is null)
+                return false;
+            return IsFocusedElementEditable(uia, hwnd, targetPid, updateCache: true);
+        }
+        catch (Exception ex)
+        {
+            log?.Invoke($"[focus-uia] IsComposerFocused hwnd={hwnd} failed: {ex.GetType().Name}: {ex.Message}");
+            return false;
+        }
+        finally
+        {
+            ReleaseCom(uia);
+        }
+    }
+
+    /// <summary>
+    /// Lightweight composer existence probe used during Chromium/Electron cold launch
+    /// so delivery starts as soon as the composer mounts instead of sleeping 1800 ms.
+    /// </summary>
+    public static bool HasComposerReady(nint hwnd, Action<string>? log = null)
+    {
+        if (hwnd == 0)
+            return false;
+        Native.GetWindowThreadProcessId(hwnd, out var targetPid);
+        if (targetPid == 0)
+            return false;
+
+        IUIAutomation? uia = null;
+        IUIAutomationTreeWalker? walker = null;
+        var owned = new List<IUIAutomationElement>();
+        try
+        {
+            uia = CreateAutomation();
+            if (uia is null)
+                return false;
+            if (IsFocusedElementEditable(uia, hwnd, targetPid, updateCache: true))
+                return true;
+
+            if (uia.get_ControlViewWalker(out walker) != 0 || walker is null)
+                return false;
+
+            var queue = SeedWalkQueue(uia, hwnd, owned);
+            var visited = 0;
+            var sw = Stopwatch.StartNew();
+            while (queue.Count > 0 && visited < ColdProbeMaxNodes && sw.ElapsedMilliseconds < ColdProbeMaxMs)
+            {
+                var (current, depth) = queue.Dequeue();
+                visited++;
+
+                if (TryBuildComposerCandidate(current, 0, out var candidate)
+                    && IsEditableComposerControl(
+                        candidate.ControlType,
+                        candidate.IsEnabled,
+                        candidate.IsOffscreen,
+                        candidate.IsReadOnly,
+                        candidate.HasTextOrValuePattern,
+                        candidate.ClassName,
+                        candidate.IsKeyboardFocusable,
+                        candidate.HasValuePattern)
+                    && candidate.Width >= 40 && candidate.Height >= 16)
+                {
+                    return true;
+                }
+
+                if (depth >= MaxWalkDepth)
+                    continue;
+                EnqueueChildren(walker, current, depth, queue, owned, visited, ColdProbeMaxNodes, sw, ColdProbeMaxMs);
+            }
+            return false;
+        }
+        catch (Exception ex)
+        {
+            log?.Invoke($"[focus-uia] HasComposerReady hwnd={hwnd} failed: {ex.GetType().Name}: {ex.Message}");
+            return false;
+        }
+        finally
+        {
+            foreach (var el in owned)
+                ReleaseCom(el);
+            ReleaseCom(walker);
+            ReleaseCom(uia);
+        }
+    }
+
     public static bool Focus(nint hwnd, Action<string>? log = null)
     {
         if (hwnd == 0)
             return false;
 
+        Native.GetWindowThreadProcessId(hwnd, out var targetPid);
+        if (targetPid == 0)
+            return false;
+
+        var sw = Stopwatch.StartNew();
         IUIAutomation? uia = null;
         IUIAutomationTreeWalker? walker = null;
         var owned = new List<IUIAutomationElement>();
@@ -96,106 +358,102 @@ internal static class UiaComposerFocus
                 return false;
             }
 
+            // Tier 1 (0 ms fast path): keyboard focus is already on an editable composer.
+            if (IsFocusedElementEditable(uia, hwnd, targetPid, updateCache: true))
+            {
+                log?.Invoke($"[focus-uia] hwnd={hwnd} path=fast-focused elapsedMs={sw.Elapsed.TotalMilliseconds:F1}");
+                return true;
+            }
+
+            // Tier 2 (<2 ms fast path): relative-coordinate cache hit with PID guard.
+            if (Native.GetWindowRect(hwnd, out var winRect))
+            {
+                var winW = winRect.Right - winRect.Left;
+                var winH = winRect.Bottom - winRect.Top;
+                if (SharedCache.TryGetScreenPoint(hwnd, winRect.Left, winRect.Top, winW, winH, out var cachedX, out var cachedY))
+                {
+                    if (TryClickScreenPoint(hwnd, targetPid, cachedX, cachedY))
+                    {
+                        if (IsFocusedElementEditable(uia, hwnd, targetPid, updateCache: false))
+                        {
+                            log?.Invoke($"[focus-uia] hwnd={hwnd} path=fast-cache pt=({cachedX},{cachedY}) elapsedMs={sw.Elapsed.TotalMilliseconds:F1}");
+                            return true;
+                        }
+                        SharedCache.Invalidate(hwnd);
+                        log?.Invoke($"[focus-uia] hwnd={hwnd} cache-miss-invalidated pt=({cachedX},{cachedY})");
+                    }
+                }
+            }
+
+            // Tier 3: bounded ControlViewWalker BFS.
             if (uia.get_ControlViewWalker(out walker) != 0 || walker is null)
             {
                 log?.Invoke($"[focus-uia] hwnd={hwnd} get_ControlViewWalker failed");
                 return false;
             }
 
-            var queue = new Queue<(IUIAutomationElement Element, int Depth)>();
-            if (uia.ElementFromHandle(hwnd, out var root) == 0 && root is not null)
-            {
-                owned.Add(root);
-                queue.Enqueue((root, 0));
-            }
-
-            // Also seed the largest Chrome_RenderWidgetHostHWND child if present,
-            // in case the top-level Chrome_WidgetWin_1 tree hides or delays it.
-            var renderChild = FindLargestRenderChild(hwnd);
-            if (renderChild != 0 && uia.ElementFromHandle(renderChild, out var childRoot) == 0 && childRoot is not null)
-            {
-                owned.Add(childRoot);
-                queue.Enqueue((childRoot, 0));
-            }
-
+            var queue = SeedWalkQueue(uia, hwnd, owned);
             if (queue.Count == 0)
             {
                 log?.Invoke($"[focus-uia] hwnd={hwnd} ElementFromHandle returned null");
                 return false;
             }
 
-            var editElements = new List<IUIAutomationElement>();
+            var matchedElements = new List<IUIAutomationElement>();
             var candidates = new List<ComposerCandidate>();
             var visited = 0;
-            var sw = Stopwatch.StartNew();
 
             while (queue.Count > 0 && visited < MaxWalkNodes && sw.ElapsedMilliseconds < MaxWalkMs)
             {
                 var (current, depth) = queue.Dequeue();
                 visited++;
 
-                if (TryGetInt(current, UiaControlTypePropertyId) == UiaEditControlTypeId)
+                if (TryBuildComposerCandidate(current, matchedElements.Count, out var candidate)
+                    && IsEditableComposerControl(
+                        candidate.ControlType,
+                        candidate.IsEnabled,
+                        candidate.IsOffscreen,
+                        candidate.IsReadOnly,
+                        candidate.HasTextOrValuePattern,
+                        candidate.ClassName,
+                        candidate.IsKeyboardFocusable,
+                        candidate.HasValuePattern))
                 {
-                    if (TryGetRect(current, out var left, out var top, out var width, out var height))
-                    {
-                        var enabled = TryGetBool(current, UiaIsEnabledPropertyId, defaultValue: true);
-                        var offscreen = TryGetBool(current, UiaIsOffscreenPropertyId, defaultValue: false);
-                        var readOnly = TryGetBool(current, UiaValueIsReadOnlyPropertyId, defaultValue: false);
-                        var focusable = TryGetBool(current, UiaIsKeyboardFocusablePropertyId, defaultValue: true);
-                        editElements.Add(current);
-                        candidates.Add(new ComposerCandidate(
-                            editElements.Count - 1,
-                            left, top, width, height,
-                            enabled, offscreen, readOnly, focusable));
-                    }
+                    matchedElements.Add(current);
+                    candidates.Add(candidate);
                 }
 
                 if (depth >= MaxWalkDepth)
                     continue;
-
-                if (walker.GetFirstChildElement(current, out var child) == 0 && child is not null)
-                {
-                    while (child is not null && visited + queue.Count < MaxWalkNodes && sw.ElapsedMilliseconds < MaxWalkMs)
-                    {
-                        owned.Add(child);
-                        queue.Enqueue((child, depth + 1));
-                        if (walker.GetNextSiblingElement(child, out var next) != 0)
-                            break;
-                        child = next;
-                    }
-                }
+                EnqueueChildren(walker, current, depth, queue, owned, visited, MaxWalkNodes, sw, MaxWalkMs);
             }
 
             var bestIndex = SelectBestCandidate(candidates);
             if (bestIndex is null)
             {
-                log?.Invoke($"[focus-uia] hwnd={hwnd} visited={visited} edits={editElements.Count} usable=0 elapsedMs={sw.ElapsedMilliseconds}");
+                log?.Invoke($"[focus-uia] hwnd={hwnd} path=bfs-none visited={visited} matched={matchedElements.Count} elapsedMs={sw.Elapsed.TotalMilliseconds:F1}");
                 return false;
             }
 
-            var target = editElements[bestIndex.Value];
+            var target = matchedElements[bestIndex.Value];
             var chosen = candidates.First(c => c.Index == bestIndex.Value);
 
             var setFocusHr = target.SetFocus();
             var hasFocus = setFocusHr == 0 && TryGetBool(target, UiaHasKeyboardFocusPropertyId, defaultValue: false);
             var clicked = false;
 
-            // Electron/React contenteditable composers (e.g. WorkBuddy Slate/ProseMirror)
-            // often need a real pointer click inside the editable box to activate their
-            // internal editor selection before Ctrl+V. Guarded by WindowFromPoint so we
-            // never click outside the target process's foreground window; cursor restored.
+            var (clickX, clickY) = ComputeClickPoint(chosen);
             if (!hasFocus || Native.GetForegroundWindow() == hwnd)
             {
-                clicked = TryClickComposerPoint(hwnd, chosen);
+                clicked = TryClickScreenPoint(hwnd, targetPid, clickX, clickY);
                 if (clicked)
-                {
-                    Thread.Sleep(40);
                     hasFocus = TryGetBool(target, UiaHasKeyboardFocusPropertyId, defaultValue: false) || hasFocus;
-                }
             }
 
+            SaveToCoordCache(hwnd, clickX, clickY);
+
             var ok = hasFocus || clicked || setFocusHr == 0;
-            log?.Invoke($"[focus-uia] hwnd={hwnd} visited={visited} edits={editElements.Count} chosen=({chosen.Left:0},{chosen.Top:0},{chosen.Width:0}x{chosen.Height:0}) setFocusHr=0x{setFocusHr:X8} clicked={clicked} hasFocus={hasFocus} elapsedMs={sw.ElapsedMilliseconds}");
+            log?.Invoke($"[focus-uia] hwnd={hwnd} path=bfs visited={visited} matched={matchedElements.Count} type={chosen.ControlType} chosen=({chosen.Left:0},{chosen.Top:0},{chosen.Width:0}x{chosen.Height:0}) setFocusHr=0x{setFocusHr:X8} clicked={clicked} hasFocus={hasFocus} elapsedMs={sw.Elapsed.TotalMilliseconds:F1}");
             return ok;
         }
         catch (Exception ex)
@@ -209,6 +467,169 @@ internal static class UiaComposerFocus
                 ReleaseCom(el);
             ReleaseCom(walker);
             ReleaseCom(uia);
+        }
+    }
+
+    private static bool IsFocusedElementEditable(
+        IUIAutomation uia,
+        nint hwnd,
+        uint targetPid,
+        bool updateCache)
+    {
+        if (uia.GetFocusedElement(out var focused) != 0 || focused is null)
+            return false;
+        try
+        {
+            var focusedPid = (uint)TryGetInt(focused, UiaProcessIdPropertyId);
+            if (focusedPid != targetPid && !IsSameProcessName(focusedPid, targetPid))
+                return false;
+
+            if (!TryBuildComposerCandidate(focused, 0, out var candidate))
+                return false;
+            if (!IsEditableComposerControl(
+                    candidate.ControlType,
+                    candidate.IsEnabled,
+                    candidate.IsOffscreen,
+                    candidate.IsReadOnly,
+                    candidate.HasTextOrValuePattern,
+                    candidate.ClassName,
+                    candidate.IsKeyboardFocusable,
+                    candidate.HasValuePattern))
+                return false;
+
+            if (updateCache && candidate.Width >= 40 && candidate.Height >= 16)
+            {
+                var (clickX, clickY) = ComputeClickPoint(candidate);
+                SaveToCoordCache(hwnd, clickX, clickY);
+            }
+            return true;
+        }
+        finally
+        {
+            ReleaseCom(focused);
+        }
+    }
+
+    private static bool TryBuildComposerCandidate(
+        IUIAutomationElement el,
+        int index,
+        out ComposerCandidate candidate)
+    {
+        candidate = default;
+        var controlType = TryGetInt(el, UiaControlTypePropertyId);
+        if (controlType is not (UiaEditControlTypeId or UiaComboBoxControlTypeId or UiaGroupControlTypeId or UiaDocumentControlTypeId))
+            return false;
+
+        var enabled = TryGetBool(el, UiaIsEnabledPropertyId, defaultValue: true);
+        var offscreen = TryGetBool(el, UiaIsOffscreenPropertyId, defaultValue: false);
+        if (!enabled || offscreen)
+            return false;
+
+        var focusable = TryGetBool(el, UiaIsKeyboardFocusablePropertyId, defaultValue: true);
+        var hasValue = TryGetBool(el, UiaIsValuePatternAvailablePropertyId, defaultValue: false);
+        var hasText = TryGetBool(el, UiaIsTextPatternAvailablePropertyId, defaultValue: false);
+        var readOnly = hasValue && TryGetBool(el, UiaValueIsReadOnlyPropertyId, defaultValue: false);
+        string? className = controlType == UiaGroupControlTypeId ? TryGetString(el, UiaClassNamePropertyId) : null;
+
+        TryGetRect(el, out var left, out var top, out var width, out var height);
+        candidate = new ComposerCandidate(
+            Index: index,
+            Left: left,
+            Top: top,
+            Width: width,
+            Height: height,
+            IsEnabled: enabled,
+            IsOffscreen: offscreen,
+            IsReadOnly: readOnly,
+            IsKeyboardFocusable: focusable,
+            ControlType: controlType,
+            HasTextOrValuePattern: hasText || hasValue,
+            ClassName: className,
+            HasValuePattern: hasValue);
+        return true;
+    }
+
+    private static bool HasRichEditorClass(string? className)
+    {
+        if (string.IsNullOrEmpty(className))
+            return false;
+        for (var i = 0; i < RichEditorClassHints.Length; i++)
+        {
+            if (className.Contains(RichEditorClassHints[i], StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    private static Queue<(IUIAutomationElement Element, int Depth)> SeedWalkQueue(
+        IUIAutomation uia,
+        nint hwnd,
+        List<IUIAutomationElement> owned)
+    {
+        var queue = new Queue<(IUIAutomationElement Element, int Depth)>();
+        if (uia.ElementFromHandle(hwnd, out var root) == 0 && root is not null)
+        {
+            owned.Add(root);
+            queue.Enqueue((root, 0));
+        }
+
+        var renderChild = FindLargestRenderChild(hwnd);
+        if (renderChild != 0 && uia.ElementFromHandle(renderChild, out var childRoot) == 0 && childRoot is not null)
+        {
+            owned.Add(childRoot);
+            queue.Enqueue((childRoot, 0));
+        }
+        return queue;
+    }
+
+    private static void EnqueueChildren(
+        IUIAutomationTreeWalker walker,
+        IUIAutomationElement current,
+        int depth,
+        Queue<(IUIAutomationElement Element, int Depth)> queue,
+        List<IUIAutomationElement> owned,
+        int visited,
+        int maxNodes,
+        Stopwatch sw,
+        long maxMs)
+    {
+        if (walker.GetFirstChildElement(current, out var child) == 0 && child is not null)
+        {
+            while (child is not null && visited + queue.Count < maxNodes && sw.ElapsedMilliseconds < maxMs)
+            {
+                owned.Add(child);
+                queue.Enqueue((child, depth + 1));
+                if (walker.GetNextSiblingElement(child, out var next) != 0)
+                    break;
+                child = next;
+            }
+        }
+    }
+
+    private static (int X, int Y) ComputeClickPoint(ComposerCandidate chosen) =>
+        ((int)Math.Round(chosen.Left + Math.Min(chosen.Width * 0.35, Math.Max(20, chosen.Width * 0.5))),
+         (int)Math.Round(chosen.Top + chosen.Height * 0.5));
+
+    private static void SaveToCoordCache(nint hwnd, int clickX, int clickY)
+    {
+        if (!Native.GetWindowRect(hwnd, out var rect))
+            return;
+        SharedCache.Set(hwnd, rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top, clickX, clickY);
+    }
+
+    private static bool IsSameProcessName(uint pidA, uint pidB)
+    {
+        if (pidA == 0 || pidB == 0)
+            return false;
+        try
+        {
+            using var a = Process.GetProcessById((int)pidA);
+            using var b = Process.GetProcessById((int)pidB);
+            return string.Equals(a.ProcessName, b.ProcessName, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
         }
     }
 
@@ -241,23 +662,14 @@ internal static class UiaComposerFocus
         return best;
     }
 
-    private static bool TryClickComposerPoint(nint hwnd, ComposerCandidate chosen)
+    private static bool TryClickScreenPoint(nint hwnd, uint targetPid, int clickX, int clickY)
     {
-        if (Native.GetForegroundWindow() != hwnd)
-            return false;
-
-        Native.GetWindowThreadProcessId(hwnd, out var targetPid);
-        if (targetPid == 0)
-            return false;
-
-        var clickX = (int)Math.Round(chosen.Left + Math.Min(chosen.Width * 0.35, Math.Max(20, chosen.Width * 0.5)));
-        var clickY = (int)Math.Round(chosen.Top + chosen.Height * 0.5);
-
+        var fg = Native.GetForegroundWindow();
         var hitHwnd = Native.WindowFromPoint(new Native.POINT { X = clickX, Y = clickY });
         if (hitHwnd == 0)
             return false;
         Native.GetWindowThreadProcessId(hitHwnd, out var hitPid);
-        if (hitPid != targetPid)
+        if (!ShouldAllowPointClick(hwnd, targetPid, fg, hitPid))
             return false;
 
         var hadCursor = Native.GetCursorPos(out var savedCursor);
@@ -286,6 +698,13 @@ internal static class UiaComposerFocus
         if (el.GetCurrentPropertyValue(propertyId, out var raw) != 0)
             return 0;
         return raw is int i ? i : 0;
+    }
+
+    private static string? TryGetString(IUIAutomationElement el, int propertyId)
+    {
+        if (el.GetCurrentPropertyValue(propertyId, out var raw) != 0)
+            return null;
+        return raw as string;
     }
 
     private static bool TryGetRect(IUIAutomationElement el, out double left, out double top, out double width, out double height)
@@ -352,7 +771,7 @@ internal static class UiaComposerFocus
         [PreserveSig] int FindFirst(int scope, nint condition, out IUIAutomationElement found);
         [PreserveSig] int FindAll(int scope, nint condition, out nint found);
         [PreserveSig] int FindFirstBuildCache(int scope, nint condition, nint cacheRequest, out IUIAutomationElement found);
-        [PreserveSig] int FindAllBuildCache(int scope, nint condition, nint cacheRequest, out nint found);
+        [PreserveSig] int FindAllBuildCache(int scope, nint condition, nint cacheRequest, out IUIAutomationElement found);
         [PreserveSig] int BuildUpdatedCache(nint cacheRequest, out IUIAutomationElement updatedElement);
         [PreserveSig] int GetCurrentPropertyValue(int propertyId, [MarshalAs(UnmanagedType.Struct)] out object retVal);
     }

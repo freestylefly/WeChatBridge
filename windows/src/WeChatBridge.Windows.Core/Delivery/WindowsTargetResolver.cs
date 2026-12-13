@@ -25,6 +25,12 @@ public sealed record TargetResolutionEnvironment
     public required Func<nint, bool> IsWindowVisible { get; init; }
     public required Func<nint, bool> IsChromiumWindow { get; init; }
     public required Func<nint, bool> HasChromiumRenderWidget { get; init; }
+    /// <summary>
+    /// Optional lightweight probe for cold-launched Chromium/Electron apps:
+    /// returns true as soon as an editable composer is mounted in the UIA tree,
+    /// replacing the blind 1800 ms <see cref="ColdLaunchChromiumSettle"/> sleep.
+    /// </summary>
+    public Func<nint, bool>? IsComposerReady { get; init; }
     public required Action<int, int> WaitForInputIdle { get; init; }
     public required Func<nint, (bool Success, string Diagnostic)> BringToForeground { get; init; }
     public required Func<nint> GetForegroundWindow { get; init; }
@@ -86,10 +92,11 @@ public static class WindowsTargetResolver
     /// </summary>
     public static readonly TimeSpan WakeupTimeout = TimeSpan.FromSeconds(3.5);
 
-    private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(100);
-    private static readonly TimeSpan ActivationRetryDelay = TimeSpan.FromMilliseconds(120);
+    private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(15);
+    private static readonly TimeSpan ActivationRetryDelay = TimeSpan.FromMilliseconds(20);
     private static readonly TimeSpan ColdLaunchRenderWaitTimeout = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan ColdLaunchChromiumSettle = TimeSpan.FromMilliseconds(1800);
+    private static readonly TimeSpan ColdLaunchComposerPoll = TimeSpan.FromMilliseconds(25);
     private const int MaxBringAttempts = 3;
 
     public static bool IsInstalled(WindowsForwardTarget spec) =>
@@ -264,6 +271,25 @@ public static class WindowsTargetResolver
         var settle = env.ColdLaunchChromiumSettle ?? ColdLaunchChromiumSettle;
         if (settle > TimeSpan.Zero)
         {
+            if (env.IsComposerReady is not null)
+            {
+                var probeDeadline = Environment.TickCount64 + (long)settle.TotalMilliseconds;
+                while (true)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (env.IsComposerReady(target.MainWindowHandle))
+                    {
+                        log?.Invoke($"cold-launch chromium composer-ready hwnd={target.MainWindowHandle}");
+                        return;
+                    }
+                    if (Environment.TickCount64 >= probeDeadline)
+                    {
+                        log?.Invoke($"cold-launch chromium composer-probe timeout={settle.TotalMilliseconds:F0}ms hwnd={target.MainWindowHandle}");
+                        return;
+                    }
+                    await env.DelayAsync(ColdLaunchComposerPoll, ct).ConfigureAwait(false);
+                }
+            }
             log?.Invoke($"cold-launch chromium settle={settle.TotalMilliseconds:F0}ms hwnd={target.MainWindowHandle}");
             await env.DelayAsync(settle, ct).ConfigureAwait(false);
         }

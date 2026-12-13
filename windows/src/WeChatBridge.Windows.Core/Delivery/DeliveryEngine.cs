@@ -55,35 +55,46 @@ public sealed record DeliveryResult(
 /// </summary>
 public sealed class DeliveryEngine
 {
-    /// <summary>The macOS waits: frontmost within 4 s, polled at 60 ms.</summary>
+    /// <summary>Frontmost within 4 s, polled tightly at 10 ms.</summary>
     public static readonly TimeSpan ForegroundTimeout = TimeSpan.FromSeconds(4);
-    public static readonly TimeSpan ForegroundPoll = TimeSpan.FromMilliseconds(60);
+    public static readonly TimeSpan ForegroundPoll = TimeSpan.FromMilliseconds(10);
 
     /// <summary>
-    /// A short settle after the app is frontmost, so the window has had a turn
-    /// of its own message loop to focus its input field — the Windows reading of
-    /// macOS's 350 ms pause.
+    /// Max settle budget after the app is frontmost (fallback when no readiness
+    /// probe is wired; with <see cref="DeliveryEnvironment.IsWindowResponsive"/>,
+    /// exits as soon as <c>WM_NULL</c> responds, typically ~1–20 ms).
     /// </summary>
     public static readonly TimeSpan ForegroundSettle = TimeSpan.FromMilliseconds(350);
 
     /// <summary>
-    /// After <see cref="DeliveryEnvironment.FocusTextInput"/> moves Win32 focus
-    /// to an edit/Chromium control, so the renderer has moved DOM focus before
-    /// Ctrl+V arrives — mirrors macOS's 150 ms <c>focusSettle</c>.
+    /// Max settle budget after <see cref="DeliveryEnvironment.FocusTextInput"/>
+    /// (fallback when no focus probe is wired; with
+    /// <see cref="DeliveryEnvironment.IsComposerFocused"/>, exits immediately
+    /// once focus lands on an editable composer, typically ~0–20 ms).
     /// </summary>
     public static readonly TimeSpan FocusSettle = TimeSpan.FromMilliseconds(150);
 
     /// <summary>
-    /// Between the two pastes of a prompt-plus-files plan: the target has to
-    /// take the first one before the clipboard is rewritten under it.
+    /// Between two pastes of a prompt-plus-files plan: compressed adaptive gap
+    /// so the target consumes the first Ctrl+V without dropping or reordering.
+    /// Single-paste plans incur 0 ms.
     /// </summary>
-    public static readonly TimeSpan BetweenPastes = TimeSpan.FromMilliseconds(450);
+    public static readonly TimeSpan BetweenPastes = TimeSpan.FromMilliseconds(120);
+
+    /// <summary>Minimum floor before probing readiness between consecutive pastes.</summary>
+    public static readonly TimeSpan BetweenPastesFloor = TimeSpan.FromMilliseconds(55);
 
     /// <summary>
-    /// After a <see cref="WindowsForwardTarget.PrePasteHotkey"/>: Doubao's new
-    /// 工作任务 view needs a beat to render its composer before the paste.
+    /// Max settle budget after a <see cref="WindowsForwardTarget.PrePasteHotkey"/>
+    /// (e.g. Doubao's Ctrl+J → 新工作任务). With readiness probes wired, exits as
+    /// soon as the new view responds and focuses its composer.
     /// </summary>
-    public static readonly TimeSpan PrePasteHotkeySettle = TimeSpan.FromMilliseconds(700);
+    public static readonly TimeSpan PrePasteHotkeySettle = TimeSpan.FromMilliseconds(300);
+
+    /// <summary>Minimum beat after a mode-switch hotkey so the view transition starts.</summary>
+    public static readonly TimeSpan PrePasteHotkeyFloor = TimeSpan.FromMilliseconds(60);
+
+    private static readonly TimeSpan ReadinessPoll = TimeSpan.FromMilliseconds(10);
 
     private readonly DeliveryEnvironment _env;
     private readonly InboxReader? _inbox;
@@ -147,6 +158,8 @@ public sealed class DeliveryEngine
         CancellationToken ct = default,
         Task<ResolvedTarget?>? preresolved = null)
     {
+        var batchId = batch.Id.ToString("N");
+        PerfTrace.Mark("delivery.start", batchId);
         var paths = batch.Items.Select(i => i.FullPath).ToArray();
         var spec = SpecFor(batch, customTarget);
         var targetName = customTarget?.DisplayName ?? spec?.DisplayName ?? batch.Action.TargetDisplayName();
@@ -173,7 +186,8 @@ public sealed class DeliveryEngine
         var resolved = preresolved is not null
             ? await preresolved.ConfigureAwait(false)
             : _env.ResolveTarget(spec);
-        _env.Log?.Invoke($"[deliver {batch.Id:N}] resolve {targetName}{(preresolved is not null ? " (pre)" : "")}: {(resolved is null ? "null" : $"pid={resolved.ProcessId?.ToString() ?? "null"} hwnd={resolved.MainWindowHandle} exe={resolved.ExePath ?? "null"} aumid={resolved.Spec.Aumid ?? "null"}")}");
+        PerfTrace.Mark("delivery.resolve", batchId);
+        _env.Log?.Invoke($"[deliver {batchId}] resolve {targetName}{(preresolved is not null ? " (pre)" : "")}: {(resolved is null ? "null" : $"pid={resolved.ProcessId?.ToString() ?? "null"} hwnd={resolved.MainWindowHandle} exe={resolved.ExePath ?? "null"} aumid={resolved.Spec.Aumid ?? "null"}")}");
         if (resolved is null)
         {
             return Fail(batch, DeliveryFailureKind.NotInstalled,
@@ -181,7 +195,7 @@ public sealed class DeliveryEngine
         }
 
         resolved = await _env.ActivateAsync(resolved, ct).ConfigureAwait(false);
-        _env.Log?.Invoke($"[deliver {batch.Id:N}] after activate: pid={resolved.ProcessId?.ToString() ?? "null"} hwnd={resolved.MainWindowHandle} fg={_env.ForegroundWindow()}");
+        _env.Log?.Invoke($"[deliver {batchId}] after activate: pid={resolved.ProcessId?.ToString() ?? "null"} hwnd={resolved.MainWindowHandle} fg={_env.ForegroundWindow()}");
         if (!await WaitUntilForeground(resolved, ct).ConfigureAwait(false))
         {
             return Fail(batch, DeliveryFailureKind.DidNotBecomeActive,
@@ -195,13 +209,14 @@ public sealed class DeliveryEngine
         var activePid = activeHwnd != 0 ? _env.WindowProcessId(activeHwnd) : 0;
         if (activePid != 0 && _env.IsTargetHigherIntegrity?.Invoke(activePid) == true)
         {
-            _env.Log?.Invoke($"[deliver {batch.Id:N}] UIPI blocked: target pid={activePid} runs at higher integrity level");
+            _env.Log?.Invoke($"[deliver {batchId}] UIPI blocked: target pid={activePid} runs at higher integrity level");
             return Fail(batch, DeliveryFailureKind.KeystrokeRejected,
                 $"{targetName} 以管理员身份运行，系统拦截了自动粘贴；文件已在剪贴板，请直接按 Ctrl+V，或以管理员身份运行微信流。",
                 targetName, plan);
         }
 
-        await _env.DelayAsync(_env.ForegroundSettle ?? ForegroundSettle, ct).ConfigureAwait(false);
+        await WaitUntilForegroundReadyAsync(activeHwnd, ct).ConfigureAwait(false);
+        PerfTrace.Mark("delivery.foreground", batchId);
 
         // A target that needs a mode switch gets its hotkey first — Doubao's
         // Ctrl+J opens a new 工作任务 whose composer reads local files; the
@@ -210,33 +225,35 @@ public sealed class DeliveryEngine
         if (spec.PrePasteHotkey is { } hotkey)
         {
             var sent = _env.SendCtrlKey?.Invoke(hotkey);
-            _env.Log?.Invoke($"[deliver {batch.Id:N}] pre-paste hotkey vk=0x{hotkey:X2} sent={sent?.ToString() ?? "skipped"}");
+            _env.Log?.Invoke($"[deliver {batchId}] pre-paste hotkey vk=0x{hotkey:X2} sent={sent?.ToString() ?? "skipped"}");
             if (sent == true)
-                await _env.DelayAsync(PrePasteHotkeySettle, ct).ConfigureAwait(false);
+                await WaitAfterPrePasteHotkeyAsync(activeHwnd, ct).ConfigureAwait(false);
         }
 
         // Point the keyboard at the composer before the first paste. Without
         // this a Ctrl+V into an unfocused chat window lands nowhere — the
         // keystroke is accepted but nothing arrives (observed live 2026-09-25).
         var focusedComposer = false;
+        var focusHwnd = _env.ForegroundWindow();
         try
         {
-            var focused = _env.FocusTextInput?.Invoke(_env.ForegroundWindow());
+            var focused = _env.FocusTextInput?.Invoke(focusHwnd);
             focusedComposer = focused == true;
-            _env.Log?.Invoke($"[deliver {batch.Id:N}] focus composer: {focused?.ToString() ?? "skipped"}");
+            _env.Log?.Invoke($"[deliver {batchId}] focus composer: {focused?.ToString() ?? "skipped"}");
         }
         catch (Exception error)
         {
             _env.Log?.Invoke($"聚焦输入框失败，继续粘贴：{error.Message}");
         }
         if (focusedComposer)
-            await _env.DelayAsync(_env.FocusSettle ?? FocusSettle, ct).ConfigureAwait(false);
+            await WaitUntilFocusReadyAsync(focusHwnd, ct).ConfigureAwait(false);
+        PerfTrace.Mark("delivery.focus", batchId);
 
         for (var index = 0; index < plan.Count; index++)
         {
             ct.ThrowIfCancellationRequested();
             if (index > 0)
-                await _env.DelayAsync(_env.BetweenPastes ?? BetweenPastes, ct).ConfigureAwait(false);
+                await WaitBetweenPastesAsync(focusHwnd, ct).ConfigureAwait(false);
             if (!WritePayload(plan[index]))
             {
                 return Fail(batch, DeliveryFailureKind.ClipboardWriteFailed,
@@ -247,12 +264,120 @@ public sealed class DeliveryEngine
                 return Fail(batch, DeliveryFailureKind.KeystrokeRejected,
                     "系统没有接受这次按键事件。", targetName, plan);
             }
-            _env.Log?.Invoke($"[deliver {batch.Id:N}] pasted {index + 1}/{plan.Count} fg={_env.ForegroundWindow()}");
+            PerfTrace.Mark("delivery.paste", $"{batchId}:{index + 1}/{plan.Count}");
+            _env.Log?.Invoke($"[deliver {batchId}] pasted {index + 1}/{plan.Count} fg={_env.ForegroundWindow()}");
         }
 
         var delivered = new BatchOutcome(BatchOutcomeKind.Delivered, null, _env.Now());
         Record(delivered, batch.Id, targetName);
+        PerfTrace.Mark("delivery.done", batchId);
         return new DeliveryResult(delivered, targetName, plan, null);
+    }
+
+    private async Task WaitUntilForegroundReadyAsync(nint targetHwnd, CancellationToken ct)
+    {
+        var maxWait = _env.ForegroundSettle ?? ForegroundSettle;
+        if (_env.IsWindowResponsive is null)
+        {
+            await _env.DelayAsync(maxWait, ct).ConfigureAwait(false);
+            return;
+        }
+        if (maxWait <= TimeSpan.Zero)
+            return;
+
+        var poll = _env.ForegroundPoll ?? ReadinessPoll;
+        var deadline = Environment.TickCount64 + (long)maxWait.TotalMilliseconds;
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (_env.ForegroundWindow() == targetHwnd && _env.IsWindowResponsive(targetHwnd))
+                return;
+            if (Environment.TickCount64 >= deadline)
+                return;
+            await _env.DelayAsync(poll, ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task WaitUntilFocusReadyAsync(nint targetHwnd, CancellationToken ct)
+    {
+        var maxWait = _env.FocusSettle ?? FocusSettle;
+        if (_env.IsComposerFocused is null)
+        {
+            await _env.DelayAsync(maxWait, ct).ConfigureAwait(false);
+            return;
+        }
+        if (maxWait <= TimeSpan.Zero)
+            return;
+
+        var poll = _env.ForegroundPoll ?? ReadinessPoll;
+        var deadline = Environment.TickCount64 + (long)maxWait.TotalMilliseconds;
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (_env.IsComposerFocused(targetHwnd))
+                return;
+            if (Environment.TickCount64 >= deadline)
+                return;
+            await _env.DelayAsync(poll, ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task WaitAfterPrePasteHotkeyAsync(nint targetHwnd, CancellationToken ct)
+    {
+        if (_env.IsWindowResponsive is null && _env.IsComposerFocused is null)
+        {
+            await _env.DelayAsync(PrePasteHotkeySettle, ct).ConfigureAwait(false);
+            return;
+        }
+
+        await _env.DelayAsync(PrePasteHotkeyFloor, ct).ConfigureAwait(false);
+        var remaining = PrePasteHotkeySettle - PrePasteHotkeyFloor;
+        if (remaining <= TimeSpan.Zero)
+            return;
+
+        var poll = _env.ForegroundPoll ?? ReadinessPoll;
+        var deadline = Environment.TickCount64 + (long)remaining.TotalMilliseconds;
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            var responsive = _env.IsWindowResponsive?.Invoke(targetHwnd) ?? true;
+            var focused = _env.IsComposerFocused?.Invoke(targetHwnd) ?? true;
+            if (responsive && focused)
+                return;
+            if (Environment.TickCount64 >= deadline)
+                return;
+            await _env.DelayAsync(poll, ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task WaitBetweenPastesAsync(nint targetHwnd, CancellationToken ct)
+    {
+        var maxWait = _env.BetweenPastes ?? BetweenPastes;
+        if (_env.IsWindowResponsive is null)
+        {
+            await _env.DelayAsync(maxWait, ct).ConfigureAwait(false);
+            return;
+        }
+        if (maxWait <= TimeSpan.Zero)
+            return;
+
+        var floor = maxWait < BetweenPastesFloor ? maxWait : BetweenPastesFloor;
+        await _env.DelayAsync(floor, ct).ConfigureAwait(false);
+        var remaining = maxWait - floor;
+        if (remaining <= TimeSpan.Zero)
+            return;
+
+        var poll = _env.ForegroundPoll ?? ReadinessPoll;
+        var deadline = Environment.TickCount64 + (long)remaining.TotalMilliseconds;
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (_env.IsWindowResponsive(targetHwnd))
+                return;
+            if (Environment.TickCount64 >= deadline)
+                return;
+            await _env.DelayAsync(poll, ct).ConfigureAwait(false);
+        }
     }
 
     /// <summary>

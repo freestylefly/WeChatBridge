@@ -284,6 +284,48 @@ public sealed class SharePipeServerTests
         Assert.Null(failure);
     }
 
+    [Fact]
+    public async Task PipeServerCapsSlowTitleReaderAtFiftyMillisecondsWithoutBlockingCommit()
+    {
+        using var fixture = new TempInbox();
+        fixture.Paths.EnsureCreated();
+        var zipPath = CreateSampleZip(fixture, "chat.zip");
+        var pipeName = "wcb-main-slowtitle-" + Guid.NewGuid().ToString("N");
+
+        var pickerGate = new TaskCompletionSource<EntryPickerAnswer?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var refreshed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var slowTitleGate = new TaskCompletionSource<GroupTitleParser.Title?>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        using var dispatcherHost = new StaDispatcherHost();
+        using var server = new SharePipeServer(
+            fixture.Paths,
+            dispatcherHost.Dispatcher,
+            onRefreshBatches: () => refreshed.TrySetResult(true),
+            pipeName: pipeName,
+            clientValidator: _ => true,
+            titleReader: () => slowTitleGate.Task,
+            entryPickerOverride: (_, _) => (pickerGate.Task, null),
+            clipboardWriter: (_, _) => true,
+            entryConfigProvider: () => (new AppSettings(), []));
+        server.Start();
+
+        var sendResult = await SharePipeTransport.SendAsync(
+            pipeName,
+            new ShareIpcPayload([new ShareIpcItem(zipPath, "chat.zip", "application/zip")], null, "hub"),
+            connectTimeout: TimeSpan.FromSeconds(3),
+            replyTimeout: TimeSpan.FromSeconds(3));
+        Assert.True(sendResult.Reply?.Ok);
+
+        var sw = Stopwatch.StartNew();
+        pickerGate.SetResult(EntryPickerAnswer.Picked(ShareAction.WorkBuddy, null));
+        await refreshed.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        sw.Stop();
+
+        Assert.True(sw.Elapsed < TimeSpan.FromMilliseconds(800),
+            $"Expected commit to bypass stalled title reader within ~50ms, took {sw.Elapsed.TotalMilliseconds:F0}ms");
+        slowTitleGate.TrySetResult(null);
+    }
+
     private static string CreateSampleZip(TempInbox fixture, string fileName)
     {
         var path = fixture.WriteSource(fileName, "");

@@ -321,11 +321,17 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         Action<string> log = message => InboxLogger.Write(_paths, message);
         var env = DeliveryEnvironment.Create(log);
         var win32Focus = env.FocusTextInput;
+        var resolverEnv = TargetResolutionEnvironment.Live with
+        {
+            IsComposerReady = hwnd => UiaComposerFocus.HasComposerReady(hwnd, log),
+        };
         return new DeliveryEngine(
             env with
             {
+                ActivateAsync = (target, ct) => WindowsTargetResolver.ActivateAsync(target, ct, log, resolverEnv),
                 FocusTextInput = hwnd => UiaComposerFocus.Focus(hwnd, log)
                     || (win32Focus?.Invoke(hwnd) ?? false),
+                IsComposerFocused = UiaComposerFocus.IsComposerFocused,
             },
             _reader);
     }

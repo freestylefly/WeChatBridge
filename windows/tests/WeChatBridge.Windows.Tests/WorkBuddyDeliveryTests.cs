@@ -558,4 +558,178 @@ public sealed class WorkBuddyDeliveryEngineTests
         Assert.True(result.Delivered);
         Assert.Contains("ctrlv", ops);
     }
+
+    [Fact]
+    public async Task ReadinessDrivenDeliverySkipsBlindForegroundAndFocusSleeps()
+    {
+        var spec = WindowsForwardTargets.For(ShareAction.WorkBuddy)!;
+        const nint workBuddyHwnd = 0x9600;
+        var delays = new List<TimeSpan>();
+        var responsiveChecks = 0;
+        var focusChecks = 0;
+
+        var env = new DeliveryEnvironment
+        {
+            ResolveTarget = _ => new ResolvedTarget(spec, ProcessId: 9600, MainWindowHandle: workBuddyHwnd, ExePath: null),
+            ActivateAsync = (target, _) => Task.FromResult(target),
+            ForegroundWindow = () => workBuddyHwnd,
+            WindowProcessId = _ => 9600u,
+            WindowProcessName = _ => "WorkBuddy-app",
+            IsWindowResponsive = hwnd => { responsiveChecks++; return hwnd == workBuddyHwnd; },
+            FocusTextInput = _ => true,
+            IsComposerFocused = hwnd => { focusChecks++; return hwnd == workBuddyHwnd; },
+            WriteFileDropList = _ => true,
+            WriteClipboardText = _ => true,
+            SendCtrlV = () => true,
+            DelayAsync = (span, _) => { delays.Add(span); return Task.CompletedTask; },
+            ThisProcessId = () => 999,
+        };
+
+        var engine = new DeliveryEngine(env);
+        var result = await engine.DeliverAsync(DeliveryFixtures.Batch(ShareAction.WorkBuddy, Archive));
+
+        Assert.True(result.Delivered);
+        Assert.Equal(1, responsiveChecks);
+        Assert.Equal(1, focusChecks);
+        // Single paste with immediate readiness incurs zero blind sleeps.
+        Assert.Empty(delays);
+    }
+
+    [Fact]
+    public async Task ReadinessDrivenMultiPasteUsesShortAdaptiveGapInsteadOfBlindWait()
+    {
+        var spec = WindowsForwardTargets.For(ShareAction.WorkBuddy)!;
+        const nint workBuddyHwnd = 0x9600;
+        var delays = new List<TimeSpan>();
+
+        var env = new DeliveryEnvironment
+        {
+            ResolveTarget = _ => new ResolvedTarget(spec, ProcessId: 9600, MainWindowHandle: workBuddyHwnd, ExePath: null),
+            ActivateAsync = (target, _) => Task.FromResult(target),
+            ForegroundWindow = () => workBuddyHwnd,
+            WindowProcessId = _ => 9600u,
+            WindowProcessName = _ => "WorkBuddy-app",
+            IsWindowResponsive = _ => true,
+            FocusTextInput = _ => true,
+            IsComposerFocused = _ => true,
+            WriteFileDropList = _ => true,
+            WriteClipboardText = _ => true,
+            SendCtrlV = () => true,
+            DelayAsync = (span, _) => { delays.Add(span); return Task.CompletedTask; },
+            ThisProcessId = () => 999,
+        };
+
+        var engine = new DeliveryEngine(env);
+        var result = await engine.DeliverAsync(DeliveryFixtures.Batch(ShareAction.WorkBuddy, Archive), prompt: "请总结");
+
+        Assert.True(result.Delivered);
+        Assert.Single(delays);
+        Assert.Equal(DeliveryEngine.BetweenPastesFloor, delays[0]);
+    }
+
+    [Fact]
+    public async Task DoubaoReadinessDrivenDeliveryExitsPrePasteHotkeyEarlyOnceComposerIsReady()
+    {
+        var spec = WindowsForwardTargets.For(ShareAction.Doubao)!;
+        const nint doubaoHwnd = 0x8800;
+        var delays = new List<TimeSpan>();
+        var ops = new List<string>();
+
+        var env = new DeliveryEnvironment
+        {
+            ResolveTarget = _ => new ResolvedTarget(spec, ProcessId: 8800, MainWindowHandle: doubaoHwnd, ExePath: null),
+            ActivateAsync = (target, _) => Task.FromResult(target),
+            ForegroundWindow = () => doubaoHwnd,
+            WindowProcessId = _ => 8800u,
+            WindowProcessName = _ => "Doubao",
+            IsWindowResponsive = _ => true,
+            FocusTextInput = _ => true,
+            IsComposerFocused = _ => true,
+            SendCtrlKey = key => { ops.Add($"ctrlkey:0x{key:X2}"); return true; },
+            WriteFileDropList = _ => true,
+            WriteClipboardText = text => { ops.Add($"text:{text}"); return true; },
+            SendCtrlV = () => { ops.Add("ctrlv"); return true; },
+            DelayAsync = (span, _) => { delays.Add(span); return Task.CompletedTask; },
+            ThisProcessId = () => 999,
+        };
+
+        var engine = new DeliveryEngine(env);
+        var result = await engine.DeliverAsync(DeliveryFixtures.Batch(ShareAction.Doubao, Archive), prompt: "总结");
+
+        Assert.True(result.Delivered);
+        Assert.Contains("ctrlkey:0x4A", ops);
+        Assert.Contains("ctrlv", ops);
+        Assert.Single(delays);
+        Assert.Equal(DeliveryEngine.PrePasteHotkeyFloor, delays[0]);
+    }
+
+    [Fact]
+    public async Task ColdLaunchWithComposerReadyProbeExitsImmediatelyWithoutFull1800msSleep()
+    {
+        var spec = WindowsForwardTargets.For(ShareAction.WorkBuddy)!;
+        const nint coldHwnd = 0x99002;
+        var launched = false;
+        var probeCalls = 0;
+        var delays = new List<TimeSpan>();
+
+        var env = new TargetResolutionEnvironment
+        {
+            FindProcessesByName = name => launched && name == "WorkBuddy-app"
+                ? [new ProcessSnapshot(9600, @"C:\Program Files\WorkBuddy\versions\5.13\WorkBuddy-app.exe", 0)]
+                : [],
+            EnumerateWindows = pids => launched && pids.Contains(9600u)
+                ? [new WindowCandidate(coldHwnd, 9600, true, false, false, true, false, false, true, false, 1280, 800, "Chrome_WidgetWin_1")]
+                : [],
+            FindExecutable = _ => @"C:\Program Files\WorkBuddy\WorkBuddy.exe",
+            IsRegisteredApplication = _ => true,
+            AllowForeground = _ => { },
+            Launch = (_, _) => launched = true,
+            IsWindowValid = h => h == coldHwnd,
+            IsWindowVisible = h => h == coldHwnd,
+            IsChromiumWindow = h => h == coldHwnd,
+            HasChromiumRenderWidget = _ => true,
+            IsComposerReady = _ => ++probeCalls >= 2,
+            WaitForInputIdle = (_, _) => { },
+            BringToForeground = _ => (true, "ok"),
+            GetForegroundWindow = () => coldHwnd,
+            DelayAsync = (span, _) => { delays.Add(span); return Task.CompletedTask; },
+            ColdLaunchChromiumSettle = TimeSpan.FromMilliseconds(1800),
+        };
+
+        var resolved = WindowsTargetResolver.Resolve(spec, env)!;
+        var activated = await WindowsTargetResolver.ActivateAsync(resolved, CancellationToken.None, null, env);
+
+        Assert.Equal(coldHwnd, activated.MainWindowHandle);
+        Assert.Equal(2, probeCalls);
+        Assert.DoesNotContain(TimeSpan.FromMilliseconds(1800), delays);
+        Assert.Contains(TimeSpan.FromMilliseconds(25), delays);
+    }
+
+    [Theory]
+    [InlineData("electron.app.Antigravity", "Antigravity")]
+    [InlineData("Antigravity", "反重力")]
+    [InlineData(@"C:\Users\me\AppData\Local\Programs\antigravity\Antigravity.exe", "Antigravity")]
+    public void AntigravityCustomTargetResolvesProcessNameAumidAndRejectsWeChat(string bundleId, string displayName)
+    {
+        var spec = WindowsForwardTargets.ForCustom(new ForwardTarget(bundleId, displayName, DateTimeOffset.UtcNow));
+
+        Assert.Contains("Antigravity", spec.ProcessNames);
+        Assert.Equal("electron.app.Antigravity", spec.Aumid);
+        Assert.True(spec.MatchesProcessName("Antigravity"));
+        Assert.True(spec.MatchesProcessName("Antigravity.exe"));
+        Assert.False(spec.MatchesProcessName("Weixin"));
+
+        var unresolved = new ResolvedTarget(spec, ProcessId: null, MainWindowHandle: 0, ExePath: null);
+        Assert.False(unresolved.OwnsForeground(0x1001, 5592, 999, "Weixin", hasProcessNameLookup: true));
+        Assert.True(unresolved.OwnsForeground(0x2002, 34896, 999, "Antigravity", hasProcessNameLookup: true));
+    }
+
+    [Fact]
+    public void GenericElectronAppsFolderAumidMapsToProcessName()
+    {
+        var spec = WindowsForwardTargets.ForCustom(new ForwardTarget("electron.app.Cursor", "Cursor", DateTimeOffset.UtcNow));
+        Assert.Contains("Cursor", spec.ProcessNames);
+        Assert.Equal("electron.app.Cursor", spec.Aumid);
+        Assert.False(spec.MatchesProcessName("Weixin"));
+    }
 }

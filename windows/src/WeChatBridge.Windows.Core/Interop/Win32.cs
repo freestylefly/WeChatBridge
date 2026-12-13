@@ -49,6 +49,8 @@ internal static class Win32
     internal const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
     internal const uint KEYEVENTF_KEYUP = 0x0002;
     internal const uint PM_NOREMOVE = 0x0000;
+    internal const uint WM_NULL = 0x0000;
+    internal const uint SMTO_ABORTIFHUNG = 0x0002;
 
     [DllImport("user32.dll")]
     internal static extern nint GetForegroundWindow();
@@ -266,6 +268,54 @@ internal static class Win32
 
     [DllImport("user32.dll")]
     internal static extern nint GetFocus();
+
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern nint SendMessageTimeout(
+        nint hWnd, uint msg, nuint wParam, nint lParam,
+        uint fuFlags, uint uTimeout, out nuint lpdwResult);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GetGUIThreadInfo(uint idThread, ref GUITHREADINFO lpgui);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct GUITHREADINFO
+    {
+        public int cbSize;
+        public uint flags;
+        public nint hwndActive;
+        public nint hwndFocus;
+        public nint hwndCapture;
+        public nint hwndMenuOwner;
+        public nint hwndMoveSize;
+        public nint hwndCaret;
+        public RECT rcCaret;
+    }
+
+    /// <summary>
+    /// Probes whether <paramref name="hwnd"/>'s message loop is pumping by sending
+    /// <c>WM_NULL</c> with <c>SMTO_ABORTIFHUNG</c> and a short timeout.
+    /// </summary>
+    internal static bool IsWindowResponsive(nint hwnd, uint timeoutMs = 30) =>
+        hwnd != 0 && IsWindow(hwnd)
+        && SendMessageTimeout(hwnd, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, timeoutMs, out _) != 0;
+
+    /// <summary>
+    /// Returns the focused child HWND (or caret-owning HWND) on <paramref name="hwnd"/>'s
+    /// UI thread via <c>GetGUIThreadInfo</c>, or 0 if none is focused.
+    /// </summary>
+    internal static nint GetFocusedChildWindow(nint hwnd)
+    {
+        if (hwnd == 0 || !IsWindow(hwnd))
+            return 0;
+        var threadId = GetWindowThreadProcessId(hwnd, out _);
+        if (threadId == 0)
+            return 0;
+        var info = new GUITHREADINFO { cbSize = Marshal.SizeOf<GUITHREADINFO>() };
+        if (!GetGUIThreadInfo(threadId, ref info))
+            return 0;
+        return info.hwndFocus != 0 ? info.hwndFocus : info.hwndCaret;
+    }
 
     [DllImport("user32.dll")]
     internal static extern int GetWindowLong(nint hWnd, int nIndex);
