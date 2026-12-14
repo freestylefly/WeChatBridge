@@ -62,6 +62,18 @@ public sealed class UiSmokeTests
                     {
                         pane.DataContext = model;
                         Render(pane, name, language, previewDirectory);
+                        if (pane is AboutPane about)
+                        {
+                            // 1.1.18 crashed on 关于 → 技术支持: the dialog looked up a brush
+                            // AppTheme.xaml never defined. Build and render it here so a missing
+                            // key or QR asset fails the test instead of the user's app.
+                            var support = about.CreateSupportDialog();
+                            Assert.Equal(L10n.Text("技术支持"), support.Title);
+                            var qr = Descendants<Image>((DependencyObject)support.Content).Single();
+                            Assert.True(((BitmapSource)qr.Source).PixelWidth > 0);
+                            support.Show();
+                            support.Close();
+                        }
                         if (pane is HistoryPane)
                         {
                             var renameButton = Descendants<Button>(pane).Single(b => b.ToolTip?.ToString() == L10n.Text("修改名称"));

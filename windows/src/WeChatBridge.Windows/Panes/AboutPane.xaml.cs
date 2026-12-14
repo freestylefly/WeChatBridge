@@ -51,7 +51,15 @@ public partial class AboutPane : UserControl
     private void OpenIssues_Click(object sender, RoutedEventArgs e) =>
         Open("https://github.com/freestylefly/WeChatBridge/issues/new");
 
-    private void OpenSupport_Click(object sender, RoutedEventArgs e)
+    private void OpenSupport_Click(object sender, RoutedEventArgs e) =>
+        CreateSupportDialog().ShowDialog();
+
+    /// <summary>
+    /// 技术支持 dialog, built apart from <see cref="OpenSupport_Click"/> so the smoke
+    /// tests can construct it without blocking on ShowDialog: every brush and style it
+    /// looks up must exist in AppTheme.xaml, or the click crashes the whole app.
+    /// </summary>
+    internal Window CreateSupportDialog()
     {
         var dialog = new Window
         {
@@ -62,7 +70,7 @@ public partial class AboutPane : UserControl
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             ShowInTaskbar = false,
             Owner = Window.GetWindow(this),
-            Background = (Brush)FindResource("CanvasColor"),
+            Background = (Brush)FindResource("BackgroundColor"),
         };
 
         var root = new StackPanel { Margin = new Thickness(24) };
@@ -86,7 +94,7 @@ public partial class AboutPane : UserControl
 
         var qrImage = new Image
         {
-            Source = new BitmapImage(new Uri("pack://application:,,,/Assets/SupportQR.jpg", UriKind.Absolute)),
+            Source = new BitmapImage(new Uri("pack://application:,,,/WeChatBridge.Windows;component/Assets/SupportQR.jpg", UriKind.Absolute)),
             Stretch = Stretch.Uniform,
             MaxHeight = 200,
         };
@@ -116,7 +124,7 @@ public partial class AboutPane : UserControl
         root.Children.Add(closeButton);
 
         dialog.Content = root;
-        dialog.ShowDialog();
+        return dialog;
     }
 
     private async void CheckUpdates_Click(object sender, RoutedEventArgs e)
