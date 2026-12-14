@@ -401,6 +401,28 @@ try {
             throw 'Share component acquired an unexpected package/application identity.'
         }
     } finally { $process.Dispose() }
+
+    # The modern Share flyout that WeChat's「其他应用」enumerates keeps a cached
+    # target list. Right after a fresh Add-AppxPackage the new target is not in
+    # that cache yet, so the user's FIRST forward paints an empty row (a thin
+    # line) and only the SECOND open resolves to「微信流」. Broadcast
+    # SHCNE_ASSOCCHANGED so the shell flushes its association / share-target
+    # caches before that first forward. Runs as the installing user (same
+    # session as the Share UI) and is best-effort — never fail registration.
+    try {
+        if (-not ('WeChatBridge.ShellNotify' -as [type])) {
+            Add-Type -Namespace WeChatBridge -Name ShellNotify -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("shell32.dll")]
+public static extern void SHChangeNotify(int wEventId, uint uFlags, System.IntPtr dwItem1, System.IntPtr dwItem2);
+'@ -ErrorAction Stop
+        }
+        # SHCNE_ASSOCCHANGED = 0x08000000, SHCNF_IDLIST = 0x0000
+        [WeChatBridge.ShellNotify]::SHChangeNotify(0x08000000, 0x0000, [IntPtr]::Zero, [IntPtr]::Zero)
+        Log 'SHChangeNotify(SHCNE_ASSOCCHANGED) broadcast sent to refresh share-target cache'
+    }
+    catch {
+        Log "SHChangeNotify broadcast failed (non-fatal): $($_.Exception.Message)"
+    }
     Log "registered $($registered.PackageFullName) at $InstallRoot"
 }
 catch {
