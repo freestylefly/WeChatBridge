@@ -333,6 +333,26 @@ public sealed class UiSmokeTests
             Assert.Equal(Visibility.Collapsed, ((Button)wBroken.FindName("CompatDocsButton")).Visibility);
             wBroken.Close();
 
+            // 3b. OnboardingWindow: Win10 + Huorong blocked IFEO -> must NOT claim ready; repair + named blocker
+            var hooksStore = new OnboardingStateStore(Path.Combine(config, "compat-hooks-missing"));
+            var hooksCompat = CompatLayerStatus.Evaluate(19045, 5487, System.Runtime.InteropServices.Architecture.X64, false, 0, CompatLayerStatus.InstallDir,
+                x64LaunchHooksHealthy: false, securitySoftware: ["火绒"]);
+            var wHooks = new OnboardingWindow(
+                model,
+                hooksStore,
+                () => Task.FromResult(true),
+                () => hooksCompat,
+                () => completePayload);
+            wHooks.Show();
+            WaitFor(() => ((Button)wHooks.FindName("CompatActionButton")).Visibility == Visibility.Visible);
+            var hooksTitle = ((TextBlock)wHooks.FindName("RegistrationTitle")).Text;
+            var hooksDetail = ((TextBlock)wHooks.FindName("RegistrationDetail")).Text;
+            Assert.DoesNotContain("已就绪", hooksTitle);
+            Assert.Contains("没有装完整", hooksTitle);
+            Assert.Contains("「火绒」", hooksDetail);
+            Assert.Equal("!", ((TextBlock)wHooks.FindName("RegistrationMark")).Text);
+            wHooks.Close();
+
             // 4. OnboardingWindow: CompatLeftover -> one-click cleanup button
             var leftoverStore = new OnboardingStateStore(Path.Combine(config, "compat-leftover"));
             var leftoverCompat = CompatLayerStatus.Evaluate(26200, 9974, System.Runtime.InteropServices.Architecture.X64, true, 0, @"C:\TTShim\WeiLaunch.exe");

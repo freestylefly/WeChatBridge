@@ -35,6 +35,23 @@ function Write-CompatLog([string]$Message) {
     }
 }
 
+function Get-SecuritySoftware {
+    # Process name -> product; these suites block IFEO Debugger writes by default.
+    $known = [ordered]@{
+        HipsDaemon = 'Huorong'; HipsTray = 'Huorong'; usysdiag = 'Huorong'
+        ZhuDongFangYu = '360'; '360Tray' = '360'; '360sd' = '360'
+        QQPCRTP = 'Tencent PC Manager'; QQPCTray = 'Tencent PC Manager'
+        kxescore = 'Kingsoft Duba'; kxetray = 'Kingsoft Duba'
+    }
+    $found = New-Object System.Collections.Generic.List[string]
+    foreach ($name in $known.Keys) {
+        if ((Get-Process -Name $name -ErrorAction SilentlyContinue) -and -not $found.Contains($known[$name])) {
+            $found.Add($known[$name])
+        }
+    }
+    return $found
+}
+
 function Format-QuotedArg([string]$Value) {
     if ($null -eq $Value) { return '""' }
     $escaped = $Value.Replace('"', '\"')
@@ -258,12 +275,29 @@ if ($shimOut) {
     Write-CompatLog $shimText
 }
 
+$ifeoBlocked = @()
 if (-not $isArm64) {
     foreach ($t in $Targets) {
         $k = Join-Path $Ifeo $t
-        New-Item $k -Force | Out-Null
-        New-ItemProperty $k -Name Debugger -Value "`"$InstallDir\WeiLaunch.exe`"" -PropertyType String -Force | Out-Null
+        try {
+            New-Item $k -Force | Out-Null
+            New-ItemProperty $k -Name Debugger -Value "`"$InstallDir\WeiLaunch.exe`"" -PropertyType String -Force -ErrorAction Stop | Out-Null
+        } catch {
+            # Security suites (Huorong, 360, ...) deny IFEO Debugger writes even to SYSTEM
+            # although the key ACL allows them. Keep going so the rest of the layer is in
+            # place, then report a dedicated failure below.
+            $ifeoBlocked += $t
+            Write-CompatLog "IFEO_BLOCKED: writing $t Debugger failed: $($_.Exception.GetType().Name): $($_.Exception.Message)"
+        }
     }
+}
+if ($ifeoBlocked.Count -gt 0) {
+    $blockers = @(Get-SecuritySoftware)
+    $blockerText = if ($blockers.Count -gt 0) { $blockers -join ', ' } else { 'unknown' }
+    Write-CompatLog "IFEO_BLOCKED: targets=$($ifeoBlocked -join ',') securitySoftware=$blockerText. Allow the change in the security software (or pause its system protection), then run Repair."
+    $state['ifeoBlocked'] = @($ifeoBlocked)
+    $state['ifeoBlockedBy'] = @($blockers)
+    $state | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $InstallDir 'install-state.json') -Encoding UTF8
 }
 
 # Watchdog: runs as SYSTEM at every boot.
@@ -317,4 +351,9 @@ if (-not $Silent) {
         Write-Host 'Installed with warnings — check output above.' -ForegroundColor Yellow
     }
     Write-Host "Uninstall: powershell.exe -ExecutionPolicy Bypass -File `"$InstallDir\Uninstall-CompatLayer.ps1`""
+}
+
+if ($ifeoBlocked.Count -gt 0) {
+    # Weixin never loads the shim without these hooks, so this is a failed install.
+    throw "IFEO_BLOCKED: IFEO Debugger write denied for $($ifeoBlocked -join ', ') (security software: $blockerText). Allow the change, then run Repair."
 }

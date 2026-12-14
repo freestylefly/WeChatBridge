@@ -176,10 +176,14 @@ public partial class OnboardingWindow : Window
                 break;
 
             case CompatLayerState.CompatBroken:
-                RegistrationTitle.Text = L10n.Text("检测到兼容层异常");
+                RegistrationTitle.Text = compat.LaunchHooksMissing
+                    ? L10n.Text("兼容层没有装完整，微信里还看不到入口")
+                    : L10n.Text("检测到兼容层异常");
                 if (payload.CanInstallOrRepair)
                 {
-                    RegistrationDetail.Text = L10n.Format($"检测到兼容层异常（{compat.CompatEvidence}，错误码 {compat.FormattedHResult}）。可点击下方按钮离线一键修复，或卸载后重试。");
+                    RegistrationDetail.Text = compat.LaunchHooksMissing
+                        ? CompatLayerStatus.DescribeLaunchHooksMissing(compat)
+                        : L10n.Format($"检测到兼容层异常（{compat.CompatEvidence}，错误码 {compat.FormattedHResult}）。可点击下方按钮离线一键修复，或卸载后重试。");
                     _primaryCompatAction = CompatLayerAction.Repair;
                     CompatActionButton.Content = L10n.Text("离线一键修复");
                     CompatActionButton.Visibility = Visibility.Visible;

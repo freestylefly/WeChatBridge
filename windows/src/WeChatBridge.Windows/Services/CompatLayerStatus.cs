@@ -74,7 +74,9 @@ public sealed record CompatLayerAssessment(
     Architecture OsArchitecture,
     bool NativeDllExists,
     int ActivationHResult,
-    string? CompatEvidence)
+    string? CompatEvidence,
+    bool LaunchHooksMissing = false,
+    IReadOnlyList<string>? SecuritySoftware = null)
 {
     public bool CanActivateWatcher => ActivationHResult == 0;
     public bool NeedsAttention => State is CompatLayerState.NeedsCompatX64
@@ -114,6 +116,8 @@ public static class CompatLayerStatus
     private const string ClassRoot = @"SOFTWARE\Microsoft\WindowsRuntime\ActivatableClassId";
     private const string NamespacePrefix = "Windows.ApplicationModel.DataTransfer";
     private const int ErrorCancelled = 1223;
+    /// <summary>Manage-CompatLayer.ps1 exit code when an IFEO Debugger write was denied.</summary>
+    public const int IfeoBlockedExitCode = 7;
     private static readonly TimeSpan ActionTimeout = TimeSpan.FromMinutes(2);
     private static readonly string[] HookedImages = ["Weixin.exe", "shareSender.exe"];
     private static readonly string[] RegisteredClasses =
@@ -186,6 +190,100 @@ public static class CompatLayerStatus
     public static bool IsCompatLayerDebugger(string? debugger) =>
         ExecutableOf(debugger) is { } exe &&
         string.Equals(Path.GetFileName(exe), "WeiLaunch.exe", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// x64 full mode only works when Weixin is started through WeiLaunch: both IFEO
+    /// hooks must point at it, and WeiLaunch.exe plus the winmd must be on disk.
+    /// WinRT activation alone succeeds without them, yet the share menu stays empty.
+    /// Mirrors <c>$compatHealthy</c> in Manage-CompatLayer.ps1.
+    /// </summary>
+    internal static bool X64LaunchHooksHealthy(
+        Func<string, string?> readIfeoDebugger,
+        string installDir,
+        string winmdPath,
+        Func<string, bool>? fileExists = null)
+    {
+        fileExists ??= File.Exists;
+        try
+        {
+            foreach (var image in HookedImages)
+            {
+                if (!IsCompatLayerDebugger(readIfeoDebugger(image)))
+                    return false;
+            }
+            return fileExists(Path.Combine(installDir, "WeiLaunch.exe")) && fileExists(winmdPath);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool CurrentX64LaunchHooksHealthy() =>
+        X64LaunchHooksHealthy(
+            ReadIfeoDebuggerFromRegistry,
+            InstallDir,
+            Path.Combine(Environment.SystemDirectory, "WinMetadata",
+                $"{NamespacePrefix}.TransferTargetWatcher.winmd"));
+
+    /// <summary>
+    /// Security suites known to block IFEO <c>Debugger</c> writes ("映像劫持" protection),
+    /// keyed by process name without extension.
+    /// </summary>
+    private static readonly (string Process, string Name)[] KnownSecuritySoftware =
+    [
+        ("HipsDaemon", "火绒"),
+        ("HipsTray", "火绒"),
+        ("usysdiag", "火绒"),
+        ("ZhuDongFangYu", "360"),
+        ("360Tray", "360"),
+        ("360sd", "360"),
+        ("QQPCRTP", "腾讯电脑管家"),
+        ("QQPCTray", "腾讯电脑管家"),
+        ("kxescore", "金山毒霸"),
+        ("kxetray", "金山毒霸"),
+    ];
+
+    /// <summary>Friendly names of running security suites that may block IFEO writes.</summary>
+    public static IReadOnlyList<string> DetectSecuritySoftware() =>
+        DetectSecuritySoftware(name =>
+        {
+            var procs = Process.GetProcessesByName(name);
+            foreach (var p in procs) p.Dispose();
+            return procs.Length > 0;
+        });
+
+    internal static IReadOnlyList<string> DetectSecuritySoftware(Func<string, bool> isRunning)
+    {
+        var found = new List<string>();
+        foreach (var (process, name) in KnownSecuritySoftware)
+        {
+            try
+            {
+                if (!found.Contains(name) && isRunning(process))
+                    found.Add(name);
+            }
+            catch
+            {
+                // Access denied on a protected process → just skip it.
+            }
+        }
+        return found;
+    }
+
+    /// <summary>
+    /// User-facing explanation for an x64 compat layer whose Weixin launch hooks are
+    /// missing — typically an IFEO write blocked by a security suite.
+    /// </summary>
+    public static string DescribeLaunchHooksMissing(CompatLayerAssessment assessment)
+    {
+        var lead = L10n.Text("兼容层没有装完整：微信的启动接管（注册表「映像劫持」项）没有写进系统，微信「转发到其他应用」里不会出现微信流。");
+        var software = assessment.SecuritySoftware is { Count: > 0 } list ? string.Join("、", list) : null;
+        var advice = software is not null
+            ? L10n.Format($"这一步很可能被「{software}」拦截了。请在{software}里允许本次修改（或暂时关闭它的系统防护），再点「离线一键修复」，然后从托盘彻底退出微信并重新打开。")
+            : L10n.Text("常见原因是安全软件拦截了这次修改。请允许修改（或暂时关闭安全软件的系统防护），再点「离线一键修复」，然后从托盘彻底退出微信并重新打开。");
+        return lead + advice;
+    }
 
     /// <summary>Whether a WinRT class DllPath points at the layer's shim.</summary>
     public static bool IsCompatLayerDllPath(string? dllPath) =>
@@ -621,6 +719,18 @@ public static class CompatLayerStatus
                 return new CompatActionResult(CompatActionOutcome.Succeeded, 0, okMessage);
             }
 
+            if (proc.ExitCode == IfeoBlockedExitCode)
+            {
+                var software = DetectSecuritySoftware();
+                var who = software.Count > 0 ? string.Join("、", software) : null;
+                return new CompatActionResult(
+                    CompatActionOutcome.Failed,
+                    proc.ExitCode,
+                    who is not null
+                        ? L10n.Format($"修复没有完成：写入微信启动接管（映像劫持）时被「{who}」拦截。请在{who}里允许这次修改（或暂时关闭它的系统防护）后再点一次修复。")
+                        : L10n.Text("修复没有完成：写入微信启动接管（映像劫持）时被拒绝，通常是安全软件拦截。请允许这次修改（或暂时关闭安全软件的系统防护）后再点一次修复。"));
+            }
+
             return new CompatActionResult(
                 CompatActionOutcome.Failed,
                 proc.ExitCode,
@@ -664,11 +774,14 @@ public static class CompatLayerStatus
         Architecture osArchitecture,
         bool nativeDllExists,
         int activationHResult,
-        string? compatEvidence)
+        string? compatEvidence,
+        bool x64LaunchHooksHealthy = true,
+        IReadOnlyList<string>? securitySoftware = null)
     {
         var usableNative = OsProvidesUsableApi(build, ubr, osArchitecture, nativeDllExists);
         var activated = activationHResult == 0;
         var hasCompat = !string.IsNullOrWhiteSpace(compatEvidence);
+        var launchHooksMissing = false;
 
         CompatLayerState state;
         if (usableNative)
@@ -694,7 +807,14 @@ public static class CompatLayerStatus
         else
         {
             // x64 without usable native API (Win10, Win11 23H2, or early Win11 24H2 < 26100.7015)
-            if (activated)
+            // Activation alone is not enough here: Weixin only sees the shim when it is
+            // started through WeiLaunch (IFEO). Security suites often block that write.
+            if (activated && hasCompat && !x64LaunchHooksHealthy)
+            {
+                state = CompatLayerState.CompatBroken;
+                launchHooksMissing = true;
+            }
+            else if (activated)
             {
                 state = hasCompat ? CompatLayerState.CompatActive : CompatLayerState.NativeReady;
             }
@@ -705,18 +825,25 @@ public static class CompatLayerStatus
         }
 
         return new CompatLayerAssessment(
-            state, build, ubr, osArchitecture, nativeDllExists, activationHResult, compatEvidence);
+            state, build, ubr, osArchitecture, nativeDllExists, activationHResult, compatEvidence,
+            launchHooksMissing,
+            launchHooksMissing ? securitySoftware ?? [] : null);
     }
 
     /// <summary>Live assessment of the current machine.</summary>
-    public static CompatLayerAssessment AssessCurrentSystem() =>
-        Evaluate(
+    public static CompatLayerAssessment AssessCurrentSystem()
+    {
+        var hooksHealthy = CurrentX64LaunchHooksHealthy();
+        return Evaluate(
             Environment.OSVersion.Version.Build,
             ReadCurrentUbr(),
             RuntimeInformation.OSArchitecture,
             SystemHasNativeTransferTargetsDll(),
             ProbeWatcherActivationHResult(),
-            FindCompatEvidence());
+            FindCompatEvidence(),
+            hooksHealthy,
+            hooksHealthy ? null : DetectSecuritySoftware());
+    }
 
     /// <summary>
     /// Leftover evidence — only meaningful once the OS provides a real API

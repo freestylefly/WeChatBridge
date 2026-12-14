@@ -282,6 +282,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             {
                 Services.CompatLayerState.UnsupportedArm64Pre26100 => L10n.Format(
                     $"当前为 ARM64 早期系统（Windows {assessment.FormattedBuild}），微信暂不调用该接口，可通过右键「系统共享」使用 WeChatBridge。"),
+                Services.CompatLayerState.CompatBroken when assessment.LaunchHooksMissing => L10n.Text(
+                    "兼容层没有装完整，微信转发菜单里还看不到微信流（启动接管可能被安全软件拦截），请在「通用」设置页一键修复。"),
                 Services.CompatLayerState.CompatBroken => L10n.Format(
                     $"检测到兼容层异常（{assessment.FormattedHResult}），请在「通用」设置页一键修复或卸载。"),
                 Services.CompatLayerState.NeedsCompatArm64 => L10n.Format(

@@ -40,7 +40,9 @@ public sealed record ShareHealthReport(
         if (Compat.State == CompatLayerState.NeedsCompatArm64)
             return L10n.Text("ARM64 设备需安装兼容层（精简模式）才能在微信面板显示");
         if (Compat.State == CompatLayerState.CompatBroken)
-            return L10n.Text("已检测到兼容层，但分享枚举组件未能加载");
+            return Compat.LaunchHooksMissing
+                ? L10n.Text("兼容层没有装完整，微信里还看不到入口")
+                : L10n.Text("已检测到兼容层，但分享枚举组件未能加载");
         if (Compat.State == CompatLayerState.NeedsCompatX64)
             return L10n.Text("当前系统版本不支持微信分享面板枚举");
         if (!PackageRegistered)
@@ -68,6 +70,9 @@ public sealed record ShareHealthReport(
                 break;
             case CompatLayerState.NeedsCompatArm64:
                 lines.Add(L10n.Format($"当前为 ARM64 Windows（Build {Compat.FormattedBuild}），系统内置 TransferTargets.dll 为纯 ARM64，x64 微信加载会报 {Compat.FormattedHResult} 而只显示 WorkBuddy。可点击下方按钮离线一键安装 ARM64 精简模式兼容层（无 IFEO 注入），或使用系统「共享」面板。"));
+                break;
+            case CompatLayerState.CompatBroken when Compat.LaunchHooksMissing:
+                lines.Add(CompatLayerStatus.DescribeLaunchHooksMissing(Compat));
                 break;
             case CompatLayerState.CompatBroken:
                 lines.Add(L10n.Format($"检测到兼容层（{Compat.CompatEvidence}），但 WinRT 激活仍失败（错误码 {Compat.FormattedHResult}）。常见原因：旧版兼容层残留、DLL 被安全软件隔离或系统更新覆盖了注册表。请点击下方按钮离线一键修复兼容层并彻底退出重启微信。"));
@@ -379,6 +384,7 @@ internal static class ShareRegistrationProbe
         sb.AppendLine($"WatcherActivationHR: {report.Compat.FormattedHResult} (CanActivate={report.Compat.CanActivateWatcher})");
         var bundled = CompatLayerStatus.FindBundledCompatPayload();
         sb.AppendLine($"CompatState: {report.Compat.State} Evidence={Redact(report.Compat.CompatEvidence)}");
+        sb.AppendLine($"LaunchHooksMissing: {report.Compat.LaunchHooksMissing} SecuritySoftware={(report.Compat.SecuritySoftware is { Count: > 0 } sw ? string.Join(",", sw) : "none")}");
         sb.AppendLine($"BundledCompatPayload: Complete={bundled.IsComplete} Root={Redact(bundled.RootDirectory)} Missing={(bundled.MissingFiles.Count == 0 ? "none" : string.Join(",", bundled.MissingFiles))}");
         sb.AppendLine($"PackageRegistered: {report.PackageRegistered} FullName={report.PackageFullName}");
         sb.AppendLine($"ExternalLocation: {Redact(report.ExternalLocation)} AssetsOk={report.ExternalAssetsOk}");

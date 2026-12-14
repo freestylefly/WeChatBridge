@@ -474,5 +474,10 @@ catch {
         # Never cause an MSI 1603 rollback during installer auto-compat steps.
         exit 0
     }
+    if ($_.Exception.Message -like 'IFEO_BLOCKED:*') {
+        # Dedicated code so the app can tell the user which security software to allow.
+        if (-not $Silent) { Write-Error $_.Exception.Message }
+        exit 7
+    }
     throw
 }

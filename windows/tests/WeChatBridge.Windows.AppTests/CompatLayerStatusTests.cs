@@ -134,6 +134,97 @@ public sealed class CompatLayerStatusTests
         Assert.False(noUbr.CanUninstallCompatLayer);
     }
 
+    // Reproduced on Win10 19045.5487 + Huorong: WinRT classes registered (activation OK)
+    // but the IFEO Debugger write was denied, so Weixin never showed the entry while
+    // the app claimed the layer was active.
+    [Fact]
+    public void EvaluateX64WithActivationButMissingLaunchHooksIsBroken()
+    {
+        var huorong = new[] { "火绒" };
+        var broken = CompatLayerStatus.Evaluate(
+            19045, 5487, Architecture.X64, false, 0, CompatLayerStatus.InstallDir,
+            x64LaunchHooksHealthy: false, securitySoftware: huorong);
+        Assert.Equal(CompatLayerState.CompatBroken, broken.State);
+        Assert.True(broken.LaunchHooksMissing);
+        Assert.True(broken.NeedsAttention);
+        Assert.True(broken.CanInstallCompatLayer);
+        Assert.Equal(huorong, broken.SecuritySoftware);
+
+        var healthy = CompatLayerStatus.Evaluate(
+            19045, 5487, Architecture.X64, false, 0, CompatLayerStatus.InstallDir,
+            x64LaunchHooksHealthy: true);
+        Assert.Equal(CompatLayerState.CompatActive, healthy.State);
+        Assert.False(healthy.LaunchHooksMissing);
+        Assert.Null(healthy.SecuritySoftware);
+    }
+
+    [Theory]
+    // Native-ready x64: hooks are irrelevant.
+    [InlineData(26200, 9974, Architecture.X64, true, 0, null, CompatLayerState.NativeReady)]
+    // ARM64 slim mode never installs IFEO hooks.
+    [InlineData(26100, 7015, Architecture.Arm64, true, 0, @"C:\Program Files\TransferTargetShim", CompatLayerState.CompatActive)]
+    // Nothing installed yet: still a plain install prompt.
+    [InlineData(19045, 5487, Architecture.X64, false, unchecked((int)0x80040154), null, CompatLayerState.NeedsCompatX64)]
+    // Activation already failing: keep the original broken reason.
+    [InlineData(19045, 5487, Architecture.X64, false, unchecked((int)0x8007007E), @"C:\Program Files\TransferTargetShim", CompatLayerState.CompatBroken)]
+    public void EvaluateIgnoresLaunchHooksOutsideX64CompatActivation(
+        int build, int ubr, Architecture arch, bool nativeDll, int hr, string? evidence, CompatLayerState expected)
+    {
+        var assessment = CompatLayerStatus.Evaluate(build, ubr, arch, nativeDll, hr, evidence, x64LaunchHooksHealthy: false);
+        Assert.Equal(expected, assessment.State);
+        Assert.False(assessment.LaunchHooksMissing);
+    }
+
+    [Fact]
+    public void X64LaunchHooksHealthyRequiresBothHooksLauncherAndWinmd()
+    {
+        const string installDir = @"C:\Program Files\TransferTargetShim";
+        const string winmd = @"C:\Windows\System32\WinMetadata\Windows.ApplicationModel.DataTransfer.TransferTargetWatcher.winmd";
+        var ours = $"\"{installDir}\\WeiLaunch.exe\"";
+        Func<string, bool> allFiles = _ => true;
+
+        Assert.True(CompatLayerStatus.X64LaunchHooksHealthy(_ => ours, installDir, winmd, allFiles));
+        // Huorong case: Weixin.exe key exists but Debugger was never written.
+        Assert.False(CompatLayerStatus.X64LaunchHooksHealthy(
+            img => img == "Weixin.exe" ? null : ours, installDir, winmd, allFiles));
+        Assert.False(CompatLayerStatus.X64LaunchHooksHealthy(
+            img => img == "shareSender.exe" ? @"C:\Tools\other.exe" : ours, installDir, winmd, allFiles));
+        Assert.False(CompatLayerStatus.X64LaunchHooksHealthy(
+            _ => ours, installDir, winmd, p => !p.EndsWith("WeiLaunch.exe", StringComparison.OrdinalIgnoreCase)));
+        Assert.False(CompatLayerStatus.X64LaunchHooksHealthy(
+            _ => ours, installDir, winmd, p => !p.EndsWith(".winmd", StringComparison.OrdinalIgnoreCase)));
+        Assert.False(CompatLayerStatus.X64LaunchHooksHealthy(
+            _ => throw new UnauthorizedAccessException(), installDir, winmd, allFiles));
+    }
+
+    [Fact]
+    public void DetectSecuritySoftwareDeduplicatesProducts()
+    {
+        var running = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "HipsDaemon", "HipsTray", "360Tray" };
+        Assert.Equal(new[] { "火绒", "360" }, CompatLayerStatus.DetectSecuritySoftware(running.Contains));
+        Assert.Empty(CompatLayerStatus.DetectSecuritySoftware(_ => false));
+        Assert.Empty(CompatLayerStatus.DetectSecuritySoftware(_ => throw new InvalidOperationException()));
+    }
+
+    [Fact]
+    public void DescribeLaunchHooksMissingNamesSecuritySoftwareWhenKnown()
+    {
+        var withHuorong = CompatLayerStatus.Evaluate(
+            19045, 5487, Architecture.X64, false, 0, CompatLayerStatus.InstallDir,
+            x64LaunchHooksHealthy: false, securitySoftware: ["火绒"]);
+        var text = CompatLayerStatus.DescribeLaunchHooksMissing(withHuorong);
+        Assert.Contains("映像劫持", text);
+        Assert.Contains("「火绒」", text);
+        Assert.Contains("离线一键修复", text);
+
+        var unknown = CompatLayerStatus.Evaluate(
+            19045, 5487, Architecture.X64, false, 0, CompatLayerStatus.InstallDir,
+            x64LaunchHooksHealthy: false);
+        var generic = CompatLayerStatus.DescribeLaunchHooksMissing(unknown);
+        Assert.Contains("安全软件", generic);
+        Assert.DoesNotContain("火绒", generic);
+    }
+
     [Fact]
     public void FindCompatEvidenceDetectsInstallDirLegacy108BinariesAndRegistryWithoutLogFalsePositives()
     {
