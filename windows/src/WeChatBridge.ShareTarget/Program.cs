@@ -197,9 +197,17 @@ internal static class Program
             if (payload is null || payload.Abort is not null || payload.Items is not { Count: > 0 })
             {
                 picker?.Close();
-                await writer.WriteLineAsync(JsonSerializer.Serialize(
-                    new StubShareReply(false, payload?.Abort ?? "空分享负载。"),
-                    StubForwarder.JsonOptions));
+                InboxLogger.Write(paths, $"keeper 收到空或中止分享：{payload?.Abort ?? "空分享负载。"}");
+                try
+                {
+                    await writer.WriteLineAsync(JsonSerializer.Serialize(
+                        new StubShareReply(false, payload?.Abort ?? "空分享负载。"),
+                        StubForwarder.JsonOptions));
+                }
+                catch (IOException)
+                {
+                    // Stub may have already closed the pipe after sending abort.
+                }
                 return;
             }
 
@@ -267,11 +275,32 @@ internal static class Program
             if (picker is not null)
                 Trace(paths, "share.picker-up");
 
+            var resetBrokenShareSender = false;
             try
             {
+                List<InboxSourceFile> sources;
                 if (!operation.Data.Contains(StandardDataFormats.StorageItems))
-                    throw new InboxValidationException("PoC 只接收文件型分享，当前分享不包含 StorageItems。");
-                var sources = await SourcesAsync(operation);
+                {
+                    if (StubForwarder.IsWeixinShareSenderSampleFallback(operation))
+                    {
+                        resetBrokenShareSender = true;
+                        InboxLogger.Write(paths, "检测到微信 shareSender.exe 占位符异常（退化为示例文本），尝试从微信临时导出目录兜底恢复 ZIP。");
+                        var recovered = WeixinShareSenderRecovery.TryFindRecentTempArchive();
+                        if (recovered is null)
+                            throw new InboxValidationException("微信转发插件异常（未传入文件），已自动重置插件，请重新转发一次。");
+                        var name = Path.GetFileName(recovered);
+                        InboxLogger.Write(paths, $"已从微信临时导出目录兜底恢复：{name}");
+                        sources = [new InboxSourceFile(recovered, name, "application/x-zip-compressed", 0, 0)];
+                    }
+                    else
+                    {
+                        throw new InboxValidationException("PoC 只接收文件型分享，当前分享不包含 StorageItems。");
+                    }
+                }
+                else
+                {
+                    sources = await SourcesAsync(operation);
+                }
                 StubForwarder.ShareReports.DataRetrieved(operation);
                 await ProcessShareAsync(paths, sources, action, entryPick, picker);
                 StubForwarder.ShareReports.Completed(operation);
@@ -283,6 +312,11 @@ internal static class Program
                 picker?.Close();
                 InboxLogger.Write(paths, "Share Target 处理失败", error);
                 StubForwarder.ShareReports.Failed(operation, error.Message);
+            }
+            finally
+            {
+                if (resetBrokenShareSender)
+                    WeixinShareSenderRecovery.TryResetBrokenShareSender(msg => InboxLogger.Write(paths, msg));
             }
         }
         catch (Exception error)

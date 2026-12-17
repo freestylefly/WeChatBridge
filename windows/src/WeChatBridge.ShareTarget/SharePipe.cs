@@ -88,18 +88,28 @@ internal static class StubForwarder
             return false; // no keeper listening — become it
         }
 
+        var resetBrokenShareSender = false;
         try
         {
             var writer = new StreamWriter(pipe) { AutoFlush = true };
             var reader = new StreamReader(pipe);
 
-            var abort = ValidateAndCollect(operation, out var items);
+            var abort = ValidateAndCollect(operation, paths, out var items, out resetBrokenShareSender);
             if (abort is not null)
             {
+                InboxLogger.Write(paths, $"Share Target 校验中止：{abort}");
                 writer.WriteLine(JsonSerializer.Serialize(
                     new StubSharePayload(null, abort), JsonOptions));
-                _ = reader.ReadLineAsync();
+                // Give the keeper a brief window to send its abort ack so it
+                // does not trip over a broken pipe on exit.
+                try
+                {
+                    _ = Task.WhenAny(reader.ReadLineAsync(), Task.Delay(500)).GetAwaiter().GetResult();
+                }
+                catch { }
                 ShareReports.Failed(operation, abort);
+                if (resetBrokenShareSender)
+                    WeixinShareSenderRecovery.TryResetBrokenShareSender(msg => InboxLogger.Write(paths, msg));
                 return true;
             }
 
@@ -128,6 +138,8 @@ internal static class StubForwarder
             {
                 ShareReports.Failed(operation, reply?.Error ?? "keeper 未确认。");
             }
+            if (resetBrokenShareSender)
+                WeixinShareSenderRecovery.TryResetBrokenShareSender(msg => InboxLogger.Write(paths, msg));
             return true;
         }
         catch (Exception error)
@@ -143,14 +155,38 @@ internal static class StubForwarder
 
     /// <summary>
     /// The stub-side copy of the share's validation: only files WeChat
-    /// actually placed get a path worth forwarding.
+    /// actually placed get a path worth forwarding. When WeChat's own
+    /// <c>shareSender.exe</c> loses its temp Cloud Files placeholder folder and
+    /// degrades to Microsoft's sample text payload, recover the freshly
+    /// exported ZIP from WeChat's <c>tmp_records</c> directory and schedule a
+    /// plugin reset.
     /// </summary>
     private static string? ValidateAndCollect(
-        ShareOperation operation, out List<StubShareItem> items)
+        ShareOperation operation,
+        InboxPaths paths,
+        out List<StubShareItem> items,
+        out bool resetBrokenShareSender)
     {
         items = new List<StubShareItem>();
+        resetBrokenShareSender = false;
         if (!operation.Data.Contains(StandardDataFormats.StorageItems))
+        {
+            if (IsWeixinShareSenderSampleFallback(operation))
+            {
+                resetBrokenShareSender = true;
+                InboxLogger.Write(paths, "检测到微信 shareSender.exe 占位符异常（退化为示例文本），尝试从微信临时导出目录兜底恢复 ZIP。");
+                var recovered = WeixinShareSenderRecovery.TryFindRecentTempArchive();
+                if (recovered is not null)
+                {
+                    var name = Path.GetFileName(recovered);
+                    items.Add(new StubShareItem(recovered, name, "application/x-zip-compressed"));
+                    InboxLogger.Write(paths, $"已从微信临时导出目录兜底恢复：{name}");
+                    return null;
+                }
+                return "微信转发插件异常（未传入文件），已自动重置插件，请重新转发一次。";
+            }
             return "PoC 只接收文件型分享，当前分享不包含 StorageItems。";
+        }
 
         var storageItems = operation.Data.GetStorageItemsAsync()
             .AsTask().GetAwaiter().GetResult();
@@ -166,6 +202,31 @@ internal static class StubForwarder
             items.Add(new StubShareItem(file.Path, file.Name, file.ContentType));
         }
         return null;
+    }
+
+    internal static bool IsWeixinShareSenderSampleFallback(ShareOperation operation)
+    {
+        string? title = null;
+        string? description = null;
+        string? text = null;
+        try
+        {
+            title = operation.Data.Properties?.Title;
+            description = operation.Data.Properties?.Description;
+        }
+        catch { }
+
+        if (WeixinShareSenderRecovery.IsSampleFallbackPayload(title, description, text))
+            return true;
+
+        try
+        {
+            if (operation.Data.Contains(StandardDataFormats.Text))
+                text = operation.Data.GetTextAsync().AsTask().GetAwaiter().GetResult();
+        }
+        catch { }
+
+        return WeixinShareSenderRecovery.IsSampleFallbackPayload(title, description, text);
     }
 
     /// <summary>
