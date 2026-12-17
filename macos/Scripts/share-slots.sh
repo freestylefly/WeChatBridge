@@ -25,6 +25,7 @@ SHARE_SLOTS=(
 	"WorkBuddy|WeChatBridgeShareWorkBuddy|ShareWorkBuddy|workBuddy|发给 WorkBuddy"
 	"WeSight|WeChatBridgeShareWeSight|ShareWeSight|weSight|发给 WeSight"
 	"DeepSeekHarness|WeChatBridgeShareDeepSeekHarness|ShareDeepSeekHarness|deepSeekHarness|发给 DeepSeek Harness"
+	"Antigravity|WeChatBridgeShareAntigravity|ShareAntigravity|antigravity|发给 Antigravity"
 	"Obsidian|WeChatBridgeShareObsidian|ShareObsidian|obsidian|沉淀到 Obsidian"
 	"Collection|WeChatBridgeShareCollection|ShareCollection|collect|分批收集到微信流"
 	"Folder|WeChatBridgeShareFolder|ShareFolder|folder|沉淀到文件夹"
@@ -42,6 +43,7 @@ share_logo_name() {
 		QwenWork) printf '%s' "02-qwen.png" ;;
 		WorkBuddy) printf '%s' "06-workbuddy.png" ;;
 		WeSight) printf '%s' "07-wesight.png" ;;
+		Antigravity) printf '%s' "08-antigravity.png" ;;
 		Obsidian) printf '%s' "05-obsidian.png" ;;
 	esac
 }

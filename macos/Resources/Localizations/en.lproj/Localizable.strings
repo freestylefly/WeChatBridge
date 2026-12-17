@@ -29,6 +29,7 @@
 "移到废纸篓" = "Move to Trash";
 "复制到剪贴板" = "Copy to Clipboard";
 "发给 %@" = "Send to %@";
+"发给 Antigravity" = "Send to Antigravity";
 "发给豆包" = "Send to Doubao";
 "发给 WeSight" = "Send to WeSight";
 "发给 DeepSeek Harness" = "Send to DeepSeek Harness";
@@ -43,6 +44,8 @@
 "还没有添加自定义应用。" = "No custom apps added yet.";
 "已取消" = "Cancelled";
 "这条转发没有指定目标 App。" = "This forward has no target app.";
+"聊天记录过长已截断，完整内容见：%@" = "Transcript truncated; full text saved at: %@";
+"其余 %d 个附件已解压至：%@" = "%d additional attachments extracted to: %@";
 "Codex" = "Codex";
 "Claude" = "Claude";
 "豆包" = "Doubao";
@@ -126,6 +129,7 @@
 "只复制，不自动粘贴" = "Copies only; does not paste automatically";
 "管理…" = "Manage…";
 "入口没有出现在微信菜单里？" = "Entry missing from WeChat’s menu?";
+"激活 Antigravity 并直接粘贴到输入框。" = "Brings Antigravity forward and pastes straight into its input.";
 "激活 ChatGPT 并直接粘贴到输入框。" = "Brings ChatGPT forward and pastes straight into its input.";
 "激活 Claude 并直接粘贴到输入框。" = "Brings Claude forward and pastes straight into its input.";
 "激活豆包并直接粘贴到输入框。" = "Brings Doubao forward and pastes straight into its input.";
