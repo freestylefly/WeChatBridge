@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 公共字符串：归 A0.2，其他任务只读（android-plan §5.8）。 -->
+<resources>
+    <string name="app_name">微信流</string>
+    <string name="placeholder_coming">开发中</string>
+    <string name="action_back">返回</string>
+    <string name="action_done">完成</string>
+    <string name="action_cancel">取消</string>
+    <string name="nav_relay">中转站</string>
+    <string name="nav_detail">批次详情</string>
+    <string name="nav_deliver">投递</string>
+    <string name="nav_scenes">场景</string>
+    <string name="nav_targets">投递目标</string>
+    <string name="nav_settings">设置</string>
+    <string name="nav_onboarding">使用引导</string>
+    <string name="nav_collection">收集</string>
+</resources>

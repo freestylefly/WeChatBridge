@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- strings_onboarding：首次引导（A4.6）。 -->
+<resources>
+    <string name="onboarding_skip">跳过</string>
+    <string name="onboarding_previous">上一步</string>
+    <string name="onboarding_next">下一步</string>
+    <string name="onboarding_start">开始使用</string>
+    <string name="onboarding_progress">第 %1$d 步，共 %2$d 步</string>
+
+    <!-- 第 1 步：在微信里怎么找到微信流 -->
+    <string name="onboarding_find_title">在微信里找到微信流</string>
+    <string name="onboarding_find_intro">微信不会主动把内容交给别的 App，需要你在微信里手动把内容「发」到微信流。</string>
+    <string name="onboarding_case_a_title">聊天记录（多选）</string>
+    <string name="onboarding_case_a_step1">在聊天里长按一条消息，点「多选」，勾选要保存的消息。</string>
+    <string name="onboarding_case_a_step2">点「转发」或「更多」。</string>
+    <string name="onboarding_case_a_step3">选「其他应用」（或「用其他应用打开」）。</string>
+    <string name="onboarding_case_a_step4">在列表里选「微信流」，看到「已存入中转站」就完成了。</string>
+    <string name="onboarding_case_b_title">文件、图片、链接（逐条）</string>
+    <string name="onboarding_case_b_step1">长按要保存的文件、图片或链接。</string>
+    <string name="onboarding_case_b_step2">点「用其他应用打开」或「分享」。</string>
+    <string name="onboarding_case_b_step3">在列表里选「微信流」，看到「已存入中转站」就完成了。</string>
+
+    <!-- 第 2 步：悬浮球（安卓特色） -->
+    <string name="onboarding_bubble_title">开启智能边缘把手（推荐）</string>
+    <string name="onboarding_bubble_intro">开启后，在微信里连续转发不会打断聊天；极细贴边把手只在有暂存时浮现，点按或向内轻滑即可一键投递或填入 AI。</string>
+    <string name="onboarding_bubble_card_title">边聊边收，随时投递</string>
+    <string name="onboarding_bubble_point_1">分享后不弹收据卡，直接回到微信继续浏览</string>
+    <string name="onboarding_bubble_point_2">平时自动隐藏不遮挡屏幕，支持边缘把手与快捷磁贴呼出</string>
+    <string name="onboarding_bubble_enable">一键开启智能边缘把手</string>
+    <string name="onboarding_bubble_enabled">智能边缘把手已开启</string>
+    <string name="onboarding_bubble_denied">未授予悬浮窗权限，可先跳过，之后在设置里随时开启。</string>
+
+    <!-- 第 3 步：通知与知识库 -->
+    <string name="onboarding_setup_title">通知与知识库（可选）</string>
+    <string name="onboarding_setup_intro">按需开启通知提醒或绑定 Obsidian 库，跳过也不影响基本使用，随时可在设置里修改。</string>
+
+    <!-- 第 2 步：通知 -->
+    <string name="onboarding_notify_title">开启通知（可选）</string>
+    <string name="onboarding_notify_intro">通知只用来帮你更快完成这两件事，随时可以在系统设置里关闭。</string>
+    <string name="onboarding_notify_reason_collect">分批收集时，在通知栏显示常驻通知，随时查看已收集的数量并结束收集。</string>
+    <string name="onboarding_notify_reason_quick">存入之后，通知里直接带有「投递」按钮，一步送给你常用的 AI 或 Agent。</string>
+    <string name="onboarding_notify_enable">开启通知</string>
+    <string name="onboarding_notify_enabled">通知已开启</string>
+    <string name="onboarding_notify_denied">通知未开启。不影响使用，之后可以在系统设置里打开。</string>
+
+    <!-- 第 3 步：Obsidian 库或文件夹 -->
+    <string name="onboarding_vault_title">选择 Obsidian 库（可选）</string>
+    <string name="onboarding_vault_intro">想让 Agent 长期记住这些内容，可以把它们写成笔记，存进你的 Obsidian 库或任意文件夹，当作知识库。不选也可以，之后能在投递面板里再选。</string>
+    <string name="onboarding_vault_pick">选择 Obsidian 库或文件夹</string>
+    <string name="onboarding_vault_change">重新选择</string>
+    <string name="onboarding_vault_chosen">已选择：%1$s</string>
+    <string name="onboarding_vault_chosen_unnamed">已选择文件夹</string>
+    <string name="onboarding_vault_failed">没能获得这个文件夹的写入权限，请换一个文件夹再试。</string>
+</resources>

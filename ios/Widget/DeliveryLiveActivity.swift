@@ -25,12 +25,19 @@ struct DeliveryLiveActivity: Widget {
                     TargetGlyph(attributes: context.attributes, size: 40).padding(.trailing, 4)
                 }
                 DynamicIslandExpandedRegion(.center) {
-                    VStack(spacing: 2) {
-                        Text(context.attributes.title).font(.headline).lineLimit(1)
-                        Text("投递到「\(context.attributes.targetName)」· \(context.state.status)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                    VStack(spacing: 3) {
+                        Text(context.attributes.title)
+                            .font(.headline)
                             .lineLimit(1)
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(Color("AccentColor"))
+                                .frame(width: 6, height: 6)
+                            Text("投递到「\(context.attributes.targetName)」· \(context.state.status)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
@@ -56,12 +63,19 @@ private struct LockScreenView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
                 AppGlyph(size: 44)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(context.attributes.title).font(.headline).lineLimit(1)
-                    Text(context.attributes.detail.isEmpty ? context.state.status : "\(context.attributes.detail) · \(context.state.status)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(context.attributes.title)
+                        .font(.headline)
                         .lineLimit(1)
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(Color("AccentColor"))
+                            .frame(width: 6, height: 6)
+                        Text(context.attributes.detail.isEmpty ? context.state.status : "\(context.attributes.detail) · \(context.state.status)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                 }
                 Spacer(minLength: 0)
                 TargetGlyph(attributes: context.attributes, size: 36)
@@ -69,6 +83,13 @@ private struct LockScreenView: View {
             ActionRow(context: context)
         }
         .padding(16)
+        .background(
+            LinearGradient(
+                colors: [Color("AccentColor").opacity(0.08), Color.clear],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        )
     }
 }
 
@@ -78,7 +99,7 @@ private struct ActionRow: View {
     var body: some View {
         HStack(spacing: 8) {
             Link(destination: context.attributes.detailURL) {
-                Label("回到微信流", systemImage: "arrow.uturn.backward")
+                Label("回到信息桥", systemImage: "arrow.uturn.backward")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(ActionStyle(prominent: true))
@@ -108,8 +129,51 @@ private struct ActionStyle: ButtonStyle {
             .padding(.vertical, 9)
             .padding(.horizontal, 12)
             .foregroundStyle(prominent ? Color.white : Color.primary)
-            .background(prominent ? Color("AccentColor") : Color.secondary.opacity(0.25), in: Capsule())
-            .opacity(configuration.isPressed ? 0.7 : 1)
+            .background {
+                if prominent {
+                    Capsule()
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    Color("AccentColor"),
+                                    Color("AccentColor").opacity(0.88),
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .overlay {
+                            Capsule()
+                                .strokeBorder(
+                                    LinearGradient(
+                                        colors: [Color.white.opacity(0.40), Color.white.opacity(0.06)],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    ),
+                                    lineWidth: 0.75
+                                )
+                        }
+                } else {
+                    Capsule()
+                        .fill(.ultraThinMaterial)
+                        .overlay {
+                            Capsule()
+                                .fill(Color("AccentColor").opacity(0.07))
+                        }
+                        .overlay {
+                            Capsule()
+                                .strokeBorder(
+                                    LinearGradient(
+                                        colors: [Color.white.opacity(0.28), Color.primary.opacity(0.08)],
+                                        startPoint: .top,
+                                        endPoint: .bottom
+                                    ),
+                                    lineWidth: 0.75
+                                )
+                        }
+                }
+            }
+            .opacity(configuration.isPressed ? 0.75 : 1)
     }
 }
 

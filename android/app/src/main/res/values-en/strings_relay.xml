@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="relay_bubble_chip">Edge handle</string>
+    <string name="relay_bubble_permission_hint">Enable “Display over other apps” first</string>
+    <string name="relay_filter_all">All</string>
+    <string name="relay_filter_undelivered">Undelivered</string>
+    <string name="relay_filter_undelivered_count">Undelivered %1$d</string>
+    <string name="relay_filter_collecting">Collecting</string>
+    <string name="relay_action_select">Select</string>
+    <string name="relay_selected_count">%1$d selected</string>
+    <string name="relay_select_all">Select all</string>
+    <string name="relay_clear_selection">Cancel selection</string>
+
+    <string name="relay_search">Search</string>
+    <string name="relay_search_hint">Search title, preview, or source</string>
+    <string name="relay_search_clear">Clear search text</string>
+    <string name="relay_search_collapse">Collapse</string>
+    <string name="relay_search_empty_title">No results for “%1$s”</string>
+
+    <string name="relay_action_merge_deliver">Merge and deliver</string>
+    <string name="relay_action_delete">Delete</string>
+    <string name="relay_deleted">Deleted: %1$d</string>
+    <string name="relay_undo">Undo</string>
+
+    <string name="relay_add">Add</string>
+    <string name="relay_add_sheet_title">Add to Relay</string>
+    <string name="relay_import_files">Import from files</string>
+    <string name="relay_import_files_desc">Import chat archives, documents, or images</string>
+    <string name="relay_import_clipboard">Paste clipboard text</string>
+    <string name="relay_import_clipboard_desc">Save clipboard text or links as an item</string>
+    <string name="relay_clipboard_empty">No text on the clipboard</string>
+    <string name="relay_imported">Saved to Relay (items: %1$d)</string>
+    <string name="relay_error">Couldn\'t complete: %1$s</string>
+    <string name="relay_error_unknown">Unknown error</string>
+
+    <string name="relay_empty_title">Nothing received yet</string>
+    <string name="relay_empty_body">In WeChat, multi-select chat messages, tap “Forward” or “More”, choose “Other apps”, then “WeChatBridge”. The chat will show up here. For file messages, you can also press and hold and choose “Open with other app”.</string>
+    <string name="relay_empty_body_more">Links and text from browsers, X and other apps can also be sent to WeChatBridge with the system “Share”. You can also tap “+” at the top right to import files, or paste clipboard text.</string>
+    <string name="relay_empty_filtered">No records match the filter</string>
+
+    <string name="relay_untitled">Chat</string>
+    <string name="relay_count_messages">Messages: %1$d</string>
+    <string name="relay_count_messages_short">%1$d msgs</string>
+    <string name="relay_count_attachments">Attachments: %1$d</string>
+    <string name="relay_media_badge">%1$d attachments</string>
+    <string name="relay_kind_text">Text</string>
+    <string name="relay_kind_link">Link</string>
+    <string name="relay_received_at">Received %1$s</string>
+    <string name="relay_last_line">Last: %1$s: %2$s</string>
+    <string name="relay_status_collecting">Collecting</string>
+    <string name="relay_status_delivered">Delivered</string>
+    <string name="relay_status_delivered_to">Handed to %1$s</string>
+    <string name="relay_status_copied">Copied</string>
+    <string name="relay_status_failed">Delivery failed</string>
+    <string name="relay_status_expired">Expired</string>
+    <string name="relay_status_parse_failed">Parse failed</string>
+    <string name="relay_kind_chat_desc">Chat</string>
+    <string name="relay_kind_text_desc">Text</string>
+    <string name="relay_kind_link_desc">Link</string>
+    <string name="relay_kind_files_desc">Files</string>
+    <string name="relay_quick_deliver">Deliver</string>
+
+    <string name="relay_collection_untitled">Untitled collection</string>
+    <string name="relay_collection_summary">Batches: %1$d · about %2$d messages</string>
+    <string name="relay_collection_summary_compact">%1$d batches · ~%2$d msgs</string>
+    <string name="relay_collection_last_range">Previous batch %1$s</string>
+    <string name="relay_collection_open">View batches</string>
+    <string name="relay_collection_deliver">Merge &amp; deliver</string>
+
+    <string name="relay_history_name_more">%1$s and %2$d more</string>
+    <string name="relay_history_today">Today</string>
+    <string name="relay_history_yesterday">Yesterday</string>
+    <string name="relay_history_today_at">Today %1$s</string>
+    <string name="relay_history_one_file">1 file</string>
+    <string name="relay_history_file_count">%1$d files</string>
+    <string name="relay_history_sent_to">Sent to %1$s</string>
+    <string name="relay_history_month_day">%1$d/%2$d</string>
+    <string name="relay_history_month_day_year">%2$d/%3$d/%1$d</string>
+    <string name="relay_history_clock">%1$02d:%2$02d</string>
+</resources>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 11 及以下的 Auto Backup（android-plan §3.3、§7.3，A4.9）。
+  - filesDir/inbox/：收件箱里是用户的聊天内容，不进备份。
+  - cache/：解压结果、投递副本、摘要缓存，可重建（系统本就不备份 cache，这里显式写明）。
+  - saf_trees.xml：SAF 目录授权只在本机有效，恢复到别的设备上是失效的 URI。
+  DataStore 偏好（files/datastore/preferences.preferences_pb）与 scenes.json 等设置可以备份。
+-->
+<full-backup-content>
+    <exclude domain="file" path="inbox/" />
+    <exclude domain="root" path="cache/" />
+    <exclude domain="sharedpref" path="saf_trees.xml" />
+</full-backup-content>

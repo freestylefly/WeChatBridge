@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- strings_settings：设置页（A4.5）。nav_targets / nav_scenes 在 strings_common.xml。 -->
+<resources>
+    <!-- 分组标题 -->
+    <string name="settings_group_core">核心能力</string>
+    <string name="settings_group_delivery_storage">投递与保存位置</string>
+    <string name="settings_group_collect_relay">收集与中转站</string>
+    <string name="settings_group_support_about">支持与关于</string>
+    <string name="settings_section_delivery">投递</string>
+    <string name="settings_section_storage">保存位置</string>
+    <string name="settings_section_relay">中转站</string>
+    <string name="settings_section_entries">分享入口</string>
+    <string name="settings_section_notifications">通知</string>
+    <string name="settings_section_diagnostics">诊断</string>
+    <string name="settings_section_about">关于</string>
+
+    <!-- 投递 -->
+    <string name="settings_targets_summary">选择哪些目标出现在投递面板，调整顺序与默认格式</string>
+    <string name="settings_scenes_summary">管理投递时附带的提示词场景</string>
+
+    <!-- 保存位置 -->
+    <string name="settings_storage_intro">笔记写入「所选文件夹/子文件夹」。需要先在系统文件选择器里能看到这个文件夹。</string>
+    <string name="settings_vault_title">Obsidian 库</string>
+    <string name="settings_folder_title">默认文件夹</string>
+    <string name="settings_tree_not_chosen">未选择</string>
+    <string name="settings_tree_checking">正在检查…</string>
+    <string name="settings_tree_lost">授权已失效，请重新选择</string>
+    <string name="settings_tree_unnamed">已选择（名称不可读）</string>
+    <string name="settings_tree_choose">选择</string>
+    <string name="settings_tree_rechoose">重新选择</string>
+    <string name="settings_tree_clear">清除</string>
+    <string name="settings_vault_choose_desc">选择 Obsidian 库</string>
+    <string name="settings_vault_rechoose_desc">重新选择 Obsidian 库</string>
+    <string name="settings_vault_clear_desc">清除 Obsidian 库</string>
+    <string name="settings_folder_choose_desc">选择默认文件夹</string>
+    <string name="settings_folder_rechoose_desc">重新选择默认文件夹</string>
+    <string name="settings_folder_clear_desc">清除默认文件夹</string>
+    <string name="settings_vault_subfolder_label">Obsidian 库的子文件夹</string>
+    <string name="settings_folder_subfolder_label">默认文件夹的子文件夹</string>
+    <string name="settings_subfolder_supporting">留空则使用「%1$s」</string>
+
+    <!-- 中转站 -->
+    <string name="settings_retention_title">记录保留时间</string>
+    <string name="settings_retention_summary">%1$s</string>
+    <string name="settings_retention_dialog_title">保留已收到的记录</string>
+    <string name="settings_retention_days">%1$d 天</string>
+    <string name="settings_retention_forever">从不清理</string>
+
+    <!-- 分享入口 -->
+    <string name="settings_entries_intro">决定系统分享面板里是否出现微信流的入口。关闭后对应入口会从分享面板消失。</string>
+    <string name="settings_entry_save_title">存入微信流</string>
+    <string name="settings_entry_save_summary">把分享内容存入中转站</string>
+    <string name="settings_entry_collect_title">分批收集到微信流</string>
+    <string name="settings_entry_collect_summary">多次分享合并成一个批次，最后一起投递</string>
+    <string name="settings_entries_last_hint">两个入口至少要保留一个</string>
+    <string name="settings_entries_last_message">两个入口不能同时关闭</string>
+
+    <!-- 通知 -->
+    <string name="settings_notifications_title">通知权限</string>
+    <string name="settings_notifications_granted">已允许</string>
+    <string name="settings_notifications_denied">未允许：收集进度和快速投递提醒不会显示</string>
+    <string name="settings_notifications_disabled">已在系统设置里关闭</string>
+    <string name="settings_notifications_request">允许通知</string>
+    <string name="settings_notifications_open_settings">去系统设置开启</string>
+
+    <!-- 诊断 -->
+    <string name="settings_diagnostics_summary">导出一份脱敏的文本报告：版本、设置状态和最近的导入记录，不含聊天内容。</string>
+    <string name="settings_diagnostics_export">导出诊断</string>
+    <string name="settings_diagnostics_file_name">wechatbridge-diagnostics.txt</string>
+    <string name="settings_diagnostics_ok">诊断已导出</string>
+    <string name="settings_diagnostics_failed">导出失败，请换个位置再试</string>
+
+    <!-- 关于 -->
+    <string name="settings_version_title">版本</string>
+    <string name="settings_version_value">%1$s（%2$d）</string>
+    <string name="settings_version_unknown">未知</string>
+    <string name="settings_onboarding_replay">重新查看引导</string>
+    <string name="settings_website_title">官网</string>
+    <string name="settings_website_url">https://render.qmuse.pub/p/muse/2413870555736078</string>
+    <string name="settings_privacy_note">聊天记录仅存本机，不上传服务器。</string>
+
+    <!-- 文件夹授权被系统拒绝 -->
+    <string name="settings_tree_refused">无法使用这个文件夹，请换一个</string>
+</resources>

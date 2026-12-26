@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- strings_scenes：场景页（A4.2）。 -->
+<resources>
+    <string name="scenes_section_official">官方场景</string>
+    <string name="scenes_section_mine">我的场景</string>
+    <string name="scenes_section_groups">群绑定</string>
+    <string name="scenes_groups_footer">收到这些群的聊天记录时，会直接使用绑定的场景。</string>
+    <string name="scenes_groups_empty">还没有绑定过场景的群。投递时选定场景后，可以把它绑定到群。</string>
+    <string name="scenes_mine_empty">还没有自己的场景。</string>
+    <string name="scenes_new">新建场景</string>
+    <string name="scenes_menu_more">更多</string>
+    <string name="scenes_menu_import">导入场景 JSON</string>
+    <string name="scenes_menu_export">导出我的场景</string>
+    <string name="scenes_toggle_description">启用「%1$s」</string>
+    <string name="scenes_delete">删除</string>
+    <string name="scenes_delete_title">删除场景</string>
+    <string name="scenes_delete_message">确定删除「%1$s」吗？绑定到它的群会一并解绑。</string>
+    <string name="scenes_export_filename">微信流场景.json</string>
+
+    <string name="scenes_unbind">解绑</string>
+    <string name="scenes_unbind_scene">解绑「%1$s」</string>
+    <string name="scenes_unbind_all">全部解绑</string>
+    <string name="scenes_bound_missing">已删除的场景</string>
+    <string name="scenes_bound_disabled">%1$s（已关闭）</string>
+
+    <string name="scenes_notice_imported">已导入 %1$d 个场景</string>
+    <string name="scenes_notice_import_failed">导入失败：%1$s</string>
+    <string name="scenes_notice_exported">已导出 %1$d 个场景</string>
+    <string name="scenes_notice_export_failed">导出失败：%1$s</string>
+    <string name="scenes_notice_export_empty">没有可导出的场景</string>
+    <string name="scenes_notice_copied">已复制为「%1$s」</string>
+    <string name="scenes_error_unknown">未知错误</string>
+
+    <string name="scenes_editor_title_new">新建场景</string>
+    <string name="scenes_editor_save">保存</string>
+    <string name="scenes_editor_official_note">官方场景不能直接修改，可以复制成我的场景后再改。</string>
+    <string name="scenes_editor_copy">复制为我的场景</string>
+    <string name="scenes_editor_name">名称</string>
+    <string name="scenes_editor_name_hint">比如：项目群日报</string>
+    <string name="scenes_editor_summary">一句话说明</string>
+    <string name="scenes_editor_instruction">提示词</string>
+    <string name="scenes_editor_output_spec">输出规范</string>
+    <string name="scenes_editor_keywords">群名关键词</string>
+    <string name="scenes_editor_keywords_hint">用逗号分隔</string>
+    <string name="scenes_editor_keywords_footer">群名含有这些词时，自动选用这个场景。</string>
+    <string name="scenes_editor_targets">适用目标</string>
+    <string name="scenes_editor_targets_footer">只在所选的目标里使用这个场景；至少要选一个。</string>
+
+    <string name="scenes_agent_chatgpt_codex">ChatGPT / Codex</string>
+    <string name="scenes_agent_claude">Claude</string>
+    <string name="scenes_agent_doubao">豆包</string>
+    <string name="scenes_agent_qwen_work">千问办公</string>
+    <string name="scenes_agent_work_buddy">WorkBuddy</string>
+    <string name="scenes_agent_we_sight">WeSight</string>
+</resources>

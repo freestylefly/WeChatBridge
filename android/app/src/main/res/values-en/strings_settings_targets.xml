@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="targets_title">Manage targets</string>
+    <string name="targets_intro">Choose which targets appear in the delivery sheet, and set their order and default format.</string>
+    <string name="targets_installed">Installed</string>
+    <string name="targets_not_installed">Not installed</string>
+    <string name="targets_custom_badge">Custom</string>
+    <string name="targets_hidden_hint">Hidden</string>
+    <string name="targets_visible_switch">Show %1$s</string>
+    <string name="targets_move_up">Move %1$s up</string>
+    <string name="targets_move_down">Move %1$s down</string>
+    <string name="targets_format_label">Default format: %1$s</string>
+    <string name="targets_format_default_suffix">%1$s (default)</string>
+    <string name="targets_format_menu_title">Default format</string>
+    <string name="targets_remove">Remove %1$s</string>
+    <string name="targets_add_app">Add app</string>
+    <string name="targets_add_title">Add app</string>
+    <string name="targets_add_message">Select the apps to add to the delivery sheet. Only installed apps that can receive shares are listed.</string>
+    <string name="targets_add_loading">Looking for installed apps…</string>
+    <string name="targets_add_empty">No apps available to add.</string>
+    <string name="targets_add_confirm">Add</string>
+    <string name="targets_add_confirm_count">Add (%1$d)</string>
+</resources>

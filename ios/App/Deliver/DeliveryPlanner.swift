@@ -24,7 +24,7 @@ struct DeliveryPackage {
     var fileCount: Int { shares.reduce(0) { $0 + $1.count } }
 
     /// Just the transcript: 豆包 and 千问 read it whole, and the images and
-    /// attachments it names go to 「我的iPhone › 微信流」 instead (seen on
+    /// attachments it names go to 「我的iPhone › 信息桥」 instead (seen on
     /// device: 千问 keeps only the images when a share mixes them with a TXT).
     func transcriptOnly() -> DeliveryPackage {
         guard let transcript = shares.first?.first else { return self }
@@ -122,6 +122,12 @@ enum DeliveryPlanner {
                     try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
                     let names = try WeChatNativeArchive.extract(data, to: directory)
                     sources.append(Source(body: transcript.body, isChat: transcript.records != nil, transcriptPath: transcript.path, directory: directory, names: names))
+                    found = true
+                } else if item.contentType == ShareOrigin.noteContentType,
+                          let body = try? String(contentsOf: item.url, encoding: .utf8) {
+                    // A shared link goes as its note, under its own name.
+                    let name = item.url.lastPathComponent
+                    sources.append(Source(body: body, isChat: false, transcriptPath: name, directory: item.url.deletingLastPathComponent(), names: [name]))
                     found = true
                 } else {
                     omitted.append(item.displayName)

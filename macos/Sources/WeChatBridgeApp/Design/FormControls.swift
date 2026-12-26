@@ -166,7 +166,7 @@ struct SettingsTextFieldStyle: TextFieldStyle {
                     .allowsHitTesting(false)
             }
             .focused($focused)
-            .focusEffectDisabled()
+            .compatFocusEffectDisabled()
             .onHover { hovering = $0 }
             .opacity(isEnabled ? 1 : 0.45)
     }
@@ -177,56 +177,6 @@ struct SettingsChoice<Value: Hashable>: Identifiable {
     let title: String
     var symbol: String? = nil
     var image: NSImage? = nil
-}
-
-/// An independent option with the same surface and focus treatment as the
-/// settings inputs. It keeps checkbox semantics and can be combined with peers.
-struct SettingsOptionToggleStyle: ToggleStyle {
-    let symbol: String
-    @Environment(\.isEnabled) private var isEnabled
-    @FocusState private var focused: Bool
-    @State private var hovering = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        Button { configuration.isOn.toggle() } label: {
-            HStack(spacing: Space.s) {
-                Image(systemName: symbol)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(configuration.isOn ? Theme.accent : Theme.inkSecondary)
-                    .frame(width: 16)
-                    .accessibilityHidden(true)
-                configuration.label
-                    .font(SettingsControlMetrics.font)
-                    .foregroundStyle(Theme.ink)
-                Spacer(minLength: Space.s)
-                Image(systemName: configuration.isOn ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(configuration.isOn ? Theme.controlOn : Theme.inputStroke)
-                    .accessibilityHidden(true)
-            }
-            .padding(.horizontal, SettingsControlMetrics.inset)
-            .frame(height: SettingsControlMetrics.height + Space.xs)
-            .frame(maxWidth: .infinity)
-            .background(configuration.isOn ? Theme.accentSoft : (hovering && isEnabled ? Theme.hover : Theme.sunken),
-                        in: RoundedRectangle(cornerRadius: SettingsControlMetrics.radius))
-            .overlay {
-                RoundedRectangle(cornerRadius: SettingsControlMetrics.radius)
-                    .strokeBorder(configuration.isOn ? Theme.accent : Theme.strokeStrong, lineWidth: Stroke.hairline)
-                    .allowsHitTesting(false)
-            }
-            .contentShape(RoundedRectangle(cornerRadius: SettingsControlMetrics.radius))
-        }
-        .buttonStyle(PlainPressButtonStyle(staticFeedback: true))
-        .focused($focused)
-        .focusEffectDisabled()
-        .modifier(SettingsFocusRing(focused: focused))
-        .onHover { hovering = $0 }
-        .opacity(isEnabled ? 1 : 0.45)
-        .accessibilityRepresentation {
-            Toggle(isOn: configuration.$isOn) { configuration.label }
-                .toggleStyle(.checkbox)
-        }
-    }
 }
 
 /// The same choice control for a compact preference and a full-width app list.
@@ -261,16 +211,15 @@ struct SettingsSelect<Value: Hashable>: View {
         }
         .buttonStyle(SettingsControlButtonStyle())
         .focused($focused)
-        .focusEffectDisabled()
+        .compatFocusEffectDisabled()
         .modifier(SettingsFocusRing(focused: focused))
         .background {
             GeometryReader { proxy in
                 Color.clear.onAppear { width = proxy.size.width }
-                    .onChange(of: proxy.size.width) { _, value in width = value }
+                    .compatOnChange(of: proxy.size.width) { _, value in width = value }
             }
         }
-        .onKeyPress(.downArrow) { expanded = true; return .handled }
-        .onKeyPress(.upArrow) { expanded = true; return .handled }
+        .compatKeyCommands(up: { expanded = true }, down: { expanded = true })
         .popover(isPresented: $expanded, arrowEdge: .bottom) {
             SettingsChoiceList(title: title, selection: selection, choices: choices, identifier: identifier) {
                 selection = $0
@@ -280,7 +229,7 @@ struct SettingsSelect<Value: Hashable>: View {
             }
             .frame(width: max(180, min(width, 420)))
         }
-        .onChange(of: expanded) { _, value in if !value { focused = true } }
+        .compatOnChange(of: expanded) { _, value in if !value { focused = true } }
         .disabled(choices.isEmpty)
         .accessibilityLabel(Text(title))
         .accessibilityValue(Text(valueTitle))
@@ -338,8 +287,8 @@ struct SettingsChoiceList<Value: Hashable>: View {
                     }
                 }
                 .frame(height: min(max(CGFloat(choices.count) * (SettingsControlMetrics.height + Space.xxs) - Space.xxs, 0), 286))
-                .scrollBounceBehavior(.basedOnSize)
-                .onChange(of: highlighted) { _, value in
+                .compatScrollBounceBasedOnSize()
+                .compatOnChange(of: highlighted) { _, value in
                     if let value, value != footer?.id { reader.scrollTo(value) }
                 }
             }
@@ -353,19 +302,16 @@ struct SettingsChoiceList<Value: Hashable>: View {
         .background(Theme.surface)
         .focusable()
         .focused($focused)
-        .focusEffectDisabled()
+        .compatFocusEffectDisabled()
         .onAppear {
             highlighted = enabledChoices.contains { $0.id == selection } ? selection : enabledChoices.first?.id
             focused = true
         }
-        .onChange(of: enabledChoices.map(\.id)) { _, ids in
+        .compatOnChange(of: enabledChoices.map(\.id)) { _, ids in
             if !ids.contains(where: { $0 == highlighted }) { highlighted = ids.first }
             if ids.isEmpty { dismiss() }
         }
-        .onKeyPress(.downArrow) { move(1); return .handled }
-        .onKeyPress(.upArrow) { move(-1); return .handled }
-        .onKeyPress(.return) { commit(); return .handled }
-        .onKeyPress(.space) { commit(); return .handled }
+        .compatKeyCommands(up: { move(-1) }, down: { move(1) }, commit: commit)
         .onExitCommand(perform: dismiss)
         .accessibilityElement(children: .contain)
     }
@@ -426,71 +372,6 @@ struct SettingsChoiceList<Value: Hashable>: View {
 
     private func commit() {
         if let highlighted, enabledChoices.contains(where: { $0.id == highlighted }) { select(highlighted) }
-    }
-}
-
-/// A quiet two-way choice. Insets and radii remain concentric (8 = 6 + 2).
-struct SettingsChoiceStrip<Value: Hashable>: View {
-    let title: String
-    @Binding var selection: Value
-    let choices: [SettingsChoice<Value>]
-    @FocusState private var focused: Value?
-
-    var body: some View {
-        HStack(spacing: Space.xxs) {
-            ForEach(choices) { choice in
-                if choice.id != choices.first?.id {
-                    Rectangle()
-                        .fill(Theme.choiceDivider)
-                        .frame(width: Stroke.hairline, height: 14)
-                        .accessibilityHidden(true)
-                }
-                Button { selection = choice.id; focused = choice.id } label: {
-                    HStack(spacing: Space.s) {
-                        ChoiceIcon(choice: choice)
-                        Text(choice.title).font(SettingsControlMetrics.font)
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(Theme.brandPrimary)
-                            .opacity(selection == choice.id ? 1 : 0)
-                            .accessibilityHidden(true)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: SettingsControlMetrics.height - Space.xxs * 2)
-                }
-                .buttonStyle(SettingsChoiceButtonStyle(selected: selection == choice.id))
-                .focused($focused, equals: choice.id)
-                .focusEffectDisabled()
-                .modifier(SettingsFocusRing(focused: focused == choice.id,
-                                            radius: SettingsControlMetrics.radius - Space.xxs))
-            }
-        }
-        .padding(Space.xxs)
-        .background(Theme.sunken, in: RoundedRectangle(cornerRadius: SettingsControlMetrics.radius))
-        .overlay {
-            RoundedRectangle(cornerRadius: SettingsControlMetrics.radius)
-                .strokeBorder(Theme.strokeStrong, lineWidth: Stroke.hairline)
-                .allowsHitTesting(false)
-        }
-        .onKeyPress(.leftArrow) { move(-1); return .handled }
-        .onKeyPress(.rightArrow) { move(1); return .handled }
-        .accessibilityRepresentation {
-            Picker(title, selection: $selection) {
-                ForEach(choices) { Text($0.title).tag($0.id) }
-            }
-            .pickerStyle(.radioGroup)
-            .horizontalRadioGroupLayout()
-            .labelsHidden()
-            .frame(maxWidth: .infinity, minHeight: SettingsControlMetrics.height)
-        }
-    }
-
-    private func move(_ offset: Int) {
-        guard !choices.isEmpty else { return }
-        let index = choices.firstIndex { $0.id == (focused ?? selection) } ?? 0
-        let next = choices[min(max(index + offset, 0), choices.count - 1)].id
-        selection = next
-        focused = next
     }
 }
 

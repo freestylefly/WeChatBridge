@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- strings_fill：一键填入（第九批，无障碍服务）。暂存面板的「填入」、结果提示、开启引导、设置项。 -->
+<resources>
+    <!-- 系统「无障碍」列表里显示的名字与说明 -->
+    <string name="fill_service_label">微信流 · 一键填入</string>
+    <string name="fill_service_description">仅在你点击暂存面板里的「填入」时，把暂存内容填入当前输入框，不会替你发送；不读取、不保存其他应用内容，不联网。</string>
+
+    <!-- 面板 -->
+    <string name="fill_action_batch">把「%1$s」填入当前输入框</string>
+    <plurals name="fill_all">
+        <item quantity="other">全部填入（%d 批）</item>
+    </plurals>
+
+    <!-- 结果 -->
+    <string name="fill_done">已填入，检查后自己点发送</string>
+    <string name="fill_pasted">已粘贴，检查后自己点发送</string>
+    <string name="fill_copied_only">没能直接填入，文字已复制，长按输入框粘贴</string>
+    <string name="fill_truncated">输入框有字数上限，内容可能被截断</string>
+    <string name="fill_no_target">没找到输入框，先点一下要填入的输入框再试</string>
+    <string name="fill_failed">没能填入，可点复制按钮手动粘贴</string>
+
+    <!-- 开启引导（面板内） -->
+    <string name="fill_guide_title">开启「一键填入」</string>
+    <string name="fill_guide_off">一键填入要用到无障碍服务：在系统「无障碍」里找到「微信流 · 一键填入」并打开。它只在你点「填入」时把文字放进当前输入框，不读取、不保存其他内容，不联网。</string>
+    <string name="fill_guide_not_running">无障碍服务已开启，但没有在运行（可能被系统清理了）。请在系统「无障碍」里把「微信流 · 一键填入」关掉再打开。</string>
+    <string name="fill_guide_restricted">Android 13 及以上：如果开关是灰的、提示「受限设置」，先到「应用详情 → 右上角 ⋮ → 允许受限设置」，再回来打开。</string>
+    <string name="fill_guide_open_settings">去开启</string>
+    <string name="fill_guide_open_details">应用详情</string>
+    <string name="fill_guide_back">返回</string>
+
+    <!-- 设置 -->
+    <string name="fill_settings_title">一键填入（无障碍）</string>
+    <string name="fill_settings_summary">在暂存面板里点「填入」，把文字放进豆包、千问等应用输入框的光标处，不替你发送。</string>
+    <string name="fill_settings_on">已开启</string>
+    <string name="fill_settings_off">未开启</string>
+    <string name="fill_settings_not_running">已开启，但服务没有在运行；请在系统里关掉再打开</string>
+    <string name="fill_settings_xiaomi_hint">小米 / HyperOS：在「设置 → 更多设置 → 无障碍 → 已下载的应用」里打开；如果过一阵自己关掉了，把微信流的省电策略设为「无限制」。</string>
+</resources>

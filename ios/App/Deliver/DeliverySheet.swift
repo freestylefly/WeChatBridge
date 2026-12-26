@@ -36,6 +36,12 @@ struct DeliverySheet: View {
     private var senders: Set<String> { Set(summaries.flatMap(\.senders)) }
     private var end: Date? { summaries.compactMap(\.end).max() }
     private var parseFailed: Bool { !summaries.isEmpty && summaries.allSatisfy(\.parseFailed) }
+    private var totalMessages: Int { summaries.compactMap(\.messageCount).reduce(0, +) }
+    private var totalMedia: Int { summaries.map(\.mediaCount).reduce(0, +) }
+    private var heroTitle: String {
+        if entries.count > 1 { return "合并投递 \(entries.count) 批" }
+        return chatName ?? entries.first?.batch.items.first?.displayName ?? "聊天记录"
+    }
 
     /// The chosen target as it will actually be used this time.
     private var effectiveTarget: TargetProfile? {
@@ -46,11 +52,40 @@ struct DeliverySheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("投递到") { targetGrid }
-                if effectiveTarget != nil {
-                    Section { scenePicker }
-                    Section("预览") { preview }
+            ZStack {
+                BridgeAmbientBackdrop()
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: BridgeSpacing.lg) {
+                        summaryHeroCard
+
+                        VStack(alignment: .leading, spacing: 8) {
+                            sectionHeader("投递到")
+                            targetGrid
+                                .padding(14)
+                                .bridgeCard()
+                        }
+
+                        if effectiveTarget != nil {
+                            VStack(alignment: .leading, spacing: 8) {
+                                sectionHeader("场景")
+                                scenePicker
+                                    .padding(14)
+                                    .bridgeCard()
+                            }
+
+                            VStack(alignment: .leading, spacing: 8) {
+                                sectionHeader("预览")
+                                preview
+                                    .padding(14)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .bridgeCard()
+                            }
+                        }
+                    }
+                    .padding(.horizontal, BridgeSpacing.md)
+                    .padding(.top, 12)
+                    .padding(.bottom, 24)
                 }
             }
             .navigationTitle(entries.count > 1 ? "合并投递 \(entries.count) 批" : "投递")
@@ -62,75 +97,230 @@ struct DeliverySheet: View {
             .overlay(alignment: .top) { ToastView(text: $toast) }
             .overlay {
                 if let hint {
-                    Text(hint)
-                        .font(.title3.weight(.semibold))
-                        .multilineTextAlignment(.center)
-                        .padding(24)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                    VStack(spacing: 10) {
+                        Image(systemName: "paperplane.fill")
+                            .font(.title2)
+                            .foregroundStyle(BridgeColor.brand)
+                        Text(hint)
+                            .font(.headline)
+                            .multilineTextAlignment(.center)
+                            .foregroundStyle(.primary)
+                    }
+                    .padding(.horizontal, 26)
+                    .padding(.vertical, 22)
+                    .bridgeGlassCard(cornerRadius: 20)
+                    .padding(.horizontal, 28)
+                    .transition(.scale(scale: 0.94).combined(with: .opacity))
                 }
             }
         }
         // Full height: at medium only the grid showed, with send and preview
         // below the fold and the chat bleeding through the glass.
         .presentationDetents([.large])
-        .presentationBackground(Color(.systemGroupedBackground))
+        .presentationBackground(BridgeColor.canvas)
         .onAppear(perform: setUp)
         .onChange(of: target) { _ in replan() }
         .onChange(of: forceArchive) { _ in replan() }
         .onChange(of: sceneID) { _ in renderPrompt() }
     }
 
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 4)
+    }
+
     // MARK: - Sections
 
-    private var targetGrid: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 12)], spacing: 14) {
-            ForEach(targets) { profile in
-                let selected = target?.id == profile.id
-                Button { target = profile } label: {
-                    VStack(spacing: 6) {
-                        TargetIcon(profile: profile, size: 50)
-                            .padding(3)
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .strokeBorder(Color.accentColor, lineWidth: selected ? 2.5 : 0)
-                            }
-                            .overlay(alignment: .topTrailing) {
-                                if selected {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .font(.system(size: 18))
-                                        .symbolRenderingMode(.palette)
-                                        .foregroundStyle(.white, Color.accentColor)
-                                        .offset(x: 6, y: -6)
-                                }
-                            }
-                        Text(profile.displayName)
-                            .font(.caption.weight(selected ? .semibold : .regular))
-                            .foregroundStyle(selected ? Color.accentColor : .primary)
-                            .lineLimit(1)
+    private var summaryHeroCard: some View {
+        let cardShape = RoundedRectangle(cornerRadius: BridgeRadius.card, style: .continuous)
+        let itemCount = entries.flatMap(\.batch.items).count
+
+        return HStack(spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(BridgeColor.brandSoft)
+                    .frame(width: 42, height: 42)
+                Image(systemName: entries.count > 1 ? "square.stack.3d.up.fill" : "bubble.left.and.text.bubble.right.fill")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(BridgeColor.brandDeep)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(heroTitle)
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                HStack(spacing: 6) {
+                    if totalMessages > 0 {
+                        summaryMetricPill(
+                            symbol: "text.bubble.fill",
+                            text: "\(totalMessages) 条消息",
+                            highlighted: true
+                        )
+                    }
+                    if totalMedia > 0 {
+                        summaryMetricPill(
+                            symbol: "paperclip",
+                            text: "\(totalMedia) 个附件",
+                            highlighted: false
+                        )
+                    }
+                    if totalMessages == 0 && totalMedia == 0 {
+                        summaryMetricPill(
+                            symbol: "doc.fill",
+                            text: "\(max(itemCount, 1)) 项内容",
+                            highlighted: true
+                        )
                     }
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(target?.id == profile.id ? .isSelected : [])
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .background {
+            ZStack {
+                cardShape.fill(BridgeColor.surface)
+                cardShape.fill(
+                    LinearGradient(
+                        colors: [BridgeColor.brandMist, BridgeColor.surface.opacity(0)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
             }
         }
+        .overlay {
+            cardShape.strokeBorder(BridgeColor.brand.opacity(0.22), lineWidth: 0.85)
+        }
+        .shadow(color: BridgeColor.brand.opacity(0.06), radius: 10, y: 2)
+    }
+
+    private func summaryMetricPill(symbol: String, text: String, highlighted: Bool) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol)
+                .font(.caption2.weight(.semibold))
+            Text(text)
+                .font(.caption.weight(.semibold).monospacedDigit())
+        }
+        .foregroundStyle(highlighted ? BridgeColor.brandDeep : .secondary)
+        .padding(.horizontal, 9)
         .padding(.vertical, 4)
+        .background(
+            highlighted ? BridgeColor.brandSoft : BridgeColor.surfaceSecondary,
+            in: Capsule()
+        )
+    }
+
+    private var targetGrid: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 10)], spacing: 10) {
+            ForEach(targets) { profile in
+                let selected = target?.id == profile.id
+                let tileShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+                Button {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.74)) {
+                        target = profile
+                    }
+                } label: {
+                    VStack(spacing: 7) {
+                        TargetIcon(profile: profile, size: 46)
+                        Text(profile.displayName)
+                            .font(.caption.weight(selected ? .semibold : .medium))
+                            .foregroundStyle(selected ? BridgeColor.brandDeep : .primary)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 11)
+                    .padding(.horizontal, 6)
+                    .background(selected ? BridgeColor.brandMist : BridgeColor.surfaceSecondary, in: tileShape)
+                    .overlay {
+                        tileShape.strokeBorder(
+                            selected ? BridgeColor.brand : BridgeColor.hairline,
+                            lineWidth: selected ? 2 : 0.75
+                        )
+                    }
+                    .overlay(alignment: .topTrailing) {
+                        if selected {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 18))
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(.white, BridgeColor.brand)
+                                .padding(6)
+                                .transition(.scale.combined(with: .opacity))
+                        }
+                    }
+                    .scaleEffect(selected ? 1.02 : 1.0)
+                    .animation(.spring(response: 0.28, dampingFraction: 0.72), value: selected)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
     }
 
     private var scenePicker: some View {
-        Group {
-            Picker("场景", selection: $sceneID) {
-                Text("不带场景").tag("")
-                ForEach(preferences.scenes.enabledScenes) { Text($0.name).tag($0.id) }
+        VStack(alignment: .leading, spacing: 12) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    sceneChip(id: "", title: "不带场景")
+                    ForEach(preferences.scenes.enabledScenes) { scene in
+                        sceneChip(id: scene.id, title: scene.name)
+                    }
+                }
+                .padding(.vertical, 2)
             }
+
             if !sceneID.isEmpty {
-                TextEditor(text: $prompt)
-                    .frame(minHeight: 100)
-                    .font(.footnote)
-                Text("发送时会复制到剪贴板，可在对方输入框里粘贴。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 8) {
+                    TextEditor(text: $prompt)
+                        .scrollContentBackground(.hidden)
+                        .font(.footnote)
+                        .frame(minHeight: 100)
+                        .padding(10)
+                        .background(
+                            BridgeColor.surfaceSecondary,
+                            in: RoundedRectangle(cornerRadius: BridgeRadius.innerCard, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: BridgeRadius.innerCard, style: .continuous)
+                                .strokeBorder(BridgeColor.hairline, lineWidth: 0.75)
+                        )
+
+                    Label("发送时会复制到剪贴板，可在对方输入框里粘贴。", systemImage: "doc.on.clipboard")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
+        .animation(.spring(response: 0.3, dampingFraction: 0.82), value: sceneID)
+    }
+
+    private func sceneChip(id: String, title: String) -> some View {
+        let selected = sceneID == id
+        return Button {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) {
+                sceneID = id
+            }
+        } label: {
+            Text(title)
+                .font(.subheadline.weight(selected ? .semibold : .medium))
+                .foregroundStyle(selected ? Color.white : Color.primary)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(selected ? BridgeColor.brand : BridgeColor.surfaceSecondary, in: Capsule())
+                .overlay {
+                    if !selected {
+                        Capsule().strokeBorder(BridgeColor.hairline, lineWidth: 0.75)
+                    }
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     @ViewBuilder
@@ -138,37 +328,98 @@ struct DeliverySheet: View {
         if let target = effectiveTarget {
             switch target.format {
             case .knowledgeNote:
-                LabeledContent("写入", value: FolderBookmark.name(of: preferences.obsidianBookmark).map { "\($0)/\(preferences.obsidianSubfolder)" } ?? "未选择 Obsidian 库")
+                destinationRow(
+                    symbol: "book.closed.fill",
+                    label: "写入 Obsidian",
+                    value: FolderBookmark.name(of: preferences.obsidianBookmark).map { "\($0)/\(preferences.obsidianSubfolder)" },
+                    placeholder: "未选择 Obsidian 库"
+                )
             case .folder:
-                LabeledContent("写入", value: FolderBookmark.name(of: preferences.folderBookmark).map { "\($0)/\(preferences.folderSubfolder)" } ?? "未选择文件夹")
+                destinationRow(
+                    symbol: "folder.fill",
+                    label: "写入文件夹",
+                    value: FolderBookmark.name(of: preferences.folderBookmark).map { "\($0)/\(preferences.folderSubfolder)" },
+                    placeholder: "未选择文件夹"
+                )
             case .archive, .transcriptAndImages:
                 if planning {
-                    ProgressView()
+                    HStack(spacing: 10) {
+                        ProgressView()
+                        Text("正在准备投递内容…")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 4)
                 } else if let planError {
-                    Text(planError).foregroundStyle(.red)
+                    Label(planError, systemImage: "exclamationmark.triangle.fill")
+                        .font(.subheadline)
+                        .foregroundStyle(.red)
                 } else if let package {
-                    ForEach(Self.rows(package), id: \.title) { row in
-                        HStack(spacing: 12) {
-                            Image(systemName: row.symbol)
-                                .foregroundStyle(Color.accentColor)
-                                .frame(width: 24)
-                            Text(row.title).lineLimit(1).truncationMode(.middle)
-                            Spacer()
-                            Text(ByteFormat.string(row.bytes)).font(.footnote).foregroundStyle(.secondary)
+                    let previewRows = Self.rows(package)
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(previewRows.enumerated()), id: \.element.title) { index, row in
+                            if index > 0 {
+                                Divider()
+                                    .overlay(BridgeColor.hairline)
+                                    .padding(.vertical, 10)
+                            }
+                            HStack(spacing: 12) {
+                                Image(systemName: row.symbol)
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundStyle(BridgeColor.brandDeep)
+                                    .frame(width: 36, height: 36)
+                                    .background(
+                                        BridgeColor.brandSoft,
+                                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    )
+                                Text(row.title)
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                Spacer(minLength: 8)
+                                Text(ByteFormat.string(row.bytes))
+                                    .font(.footnote.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
                         }
-                    }
-                    if package.shares.count > 1 {
-                        Text("文件较多，将分 \(package.shares.count) 次发送").font(.caption).foregroundStyle(.secondary)
-                    }
-                    if !package.omitted.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(Self.sideNote(package.omitted))
+
+                        if package.shares.count > 1 {
+                            Label("文件较多，将分 \(package.shares.count) 次发送", systemImage: "square.stack")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(3)
-                            Button("改发原始 ZIP") { forceArchive = true }
-                                .font(.footnote)
-                                .buttonStyle(.borderless)
+                                .foregroundStyle(BridgeColor.brandDeep)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 7)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(
+                                    BridgeColor.brandMist,
+                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                )
+                                .padding(.top, 12)
+                        }
+
+                        if !package.omitted.isEmpty {
+                            Divider()
+                                .overlay(BridgeColor.hairline)
+                                .padding(.vertical, 12)
+                            VStack(alignment: .leading, spacing: 10) {
+                                Text(Self.sideNote(package.omitted))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(3)
+                                Button {
+                                    forceArchive = true
+                                } label: {
+                                    Label("改发原始 ZIP", systemImage: "doc.zipper")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(BridgeColor.brandDeep)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 7)
+                                        .background(BridgeColor.brandSoft, in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
                     }
                 }
@@ -176,20 +427,54 @@ struct DeliverySheet: View {
         }
     }
 
-    private var sendBar: some View {
-        VStack(spacing: 8) {
-            if let savedNote, effectiveTarget?.id == "obsidian", let url = Self.obsidianURL(for: savedNote) {
-                Button("在 Obsidian 中打开") { openURL(url) }
+    private func destinationRow(symbol: String, label: String, value: String?, placeholder: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(BridgeColor.brandDeep)
+                .frame(width: 36, height: 36)
+                .background(
+                    BridgeColor.brandSoft,
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                )
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text(value ?? placeholder)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(value == nil ? .secondary : .primary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
             }
-            Button(action: send) {
-                Text(sendTitle).frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .disabled(!canSend)
+            Spacer(minLength: 0)
         }
-        .padding()
-        .background(.bar)
+    }
+
+    private var sendBar: some View {
+        BridgeGlassGroup(spacing: 10) {
+            VStack(spacing: 10) {
+                if let savedNote, effectiveTarget?.id == "obsidian", let url = Self.obsidianURL(for: savedNote) {
+                    Button {
+                        openURL(url)
+                    } label: {
+                        Label("在 Obsidian 中打开", systemImage: "arrow.up.forward.app")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(BridgeGlassCapsuleButtonStyle(tint: BridgeColor.brand))
+                }
+
+                Button(action: send) {
+                    Label(sendTitle, systemImage: "paperplane.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(BridgePrimaryCapsuleButtonStyle())
+                .disabled(!canSend)
+            }
+        }
+        .padding(.horizontal, BridgeSpacing.md)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
     }
 
     private var sendTitle: String {
@@ -272,7 +557,7 @@ struct DeliverySheet: View {
     }
 
     /// The images and attachments the TXT names: media into Photos for the
-    /// target's 相册 picker, the rest into 「我的iPhone › 微信流」 for its file
+    /// target's 相册 picker, the rest into 「我的iPhone › 信息桥」 for its file
     /// picker. Run only once the share went through, so a cancelled one
     /// leaves nothing behind. Images the PDF already carries are skipped.
     private func exportForPicking(_ package: DeliveryPackage) async -> String? {
@@ -296,7 +581,7 @@ struct DeliverySheet: View {
         let files = omitted.filter { !FilesExport.isMedia($0) }
         var parts: [String] = []
         if !media.isEmpty { parts.append("图片和视频存到「照片」：\(media.joined(separator: "、"))") }
-        if !files.isEmpty { parts.append("附件放到「我的iPhone › 微信流」：\(files.joined(separator: "、"))") }
+        if !files.isEmpty { parts.append("附件放到「我的iPhone › 信息桥」：\(files.joined(separator: "、"))") }
         return "发送时" + parts.joined(separator: "；")
     }
 

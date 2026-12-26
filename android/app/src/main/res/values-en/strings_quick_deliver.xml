@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="quick_deliver_channel_name">Quick deliver</string>
+    <string name="quick_deliver_channel_description">After saving to Relay, deliver to your last target in one step</string>
+    <string name="quick_deliver_title">Saved · deliver to %1$s</string>
+    <string name="quick_deliver_body">Tap to open the delivery sheet with “%1$s” preselected</string>
+    <string name="quick_deliver_body_with_head">%1$s · tap to deliver to “%2$s”</string>
+    <string name="quick_deliver_action">Deliver to “%1$s”</string>
+</resources>

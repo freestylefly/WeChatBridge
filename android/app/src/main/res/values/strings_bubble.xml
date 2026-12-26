@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- strings_bubble：悬浮球（第九批）。球、暂存面板、前台服务通知、设置项、静默收入的失败提示。 -->
+<resources>
+    <!-- 边缘把手与入站微胶囊 -->
+    <plurals name="bubble_ball_description">
+        <item quantity="other">微信流边缘把手，暂存 %d 批，点按或向内轻滑展开</item>
+    </plurals>
+    <plurals name="bubble_micro_pill">
+        <item quantity="other">+1 · 暂存 %d 批</item>
+    </plurals>
+
+    <!-- 暂存面板 -->
+    <plurals name="bubble_panel_title">
+        <item quantity="other">暂存 %d 批</item>
+    </plurals>
+    <string name="bubble_panel_title_empty">暂存</string>
+    <string name="bubble_panel_empty">中转站里没有待投递的批次。在微信里「分享 → 其他应用 → 微信流」，这里的数字就会加一。</string>
+    <string name="bubble_panel_close">收起</string>
+    <string name="bubble_panel_open_batch">投递「%1$s」</string>
+    <plurals name="bubble_panel_more">
+        <item quantity="other">还有 %d 批，打开微信流查看</item>
+    </plurals>
+    <plurals name="bubble_panel_merge_all">
+        <item quantity="other">全部合并投递（%d 批）</item>
+    </plurals>
+    <plurals name="bubble_panel_merge_fill_all">
+        <item quantity="other">全部合并填入（%d 批）</item>
+    </plurals>
+    <string name="bubble_action_fill">填入</string>
+    <string name="bubble_action_copy">复制</string>
+    <string name="bubble_panel_open_app">打开微信流</string>
+    <string name="bubble_panel_hide">关闭边缘条</string>
+    <string name="bubble_hidden_toast">边缘把手已关闭，可在「设置 → 悬浮边缘条」里重新打开</string>
+
+    <!-- 长按拖出文字到其他应用的输入框 -->
+    <string name="bubble_drag_hint">长按可拖到其他应用的输入框</string>
+    <string name="bubble_drag_action">拖出文字</string>
+    <string name="bubble_drag_dropped">已拖入</string>
+    <string name="bubble_drag_not_dropped">没有放进输入框，可点右侧的复制按钮</string>
+    <string name="bubble_drag_not_started">没能开始拖动，请按住不放再拖，或点右侧的复制按钮</string>
+    <string name="bubble_drag_no_text">这一批没有可拖出的文字</string>
+    <string name="bubble_drag_too_large">文字太长，没法拖出或复制，请点这一批去投递</string>
+    <string name="bubble_drag_failed">读不出这一批的文字</string>
+    <string name="bubble_copy_batch">复制「%1$s」的文字</string>
+    <string name="bubble_copy_done">已复制</string>
+    <string name="bubble_copy_failed">没能复制到剪贴板</string>
+
+    <!-- 拖出图片 / 原始压缩包（内容 URI，只给放下的应用读权限） -->
+    <string name="bubble_drag_images_action">拖出图片</string>
+    <string name="bubble_capsule_text">拖拽全文</string>
+    <string name="bubble_capsule_drag_images">拖拽图片 ×%1$d</string>
+    <string name="bubble_capsule_drag_images_plain">拖拽图片</string>
+    <string name="bubble_capsule_images">图片 ×%1$d</string>
+    <plurals name="bubble_capsule_images_action">
+        <item quantity="other">拖出 %d 张图片</item>
+    </plurals>
+    <plurals name="bubble_media_images_shadow">
+        <item quantity="other">图片 ×%d</item>
+    </plurals>
+    <string name="bubble_capsule_archive">原包</string>
+    <string name="bubble_capsule_archive_action">拖出原始压缩包</string>
+    <string name="bubble_capsule_hint">长按后拖到其他应用里</string>
+    <string name="bubble_drag_images_limit">一次最多拖出 %1$d 张，已取前 %1$d 张</string>
+    <string name="bubble_drag_images_not_dropped">这个应用不接收拖入的图片，可在投递面板里分享</string>
+    <string name="bubble_drag_file_not_dropped">这个应用不接收拖入的文件</string>
+    <string name="bubble_drag_no_images">这一批没有可拖出的图片</string>
+    <string name="bubble_drag_nothing">这一批没有可拖出的文字或图片</string>
+    <string name="bubble_drag_images_failed">没能准备好要拖出的图片</string>
+    <string name="bubble_drag_archive_failed">没能准备好原始压缩包</string>
+
+    <!-- 快捷设置磁贴（QS Tile） -->
+    <string name="bubble_tile_label">微信流暂存</string>
+    <plurals name="bubble_tile_subtitle">
+        <item quantity="other">暂存 %d 批</item>
+    </plurals>
+    <string name="bubble_tile_subtitle_empty">点按展开面板</string>
+
+    <!-- 前台服务通知 -->
+    <string name="bubble_channel_name">悬浮边缘条</string>
+    <string name="bubble_channel_description">静默接收与暂存面板的常驻通知，可随时点按展开暂存面板</string>
+    <string name="bubble_notification_title">微信流已就绪</string>
+    <plurals name="bubble_notification_text">
+        <item quantity="other">暂存 %d 批 · 点按展开暂存面板</item>
+    </plurals>
+    <string name="bubble_notification_text_empty">静默接收中 · 点按展开暂存面板</string>
+    <string name="bubble_notification_open_panel">展开面板</string>
+    <string name="bubble_notification_open_app">打开微信流</string>
+    <string name="bubble_notification_hide">关闭</string>
+
+    <!-- 静默收入（悬浮边缘条开启时不弹收据卡） -->
+    <string name="bubble_receive_failed">没有存入微信流：%1$s</string>
+
+    <!-- 设置 -->
+    <string name="bubble_settings_section">悬浮边缘条</string>
+    <string name="bubble_settings_title">智能边缘把手</string>
+    <string name="bubble_settings_summary">分享到微信流后不弹收据卡，直接回到微信；极细贴边把手不遮挡内容，点按或向内轻滑即可展开暂存面板，也支持零悬浮磁贴/通知栏呼出。</string>
+    <string name="bubble_settings_auto_hide_title">有暂存时才显示边缘条</string>
+    <string name="bubble_settings_auto_hide_summary">平时保持屏幕完全干净，收到微信分享后自动浮现</string>
+    <string name="bubble_settings_zero_overlay_title">纯零悬浮模式</string>
+    <string name="bubble_settings_zero_overlay_summary">仅通过下拉快捷磁贴与通知栏呼出暂存面板，不显示屏幕边缘条</string>
+    <string name="bubble_settings_permission_needed">打开时需要授予「显示在其他应用上层」权限。</string>
+    <string name="bubble_settings_permission_missing">悬浮窗权限已关闭，边缘把手与暂存面板不会显示，分享后仍弹收据卡。</string>
+    <string name="bubble_settings_permission_denied">没有拿到悬浮窗权限，未能开启。</string>
+    <string name="bubble_settings_grant">去授权</string>
+    <string name="bubble_settings_xiaomi_hint">小米 / HyperOS：还要在「应用权限 → 其他权限」里打开「后台弹出界面」和「显示悬浮窗」，否则边缘把手或暂存面板可能不显示。</string>
+    <string name="bubble_settings_xiaomi_open">打开小米权限设置</string>
+    <string name="bubble_settings_notification_hint">常驻通知可随时展开暂存面板并保持静默接收；没有通知权限时通知不显示，边缘把手与快捷磁贴照常工作。</string>
+</resources>

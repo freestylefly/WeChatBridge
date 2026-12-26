@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="receive_entry_save">WeChatBridge</string>
+    <string name="receive_entry_collect">Collect in batches to WeChatBridge</string>
+
+    <string name="receive_importing">Saving…</string>
+    <string name="receive_saved">Saved to Relay</string>
+    <string name="receive_collected">Added to collection</string>
+    <string name="receive_not_saved">Not saved</string>
+    <plurals name="receive_messages">
+        <item quantity="one">%d message</item>
+        <item quantity="other">%d messages</item>
+    </plurals>
+    <plurals name="receive_attachments">
+        <item quantity="one">%d attachment</item>
+        <item quantity="other">%d attachments</item>
+    </plurals>
+    <plurals name="receive_files">
+        <item quantity="one">%d file</item>
+        <item quantity="other">%d files</item>
+    </plurals>
+    <string name="receive_not_wechat">Not a WeChat chat export, so it was saved as a regular file</string>
+    <string name="receive_message_line">%1$s: %2$s</string>
+
+    <string name="receive_failure_empty_share">No files or text to save were received.</string>
+    <string name="receive_failure_too_many">You can save up to %1$d items at a time, but this share has %2$d. Please share in several rounds.</string>
+    <string name="receive_failure_empty_file">“%1$s” is an empty file and wasn\'t saved. Please export it again from WeChat.</string>
+    <string name="receive_failure_unreadable">Couldn\'t read the shared file. Please share it again from the source app.</string>
+    <string name="receive_failure_storage">Storage is full or writing failed. Nothing was saved.</string>
+    <string name="receive_action_done">Done</string>
+    <string name="receive_action_deliver_last">Deliver to last target</string>
+    <string name="receive_action_collect">Add to collection</string>
+    <string name="receive_action_ok">OK</string>
+
+    <string name="receive_counts_separator">" · "</string>
+    <string name="receive_names_separator">", "</string>
+    <string name="receive_collected_batch">Batch %1$d collected</string>
+    <string name="receive_collect_next_hint">Go back to WeChat, select the next part, then choose “Collect in batches to WeChatBridge”</string>
+    <string name="receive_not_saved_hint">Tap “OK” to close. You can share again from the source app later.</string>
+</resources>

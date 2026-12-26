@@ -1,0 +1,57 @@
+import Foundation
+import UniformTypeIdentifiers
+
+let args = CommandLine.arguments
+let fixtures = URL(fileURLWithPath: args[1])
+let out = URL(fileURLWithPath: args[2])
+let fm = FileManager.default
+try? fm.createDirectory(at: out, withIntermediateDirectories: true)
+let utc = TimeZone(secondsFromGMT: 0)!
+
+func media(_ name: String, rename: [String: String] = [:]) throws -> (WeChatNativeArchive.Transcript?, [String: String]) {
+    let data = try Data(contentsOf: fixtures.appendingPathComponent(name))
+    let t = try WeChatNativeArchive.transcript(data)
+    let staging = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try fm.createDirectory(at: staging, withIntermediateDirectories: true)
+    var map: [String: String] = [:]
+    for n in try WeChatNativeArchive.extract(data, to: staging) where n != t?.path {
+        let leaf = (n as NSString).lastPathComponent
+        map[leaf] = rename[leaf] ?? leaf
+    }
+    return (t, map)
+}
+let created = Date(timeIntervalSince1970: 1_795_000_000)
+let (ta, ma) = try media("group-a.zip")
+let title = ObsidianNote.title(chatName: nil, transcript: ta, archiveName: "group-a.zip")
+let note = ObsidianNote.render(title: title, chatName: nil, sceneName: "项目周会", createdAt: created, transcript: ta, archiveName: "group-a.zip", attachments: ma, timeZone: utc)
+try Data(note.utf8).write(to: out.appendingPathComponent("group-a.render.md"))
+let note2 = ObsidianNote.render(title: "项目群的聊天", chatName: "项目群", sceneName: nil, createdAt: created, transcript: ta, archiveName: "group-a.zip", attachments: ma, timeZone: utc)
+try Data(note2.utf8).write(to: out.appendingPathComponent("group-a.named.render.md"))
+let (tl, ml) = try media("group-a-later.zip", rename: ["微信图片_20261020_1.png": "微信图片_20261020_1 (2).png"])
+if case .merged(let m) = ObsidianNote.merge(existingMarkdown: note, transcript: tl!, attachments: ml, archiveName: "group-a-later.zip", chatName: "项目群", sceneName: "项目周会", mergedAt: created.addingTimeInterval(3600), timeZone: utc) {
+    try Data(m.utf8).write(to: out.appendingPathComponent("group-a.merged-later.md"))
+} else { print("merge failed") }
+for f in ["text-note.zip", "interleave.zip", "not-wechat.zip", "files-only.zip"] {
+    let (t, m) = try media(f)
+    let ti = ObsidianNote.title(chatName: nil, transcript: t, archiveName: f)
+    let n = ObsidianNote.render(title: ti, chatName: nil, sceneName: nil, createdAt: created, transcript: t, archiveName: f, attachments: m, timeZone: utc)
+    try Data(n.utf8).write(to: out.appendingPathComponent((f as NSString).deletingPathExtension + ".render.md"))
+}
+// Full delivery twice into a folder.
+let dest = fm.temporaryDirectory.appendingPathComponent("golden-" + UUID().uuidString)
+try fm.createDirectory(at: dest, withIntermediateDirectories: true)
+let notes1 = try KnowledgeDelivery.deliver(urls: [fixtures.appendingPathComponent("group-a.zip")], folderPath: dest.path, subfolder: "", chatName: "项目群", sceneName: "项目周会")
+let notes2 = try KnowledgeDelivery.deliver(urls: [fixtures.appendingPathComponent("group-a-later.zip")], folderPath: dest.path, subfolder: "", chatName: "项目群", sceneName: "项目周会")
+print("notes", notes1.map(\.lastPathComponent), notes2.map(\.lastPathComponent))
+let flow = dest.appendingPathComponent("微信流")
+print("tree", try fm.contentsOfDirectory(atPath: flow.path).sorted(), try fm.contentsOfDirectory(atPath: flow.appendingPathComponent("附件").path).sorted())
+try fm.copyItem(at: notes2[0], to: out.appendingPathComponent("group-a.delivered-twice.md"))
+// UTType conformance table
+let exts = ["jpg","JPG","jpeg","png","gif","heic","heif","webp","bmp","tif","tiff","ico","svg","dng","cr2","nef","arw","raw","avif","jxl","psd","mp4","m4v","mov","qt","avi","mpg","mpeg","mkv","3gp","3g2","wmv","flv","webm","ts","mts","m2ts","mp3","m4a","aac","wav","aiff","aif","caf","flac","amr","ogg","opus","silk","wma","mid","midi","m4b","m4r","pdf","txt","zip","docx","md",""]
+var line: [String] = []
+for e in exts {
+    let ok: Bool
+    if let type = UTType(filenameExtension: e) { ok = type.conforms(to: .image) || type.conforms(to: .movie) || type.conforms(to: .audio) || type.conforms(to: .pdf) } else { ok = false }
+    line.append("\(e)=\(ok ? 1 : 0)")
+}
+print(line.joined(separator: " "))

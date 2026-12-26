@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ShareFileProvider 的唯一路径：投递副本目录 <cacheDir>/deliveries/（android-plan §3.5）。
+  不得加 files-path / external-path / root-path：inbox/ 原件与其他私有文件绝不外露。
+  目录名与 ShareFileProvider.DELIVERIES 一致。
+-->
+<paths>
+    <cache-path name="deliveries" path="deliveries/" />
+</paths>

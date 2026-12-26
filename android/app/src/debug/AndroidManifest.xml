@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  仅 debug 变体合并（android-plan A0.5）：投递探针。release 不含此 Activity。
+  需要导出才能被 `adb shell am start` 拉起；用 DUMP 权限守门——adb shell 持有，
+  普通第三方 App 拿不到，所以别的 App 不能借它把文件发出去。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity
+            android:name=".debug.ProbeActivity"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:excludeFromRecents="true"
+            android:taskAffinity="com.xiangming.wechatbridge.probe" />
+    </application>
+</manifest>

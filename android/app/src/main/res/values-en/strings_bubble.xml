@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Edge handle & incoming micro-pill -->
+    <plurals name="bubble_ball_description">
+        <item quantity="one">WeChatBridge edge handle, %d batch waiting, tap or swipe inward to open</item>
+        <item quantity="other">WeChatBridge edge handle, %d batches waiting, tap or swipe inward to open</item>
+    </plurals>
+    <plurals name="bubble_micro_pill">
+        <item quantity="one">+1 · %d waiting</item>
+        <item quantity="other">+1 · %d waiting</item>
+    </plurals>
+
+    <!-- Staged panel -->
+    <plurals name="bubble_panel_title">
+        <item quantity="one">%d batch waiting</item>
+        <item quantity="other">%d batches waiting</item>
+    </plurals>
+    <string name="bubble_panel_title_empty">Waiting</string>
+    <string name="bubble_panel_empty">Nothing in Relay is waiting to be delivered. Share from WeChat (Share → More apps → WeChatBridge) and the count goes up.</string>
+    <string name="bubble_panel_close">Close</string>
+    <string name="bubble_panel_open_batch">Deliver “%1$s”</string>
+    <plurals name="bubble_panel_more">
+        <item quantity="one">%d more batch, open WeChatBridge to see it</item>
+        <item quantity="other">%d more batches, open WeChatBridge to see them</item>
+    </plurals>
+    <plurals name="bubble_panel_merge_all">
+        <item quantity="one">Deliver %d batch</item>
+        <item quantity="other">Merge and deliver all %d batches</item>
+    </plurals>
+    <plurals name="bubble_panel_merge_fill_all">
+        <item quantity="one">Fill %d batch</item>
+        <item quantity="other">Merge &amp; fill all (%d)</item>
+    </plurals>
+    <string name="bubble_action_fill">Fill</string>
+    <string name="bubble_action_copy">Copy</string>
+    <string name="bubble_panel_open_app">Open WeChatBridge</string>
+    <string name="bubble_panel_hide">Turn off edge handle</string>
+    <string name="bubble_hidden_toast">Edge handle turned off. Re-enable it anytime in Settings.</string>
+
+    <!-- Drag text out into another app's input box -->
+    <string name="bubble_drag_hint">Long-press to drag into another app\'s input box</string>
+    <string name="bubble_drag_action">Drag text out</string>
+    <string name="bubble_drag_dropped">Dropped in</string>
+    <string name="bubble_drag_not_dropped">Not dropped into an input box. Use the copy button instead.</string>
+    <string name="bubble_drag_not_started">Couldn\'t start dragging. Keep holding, then drag, or use the copy button.</string>
+    <string name="bubble_drag_no_text">This batch has no text to drag out</string>
+    <string name="bubble_drag_too_large">Too much text to drag or copy. Tap the batch to deliver it instead.</string>
+    <string name="bubble_drag_failed">Couldn\'t read this batch\'s text</string>
+    <string name="bubble_copy_batch">Copy the text of “%1$s”</string>
+    <string name="bubble_copy_done">Copied</string>
+    <string name="bubble_copy_failed">Couldn\'t copy to the clipboard</string>
+
+    <string name="bubble_drag_images_action">Drag images out</string>
+    <string name="bubble_capsule_text">Drag text</string>
+    <string name="bubble_capsule_drag_images">Drag images ×%1$d</string>
+    <string name="bubble_capsule_drag_images_plain">Drag images</string>
+    <string name="bubble_capsule_images">Images ×%1$d</string>
+    <plurals name="bubble_capsule_images_action">
+        <item quantity="one">Drag %d image out</item>
+        <item quantity="other">Drag %d images out</item>
+    </plurals>
+    <plurals name="bubble_media_images_shadow">
+        <item quantity="one">%d image</item>
+        <item quantity="other">%d images</item>
+    </plurals>
+    <string name="bubble_capsule_archive">ZIP</string>
+    <string name="bubble_capsule_archive_action">Drag the original ZIP out</string>
+    <string name="bubble_capsule_hint">Long-press, then drag into another app</string>
+    <string name="bubble_drag_images_limit">At most %1$d images per drag. Took the first %1$d.</string>
+    <string name="bubble_drag_images_not_dropped">This app doesn\'t accept dropped images. Share them from the delivery panel instead.</string>
+    <string name="bubble_drag_file_not_dropped">This app doesn\'t accept dropped files</string>
+    <string name="bubble_drag_no_images">This batch has no images to drag out</string>
+    <string name="bubble_drag_nothing">This batch has no text or images to drag out</string>
+    <string name="bubble_drag_images_failed">Couldn\'t prepare the images</string>
+    <string name="bubble_drag_archive_failed">Couldn\'t prepare the original ZIP</string>
+
+    <!-- Quick Settings tile -->
+    <string name="bubble_tile_label">WeChatBridge</string>
+    <plurals name="bubble_tile_subtitle">
+        <item quantity="one">%d waiting</item>
+        <item quantity="other">%d waiting</item>
+    </plurals>
+    <string name="bubble_tile_subtitle_empty">Tap to open panel</string>
+
+    <!-- Foreground service notification -->
+    <string name="bubble_channel_name">Edge handle</string>
+    <string name="bubble_channel_description">Ongoing notification for silent receive and quick access to the staged panel</string>
+    <string name="bubble_notification_title">WeChatBridge ready</string>
+    <plurals name="bubble_notification_text">
+        <item quantity="one">%d batch waiting · tap to open panel</item>
+        <item quantity="other">%d batches waiting · tap to open panel</item>
+    </plurals>
+    <string name="bubble_notification_text_empty">Silent receive active · tap to open panel</string>
+    <string name="bubble_notification_open_panel">Open panel</string>
+    <string name="bubble_notification_open_app">Open app</string>
+    <string name="bubble_notification_hide">Turn off</string>
+
+    <!-- Quiet receive (no receipt card while enabled) -->
+    <string name="bubble_receive_failed">Not saved to WeChatBridge: %1$s</string>
+
+    <!-- Settings -->
+    <string name="bubble_settings_section">Edge handle</string>
+    <string name="bubble_settings_title">Smart edge handle</string>
+    <string name="bubble_settings_summary">Skip the receipt card and stay right in WeChat. A slim translucent edge handle opens the staged panel on tap or inward swipe, with optional zero-overlay Quick Settings tile &amp; notification triggers.</string>
+    <string name="bubble_settings_auto_hide_title">Show edge handle only when staged</string>
+    <string name="bubble_settings_auto_hide_summary">Keep the screen completely clean when empty; appear automatically when a share arrives</string>
+    <string name="bubble_settings_zero_overlay_title">Zero-overlay mode</string>
+    <string name="bubble_settings_zero_overlay_summary">Never show the edge handle; open the staged panel via Quick Settings tile or notification</string>
+    <string name="bubble_settings_permission_needed">Turning it on asks for the “Display over other apps” permission.</string>
+    <string name="bubble_settings_permission_missing">The overlay permission is off, so the edge handle and staged panel cannot show and sharing shows the receipt card again.</string>
+    <string name="bubble_settings_permission_denied">The overlay permission was not granted, so the edge handle is off.</string>
+    <string name="bubble_settings_grant">Grant permission</string>
+    <string name="bubble_settings_xiaomi_hint">Xiaomi / HyperOS: also turn on “Display pop-up windows while running in the background” and “Display pop-up windows” under App permissions → Other permissions, or the edge handle and panel may not show.</string>
+    <string name="bubble_settings_xiaomi_open">Open Xiaomi permissions</string>
+    <string name="bubble_settings_notification_hint">The ongoing notification lets you open the staged panel anytime and keeps silent receive active. Without notification permission, the edge handle and Quick Settings tile still work.</string>
+</resources>

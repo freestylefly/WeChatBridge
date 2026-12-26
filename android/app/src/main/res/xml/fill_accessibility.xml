@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  一键填入（第九批）：只在用户点悬浮球面板的「填入」时，找当前前台应用的输入框并写入文字，绝不发送。
+  只订阅「视图获得焦点」一种事件，用来记住最近获得焦点的输入框（只记节点引用，不读不存文字）；
+  需要 canRetrieveWindowContent 与 flagRetrieveInteractiveWindows 才能拿到前台窗口。不限定 packageNames：任意应用都能填。
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/fill_service_description"
+    android:accessibilityEventTypes="typeViewFocused"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagRetrieveInteractiveWindows"
+    android:canRetrieveWindowContent="true"
+    android:notificationTimeout="100" />

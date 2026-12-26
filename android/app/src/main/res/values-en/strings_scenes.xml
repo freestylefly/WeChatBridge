@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="scenes_section_official">Official scenes</string>
+    <string name="scenes_section_mine">My scenes</string>
+    <string name="scenes_section_groups">Group bindings</string>
+    <string name="scenes_groups_footer">When you receive chats from these groups, the bound scene is used directly.</string>
+    <string name="scenes_groups_empty">No groups have a bound scene yet. After choosing a scene while delivering, you can bind it to the group.</string>
+    <string name="scenes_mine_empty">You don\'t have any scenes of your own yet.</string>
+    <string name="scenes_new">New scene</string>
+    <string name="scenes_menu_more">More</string>
+    <string name="scenes_menu_import">Import scene JSON</string>
+    <string name="scenes_menu_export">Export my scenes</string>
+    <string name="scenes_toggle_description">Enable “%1$s”</string>
+    <string name="scenes_delete">Delete</string>
+    <string name="scenes_delete_title">Delete scene</string>
+    <string name="scenes_delete_message">Delete “%1$s”? Groups bound to it will be unbound too.</string>
+    <string name="scenes_export_filename">WeChatBridge scenes.json</string>
+
+    <string name="scenes_unbind">Unbind</string>
+    <string name="scenes_unbind_scene">Unbind “%1$s”</string>
+    <string name="scenes_unbind_all">Unbind all</string>
+    <string name="scenes_bound_missing">Deleted scene</string>
+    <string name="scenes_bound_disabled">%1$s (off)</string>
+
+    <string name="scenes_notice_imported">Imported scenes: %1$d</string>
+    <string name="scenes_notice_import_failed">Import failed: %1$s</string>
+    <string name="scenes_notice_exported">Exported scenes: %1$d</string>
+    <string name="scenes_notice_export_failed">Export failed: %1$s</string>
+    <string name="scenes_notice_export_empty">No scenes to export</string>
+    <string name="scenes_notice_copied">Copied as “%1$s”</string>
+    <string name="scenes_error_unknown">Unknown error</string>
+
+    <string name="scenes_editor_title_new">New scene</string>
+    <string name="scenes_editor_save">Save</string>
+    <string name="scenes_editor_official_note">Official scenes can\'t be edited directly. Copy one as your own scene, then edit it.</string>
+    <string name="scenes_editor_copy">Copy as my scene</string>
+    <string name="scenes_editor_name">Name</string>
+    <string name="scenes_editor_name_hint">For example: Project group daily report</string>
+    <string name="scenes_editor_summary">One-line description</string>
+    <string name="scenes_editor_instruction">Prompt</string>
+    <string name="scenes_editor_output_spec">Output spec</string>
+    <string name="scenes_editor_keywords">Group name keywords</string>
+    <string name="scenes_editor_keywords_hint">Separate with commas</string>
+    <string name="scenes_editor_keywords_footer">When a group name contains these words, this scene is chosen automatically.</string>
+    <string name="scenes_editor_targets">Applies to targets</string>
+    <string name="scenes_editor_targets_footer">This scene is only used for the selected targets. Choose at least one.</string>
+
+    <string name="scenes_agent_chatgpt_codex">ChatGPT / Codex</string>
+    <string name="scenes_agent_claude">Claude</string>
+    <string name="scenes_agent_doubao">Doubao</string>
+    <string name="scenes_agent_qwen_work">Qwen Work</string>
+    <string name="scenes_agent_work_buddy">WorkBuddy</string>
+    <string name="scenes_agent_we_sight">WeSight</string>
+</resources>

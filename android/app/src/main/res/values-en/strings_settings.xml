@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_group_core">Core features</string>
+    <string name="settings_group_delivery_storage">Delivery &amp; storage</string>
+    <string name="settings_group_collect_relay">Collection &amp; relay</string>
+    <string name="settings_group_support_about">Support &amp; about</string>
+    <string name="settings_section_delivery">Delivery</string>
+    <string name="settings_section_storage">Save location</string>
+    <string name="settings_section_relay">Relay</string>
+    <string name="settings_section_entries">Share entries</string>
+    <string name="settings_section_notifications">Notifications</string>
+    <string name="settings_section_diagnostics">Diagnostics</string>
+    <string name="settings_section_about">About</string>
+
+    <string name="settings_targets_summary">Choose which targets appear in the delivery sheet, and set their order and default format</string>
+    <string name="settings_scenes_summary">Manage the prompt scenes attached when delivering</string>
+
+    <string name="settings_storage_intro">Notes are written to “chosen folder/subfolder”. The folder must be visible in the system file picker.</string>
+    <string name="settings_vault_title">Obsidian vault</string>
+    <string name="settings_folder_title">Default folder</string>
+    <string name="settings_tree_not_chosen">Not chosen</string>
+    <string name="settings_tree_checking">Checking…</string>
+    <string name="settings_tree_lost">Access expired. Please choose again</string>
+    <string name="settings_tree_unnamed">Chosen (name unreadable)</string>
+    <string name="settings_tree_choose">Choose</string>
+    <string name="settings_tree_rechoose">Choose again</string>
+    <string name="settings_tree_clear">Clear</string>
+    <string name="settings_vault_choose_desc">Choose Obsidian vault</string>
+    <string name="settings_vault_rechoose_desc">Choose Obsidian vault again</string>
+    <string name="settings_vault_clear_desc">Clear Obsidian vault</string>
+    <string name="settings_folder_choose_desc">Choose default folder</string>
+    <string name="settings_folder_rechoose_desc">Choose default folder again</string>
+    <string name="settings_folder_clear_desc">Clear default folder</string>
+    <string name="settings_vault_subfolder_label">Subfolder in Obsidian vault</string>
+    <string name="settings_folder_subfolder_label">Subfolder in default folder</string>
+    <string name="settings_subfolder_supporting">Leave blank to use “%1$s”</string>
+
+    <string name="settings_retention_title">Keep records for</string>
+    <string name="settings_retention_summary">%1$s</string>
+    <string name="settings_retention_dialog_title">Keep received records</string>
+    <string name="settings_retention_days">%1$d days</string>
+    <string name="settings_retention_forever">Never delete</string>
+
+    <string name="settings_entries_intro">Choose whether WeChatBridge entries appear in the system share sheet. Turning one off removes it from the share sheet.</string>
+    <string name="settings_entry_save_title">Save to WeChatBridge</string>
+    <string name="settings_entry_save_summary">Save shared content to Relay</string>
+    <string name="settings_entry_collect_title">Collect in batches to WeChatBridge</string>
+    <string name="settings_entry_collect_summary">Merge several shares into one batch and deliver them together at the end</string>
+    <string name="settings_entries_last_hint">Keep at least one of the two entries</string>
+    <string name="settings_entries_last_message">Both entries can\'t be turned off at once</string>
+
+    <string name="settings_notifications_title">Notification permission</string>
+    <string name="settings_notifications_granted">Allowed</string>
+    <string name="settings_notifications_denied">Not allowed: collection progress and quick deliver reminders won\'t show</string>
+    <string name="settings_notifications_disabled">Turned off in system settings</string>
+    <string name="settings_notifications_request">Allow notifications</string>
+    <string name="settings_notifications_open_settings">Turn on in system settings</string>
+
+    <string name="settings_diagnostics_summary">Export a redacted text report: version, settings status and recent imports. It contains no chat content.</string>
+    <string name="settings_diagnostics_export">Export diagnostics</string>
+    <string name="settings_diagnostics_file_name">wechatbridge-diagnostics.txt</string>
+    <string name="settings_diagnostics_ok">Diagnostics exported</string>
+    <string name="settings_diagnostics_failed">Export failed. Try another location</string>
+
+    <string name="settings_version_title">Version</string>
+    <string name="settings_version_value">%1$s (%2$d)</string>
+    <string name="settings_version_unknown">Unknown</string>
+    <string name="settings_onboarding_replay">View the guide again</string>
+    <string name="settings_website_title">Website</string>
+    <string name="settings_website_url">https://render.qmuse.pub/p/muse/2413870555736078</string>
+    <string name="settings_privacy_note">Chats stay on this device. Nothing is uploaded to a server.</string>
+
+    <string name="settings_tree_refused">Can\'t use this folder. Please choose another one</string>
+</resources>

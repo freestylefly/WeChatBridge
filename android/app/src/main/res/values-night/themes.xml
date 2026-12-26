@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 深色模式：窗口底色和平台控件（启动窗口、系统对话框）也用深色，与 Compose 深色配色一致。
+     改 values/themes.xml 时同步这里。 -->
+<resources>
+    <style name="Theme.WeChatBridge" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
+</resources>

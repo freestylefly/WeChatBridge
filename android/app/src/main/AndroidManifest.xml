@@ -1,0 +1,236 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  归属见 android-plan §5.8：M0 由 A0.2 维护；接收用的 intent-filter 由 A1.10 添加；
+  投递用的 provider 与 <queries> 由 A3.3 添加；
+  收集通知的权限与 receiver 由 A4.4 添加；悬浮球的权限与前台服务、一键填入的无障碍服务由第九批添加。
+  红线：不声明 INTERNET，不申请存储权限，不申请 QUERY_ALL_PACKAGES。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- 分批收集的常驻通知（A4.4）。Android 13+ 的运行时请求放在引导页；没有权限时不发通知。 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!--
+      悬浮球（第九批）：屏幕边缘显示暂存数量，点开投递。只在本机显示，不联网、不读其他应用内容。
+      SYSTEM_ALERT_WINDOW 由用户在设置页打开开关时去系统页授予；前台服务（specialUse）让球不被系统收起。
+    -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+
+    <!--
+      包可见性：只声明投递需要的 action、obsidian scheme 与内置目标包名（§3.5）。
+      包名与 core/deliver/BuiltInTargets 保持一致；自定义目标靠 SEND / SEND_MULTIPLE 可见。
+    -->
+    <queries>
+        <package android:name="com.openai.chatgpt" />
+        <package android:name="com.anthropic.claude" />
+        <package android:name="com.google.android.apps.bard" />
+        <package android:name="com.tencent.hunyuan.app.chat" />
+        <package android:name="com.larus.nova" />
+        <package android:name="com.aliyun.tongyi" />
+        <package android:name="com.deepseek.chat" />
+        <package android:name="com.ss.android.lark" />
+        <package android:name="com.yuque.mobile.android.app" />
+        <package android:name="com.miui.notes" />
+        <package android:name="md.obsidian" />
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="*/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SEND_MULTIPLE" />
+            <data android:mimeType="*/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="obsidian" />
+        </intent>
+    </queries>
+
+    <application
+        android:name=".App"
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.WeChatBridge"
+        tools:targetApi="35">
+
+        <!--
+          小窗 / 分屏 / 自由窗口：可调整大小（显式写出，免得被改掉），拖入的文件在这里接收。
+          调整小窗大小不重建 Activity（Compose 自己跟着重排），正在复制的拖入内容和它的读权限不会被打断。
+        -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!--
+          接收入口（A1.10，android-plan §2.1）。本身不带 intent-filter、不导出；
+          分享列表里看到的是下面两个 activity-alias。MIME 先放宽（含微信常用的 octet-stream 与 */*），
+          A0.1 抓到微信实际 Intent 后再收窄。
+        -->
+        <activity
+            android:name=".receive.ShareReceiverActivity"
+            android:exported="false"
+            android:theme="@style/Theme.WeChatBridge.Receive"
+            android:excludeFromRecents="true"
+            android:taskAffinity="com.xiangming.wechatbridge.receive"
+            android:launchMode="standard"
+            android:noHistory="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
+            android:windowSoftInputMode="stateAlwaysHidden" />
+
+        <!-- 「微信流」：存入中转站。 -->
+        <activity-alias
+            android:name=".receive.SaveAlias"
+            android:targetActivity=".receive.ShareReceiverActivity"
+            android:exported="true"
+            android:label="@string/receive_entry_save"
+            android:icon="@mipmap/ic_launcher">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <!-- 情况 B1：文件消息「用其他应用打开」。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 「分批收集到微信流」：存入并加入当前收集（批次里带 collection-member 标记）。 -->
+        <activity-alias
+            android:name=".receive.CollectAlias"
+            android:targetActivity=".receive.ShareReceiverActivity"
+            android:exported="true"
+            android:label="@string/receive_entry_collect"
+            android:icon="@mipmap/ic_launcher">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <!-- 情况 B1：文件消息「用其他应用打开」。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 投递副本的 FileProvider（A3.3）：只暴露 <cacheDir>/deliveries/，见 res/xml/share_paths.xml。 -->
+        <provider
+            android:name=".deliver.ShareFileProvider"
+            android:authorities="${applicationId}.share"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/share_paths" />
+        </provider>
+
+        <!-- 悬浮边缘条（Scheme D）：持有两个悬浮窗（边缘把手与暂存面板），常驻低优先级通知（渠道 bubble）。不导出。 -->
+        <service
+            android:name=".bubble.BubbleService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled floating edge handle and staged panel that shows how many shared WeChat batches are waiting in the app and opens them for delivery. Local only." />
+        </service>
+
+        <!-- 快捷磁贴与通知栏按需展开暂存面板的透明跳板（无界面、不进最近任务、不导出）。 -->
+        <activity
+            android:name=".bubble.BubblePanelTriggerActivity"
+            android:exported="false"
+            android:theme="@style/Theme.WeChatBridge.Receive"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="com.xiangming.wechatbridge.bubble.trigger" />
+
+        <!-- 快捷设置磁贴（QS Tile）：零额外危险权限，点击收起下拉栏并在当前应用上方直接展开暂存面板。 -->
+        <service
+            android:name=".bubble.BubbleTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_wechatbridge"
+            android:label="@string/bubble_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!--
+          一键填入（第九批）：无障碍服务，只在用户点悬浮球面板的「填入」时把文字写进前台应用的输入框，绝不发送。
+          BIND_ACCESSIBILITY_SERVICE 是系统绑定用的保护权限（不是 uses-permission，不进 APK 权限列表）；
+          用户必须自己在系统「无障碍」里打开。配置见 res/xml/fill_accessibility.xml。
+        -->
+        <service
+            android:name=".fill.FillAccessibilityService"
+            android:exported="true"
+            android:label="@string/fill_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/fill_accessibility" />
+        </service>
+
+        <!-- 收集通知的「放弃」动作（A4.4）：只接自己的 PendingIntent，不导出。 -->
+        <receiver
+            android:name=".notify.CollectActionReceiver"
+            android:exported="false" />
+    </application>
+</manifest>

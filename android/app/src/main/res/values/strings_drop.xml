@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- strings_drop：小窗 / 分屏下从别的 App 拖入文件、图片、文字、链接。 -->
+<resources>
+    <!-- 拖到窗口上方时的覆盖层 -->
+    <string name="drop_hint_relay">松手存入中转站</string>
+    <string name="drop_hint_collection">松手加入这个收集</string>
+    <string name="drop_hint_more">可以连续拖入多次，每次存成一批</string>
+    <string name="drop_saving">正在存入拖入的内容…</string>
+
+    <!-- 松手后的提示（Snackbar） -->
+    <string name="drop_saved">已存入 · %1$s</string>
+    <string name="drop_collected">已加入收集 · 第 %1$d 批 · %2$s</string>
+    <string name="drop_saved_not_collected">已存入中转站，但没能加入这个收集 · %1$s</string>
+    <string name="drop_failed">没有存入：%1$s</string>
+    <!-- %2$d 是这一批的总项数（含第一项） -->
+    <plurals name="drop_names_more">
+        <item quantity="other">%1$s 等 %2$d 项</item>
+    </plurals>
+</resources>

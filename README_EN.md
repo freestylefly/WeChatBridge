@@ -2,11 +2,11 @@
   <img src="shared/Screenshots/app-icon-rounded.png" width="128" alt="WeChatBridge icon" />
   <h1>WeChatBridge (微信流)</h1>
   <p><strong>Hundreds of unread group messages? Select, forward, and hand them to AI for a summary—or save them to your knowledge base.</strong></p>
-  <p>Pick Codex, Claude, Doubao, QwenWork, Obsidian, and more straight from WeChat's “Forward to other apps” menu. No database access, no injection into WeChat, fully local.</p>
+  <p>Pick Codex, Claude, Doubao, QwenWork, Obsidian, and more straight from WeChat's “Forward to other apps” menu. No database access, no injection into WeChat. Chats stay local by default, with optional cloud skills.</p>
 
   <p>
-    <a href="#download"><img src="https://img.shields.io/badge/free%20download-macOS%20%7C%20Windows-07C160?style=flat-square" alt="Free download" /></a>
-    <a href="#join-the-community"><img src="https://img.shields.io/badge/community-WeChat%20group-07C160?style=flat-square&logo=wechat&logoColor=white" alt="Join the community group" /></a>
+    <a href="#download"><img src="https://img.shields.io/badge/free%20download-macOS%20%7C%20Windows%20%7C%20Android%20%7C%20iOS-07C160?style=flat-square" alt="Free download" /></a>
+    <a href="#join-the-community"><img src="https://img.shields.io/badge/community-join%20WeChat%20group-07C160?style=flat-square&logo=wechat&logoColor=white" alt="Join the community group" /></a>
     <a href="https://github.com/freestylefly/WeChatBridge/stargazers"><img src="https://img.shields.io/github/stars/freestylefly/WeChatBridge?style=flat-square" alt="GitHub Stars" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT License" /></a>
   </p>
@@ -16,7 +16,8 @@
     <a href="#join-the-community"><strong>Community</strong></a> ·
     <a href="USAGE_EN.md">Usage guide</a> ·
     <a href="https://render.qmuse.pub/p/muse/2413870555736078">Website</a> ·
-    <a href="README.md">简体中文</a>
+    <a href="README.md">简体中文</a> ·
+    <a href="README_JA.md">日本語</a>
   </p>
 
   <img src="shared/Screenshots/demo-wechat-to-agent.gif" width="800" alt="Demo: select group messages in WeChat, forward them to WeChatBridge, pick a scene, and Codex starts summarizing" />
@@ -62,23 +63,25 @@ Requires WeChat for macOS 4.1.13 or later. Full steps, permissions, and troubles
 
 ## Download
 
-Free to download. All installers are distributed through Lanzou Cloud, and the extraction password is **`向明`** for both:
+Free to download. The macOS, Windows, and Android installers are distributed through Lanzou Cloud with the extraction password **`向明`**; the iOS version is distributed as a TestFlight public beta:
 
 | Platform | Download | Password |
 | --- | --- | --- |
-| macOS 14+ (Apple Silicon and Intel) | [wwbsr.lanzout.com/b0umjur8h](https://wwbsr.lanzout.com/b0umjur8h) | `向明` |
+| macOS 13+ (Apple Silicon and Intel) | [wwbsr.lanzout.com/b0umjur8h](https://wwbsr.lanzout.com/b0umjur8h) | `向明` |
 | Windows | [wwbsr.lanzout.com/b0umjur4d](https://wwbsr.lanzout.com/b0umjur4d) | `向明` |
+| Android 8.0+ (`1.0.0-beta1`) | [wwbsr.lanzout.com/b0umpq8mj](https://wwbsr.lanzout.com/b0umpq8mj) | `向明` |
+| iOS 17+ (TestFlight public beta) | [testflight.apple.com/join/QMsbusWU](https://testflight.apple.com/join/QMsbusWU) | None |
 
-On macOS, open the DMG and drag WeChatBridge into Applications. On Windows, unzip the archive and follow the instructions inside. An iOS version is in development—join the group to hear about it first.
+On macOS, open the DMG and drag WeChatBridge into Applications (if the icon shows a 🚫 or macOS says it cannot verify the app, see the [FAQ](USAGE_EN.md#faq)). On Windows, unzip the archive and follow the instructions inside. The Android version (`1.0.0-beta1`, Android 8.0 to Android 16, fully local with no network permission) is also available on [GitHub Releases](https://github.com/freestylefly/WeChatBridge/releases/tag/v1.0.0-android-beta1); see [android/README.md](android/README.md). The iOS version is in TestFlight public beta: install TestFlight from the App Store, then open the link above on your iPhone to join the beta and install the app. Feedback is welcome in the group.
 
 ## Join the community
 
 <table>
   <tr>
     <td width="300" align="center">
-      <img src="shared/Screenshots/wechat-community-group.png" width="260" alt="QR code for the WeChatBridge community group" />
+      <a href="https://my.feishu.cn/wiki/Eq6twbgv5irYgikOa8Pc2fHfnKg#share-RNMedgl3VoT0M5xZRNVcCXPBnSe"><img src="https://img.shields.io/badge/👉%20Get%20the%20group%20QR%20code-07C160?style=for-the-badge&logo=wechat&logoColor=white" alt="Get the community group QR code" /></a>
       <br />
-      <sub>Scan with WeChat to join</sub>
+      <sub>Open the page and scan the current QR code with WeChat; it is kept up to date</sub>
     </td>
     <td>
       <strong>In the group you can:</strong>
@@ -88,10 +91,20 @@ On macOS, open the DMG and drag WeChatBridge into Applications. On Windows, unzi
         <li>Pick up the scene prompts and skill packs other members use—faster than writing your own</li>
         <li>Request features: tell us which app you want your conversations sent to</li>
       </ul>
-      If the QR code has expired, scan 苍何's WeChat under “About us” below and mention “WeChatBridge”.
+      If the group is full or you can't get in, scan 向明's WeChat under “About us” below and mention “WeChatBridge”.
+      <br /><br />
+      The compatibility-layer code download is also available <a href="https://my.feishu.cn/wiki/Eq6twbgv5irYgikOa8Pc2fHfnKg#share-RNMedgl3VoT0M5xZRNVcCXPBnSe">here</a>.
     </td>
   </tr>
 </table>
+
+## ❤️ Sponsors
+
+| Sponsor | Description |
+| ------- | ----------- |
+| <a href="https://apixo.ai/?utm_source=github&utm_medium=sponsorship&utm_campaign=wechat_bridge&utm_content=brand_mention" target="_blank" rel="noopener noreferrer"><img src="shared/Sponsors/apixo-ai-stacked-on-black.png" width="90" alt="APIXO AI: All-in-One AI Video Maker & Multimodal Creation Platform"></a> | **[APIXO AI](https://apixo.ai/?utm_source=github&utm_medium=sponsorship&utm_campaign=wechat_bridge&utm_content=brand_mention): All-in-One AI Video Maker & Multimodal Creation Platform**<br><br>Empower WeChat bots and AI assistants with instant 4K video generation and text-to-image capabilities.<br>🔥 **[Seedream 5.5](https://apixo.ai/models/seedream-5-5?utm_source=github&utm_medium=sponsorship&utm_campaign=wechat_bridge&utm_content=seedream_5_5) Text-to-Image API: 30% OFF official rate, from $0.014/call!**<br>Seamlessly compatible with **[MCP Integration](https://apixo.ai/mcp?utm_source=github&utm_medium=sponsorship&utm_campaign=wechat_bridge&utm_content=mcp_page)** for high-concurrency bot workflows. |
+| <a href="https://www.dreamto.ai/?utm_source=awesome-gpt-image-2" target="_blank" rel="noopener noreferrer"><img src="shared/Sponsors/dreamto.jpg" width="216" alt="DreamTo"></a> | Thanks to **[DreamTo](https://www.dreamto.ai/?utm_source=awesome-gpt-image-2)** for sponsoring this project! DreamTo aims to be **the most cost-effective AI API platform**, offering Day 0 access to the latest and most popular AI models worldwide, with savings of up to **90% off official pricing**.<br>🔥 **GPT Image from just $0.004/image — generate 250 images for $1!** Nano Banana models start at $0.01/image, with deep discounts on leading video models including Kling, Seedance, Wan, and MAGI.<br>🎁 **Sign up to get 10 free Nano Banana images, 2 free MiniMax H3 videos, and unlimited free access to MiniMax H3 Image!**<br>👉 **[Sign up for DreamTo and claim your free credits →](https://www.dreamto.ai/?utm_source=awesome-gpt-image-2)** |
+| <a href="https://www.packyapi.ai/register?aff=CV0c" target="_blank" rel="noopener noreferrer"><img src="shared/Sponsors/packycode.png" width="216" alt="PackyAPI (PackyCode)"></a> | Thanks to **PackyAPI (PackyCode)** for sponsoring WeChatBridge. PackyAPI offers API relay services for Claude Code, Codex, and Gemini, with automatic failover and smart routing. [Sign up to get started](https://www.packyapi.ai/register?aff=CV0c). |
 
 ## Why WeChatBridge
 
@@ -175,11 +188,12 @@ When collecting in batches, select each batch in WeChat and share it to “Colle
 
 ## Privacy by design
 
-Your conversations only move around on your own computer:
+By default your conversations stay on your own computer:
 
 - Conversation content only comes from files explicitly exported by WeChat.
 - The app does not read WeChat databases, decrypt data, inject code, or modify WeChat.
-- Archives, scenes, and history stay on your computer.
+- Archives, scenes, and history stay on your computer by default.
+- Optional cloud skills (in development) talk to a service you configure: accounts, the skill catalog and execution grants need the network, and metered runs submit only the inputs you authorize. Local archives are never uploaded in bulk, and cloud credentials are kept separate between the app and its signed `wcb` CLI.
 - Every Share Extension runs inside the macOS sandbox without network access.
 - Screen Recording is used only to recognize the chat name in WeChat's title bar; images are processed in memory.
 - Accessibility is used only to activate a destination and perform the paste action.
@@ -194,7 +208,7 @@ For project updates and tips, follow our WeChat Official Account or add us on We
     <th align="center">苍何</th>
   </tr>
   <tr>
-    <td align="center"><img src="shared/Screenshots/wechat-xiangming.jpg" width="360" alt="QR code for the WeChat Official Account 向明" /></td>
+    <td align="center"><img src="shared/Screenshots/wechat-xiangming.jpg" width="360" alt="WeChat QR code for 向明" /></td>
     <td align="center"><img src="shared/Screenshots/wechat-canghe.jpg" width="360" alt="WeChat QR code for 苍何" /></td>
   </tr>
 </table>
@@ -205,7 +219,7 @@ For project updates and tips, follow our WeChat Official Account or add us on We
 
 ### Build from source
 
-Requires macOS 14+ and Xcode 16 or Command Line Tools with Swift 6 support.
+Building requires Xcode 16 or Command Line Tools with Swift 6 support (Xcode 16 itself needs macOS 14.5+); the built app runs on macOS 13+.
 
 ```bash
 git clone https://github.com/freestylefly/WeChatBridge.git
@@ -248,13 +262,13 @@ macos/                    # macOS SwiftPM package
 ├── Resources/            # Plists, entitlements, and localizations
 ├── Scripts/              # Build, install, signing, and release tooling
 └── Tests/                # Swift Testing / XCTest coverage
-ios/                      # iOS app (in development), XcodeGen project reusing WeChatBridgeCore
+ios/                      # iOS app (TestFlight public beta), XcodeGen project reusing WeChatBridgeCore
 windows/                  # Windows .NET WPF solution, Share Target, and tests
 shared/                   # Agent logos, design assets, screenshots, demos, and skills
 site/                     # Sparkle update feed and release notes
 ```
 
-Swift Package Manager owns the macOS source layout and the Sparkle dependency. `macos/Scripts/make-app.sh` assembles the host executable and twelve Share Extensions into a complete `.app` bundle. For iOS see `ios/project.yml`; for Windows see `windows/AGENTS.md` and `windows/docs/README.zh-CN.md`.
+Swift Package Manager owns the macOS source layout and the Sparkle dependency. `macos/Scripts/make-app.sh` assembles the host executable and twelve Share Extensions into a complete `.app` bundle. For iOS see `ios/project.yml`; for Windows see `windows/docs/README.zh-CN.md`.
 
 </details>
 
@@ -279,7 +293,8 @@ Please report security issues privately through [GitHub Security Advisories](htt
 - [x] Universal 2 build, signing, and notarization pipeline
 - [x] First public DMG release
 - [x] Windows version
-- [ ] iOS version
+- [x] Android version (`1.0.0-beta1`)
+- [x] iOS version (TestFlight public beta)
 - [ ] Homebrew Cask
 - [ ] More community scenes and skill packages
 

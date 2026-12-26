@@ -2,11 +2,11 @@
   <img src="shared/Screenshots/app-icon-rounded.png" width="128" alt="WeChatBridge 图标" />
   <h1>WeChatBridge（微信流）</h1>
   <p><strong>群里几百条消息没空翻？多选、转发，一步交给 AI 总结，或存进你的知识库。</strong></p>
-  <p>在微信「转发到其他应用」里直接选 Codex、Claude、豆包、千问、Obsidian……不读数据库、不注入微信，全程本地。</p>
+  <p>在微信「转发到其他应用」里直接选 Codex、Claude、豆包、千问、Obsidian……不读数据库、不注入微信，聊天记录默认留在本地，可选接入云端技能。</p>
 
   <p>
-    <a href="#下载安装"><img src="https://img.shields.io/badge/免费下载-macOS%20%7C%20Windows-07C160?style=flat-square" alt="免费下载" /></a>
-    <a href="#加入交流群"><img src="https://img.shields.io/badge/交流群-微信扫码-07C160?style=flat-square&logo=wechat&logoColor=white" alt="加入交流群" /></a>
+    <a href="#下载安装"><img src="https://img.shields.io/badge/免费下载-macOS%20%7C%20Windows%20%7C%20Android%20%7C%20iOS-07C160?style=flat-square" alt="免费下载" /></a>
+    <a href="#加入交流群"><img src="https://img.shields.io/badge/交流群-点击进群-07C160?style=flat-square&logo=wechat&logoColor=white" alt="加入交流群" /></a>
     <a href="https://github.com/freestylefly/WeChatBridge/stargazers"><img src="https://img.shields.io/github/stars/freestylefly/WeChatBridge?style=flat-square" alt="GitHub Stars" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT License" /></a>
   </p>
@@ -16,7 +16,8 @@
     <a href="#加入交流群"><strong>交流群</strong></a> ·
     <a href="USAGE.zh-CN.md">使用指南</a> ·
     <a href="https://render.qmuse.pub/p/muse/2413870555736078">官网</a> ·
-    <a href="README_EN.md">English</a>
+    <a href="README_EN.md">English</a> ·
+    <a href="README_JA.md">日本語</a>
   </p>
 
   <img src="shared/Screenshots/demo-wechat-to-agent.gif" width="800" alt="演示：在微信多选群聊消息，转发到微信流，选择场景后交给 Codex 总结" />
@@ -62,23 +63,25 @@
 
 ## 下载安装
 
-免费下载，全部安装包通过蓝奏云发布，提取密码都是 **`向明`**：
+免费下载。macOS、Windows、Android 安装包通过蓝奏云发布，提取密码都是 **`向明`**；iOS 版通过 TestFlight 公测分发：
 
 | 平台 | 下载地址 | 提取密码 |
 | --- | --- | --- |
-| macOS 14+（Apple Silicon 与 Intel） | [wwbsr.lanzout.com/b0umjur8h](https://wwbsr.lanzout.com/b0umjur8h) | `向明` |
+| macOS 13+（Apple Silicon 与 Intel） | [wwbsr.lanzout.com/b0umjur8h](https://wwbsr.lanzout.com/b0umjur8h) | `向明` |
 | Windows | [wwbsr.lanzout.com/b0umjur4d](https://wwbsr.lanzout.com/b0umjur4d) | `向明` |
+| Android 8.0+（`1.0.0-beta1`） | [wwbsr.lanzout.com/b0umpq8mj](https://wwbsr.lanzout.com/b0umpq8mj) | `向明` |
+| iOS 17+（TestFlight 公测） | [testflight.apple.com/join/QMsbusWU](https://testflight.apple.com/join/QMsbusWU) | 无需密码 |
 
-macOS 版打开 DMG，把「微信流」拖入「应用程序」即可；Windows 版解压后按目录内说明运行。iOS 版正在开发中，进群可以第一时间知道进展。
+macOS 版打开 DMG，把「微信流」拖入「应用程序」即可（图标带 🚫 或提示「无法验证」见[常见问题](USAGE.zh-CN.md#常见问题)）；Windows 版解压后按目录内说明运行；Android 版（`1.0.0-beta1`，支持 Android 8.0 ～ Android 16，纯本地无联网权限）也可在 [GitHub Releases](https://github.com/freestylefly/WeChatBridge/releases/tag/v1.0.0-android-beta1) 下载，详情见 [android/README.md](android/README.md)。iOS 版目前在 TestFlight 公测：先在 App Store 安装「TestFlight」，再用 iPhone 打开上面的链接加入测试即可安装，有问题欢迎进群反馈。
 
 ## 加入交流群
 
 <table>
   <tr>
     <td width="300" align="center">
-      <img src="shared/Screenshots/wechat-community-group.png" width="260" alt="WeChatBridge 微信交流群二维码" />
+      <a href="https://my.feishu.cn/wiki/Eq6twbgv5irYgikOa8Pc2fHfnKg#share-RNMedgl3VoT0M5xZRNVcCXPBnSe"><img src="https://img.shields.io/badge/👉%20点击获取进群二维码-07C160?style=for-the-badge&logo=wechat&logoColor=white" alt="点击获取进群二维码" /></a>
       <br />
-      <sub>微信扫码加入</sub>
+      <sub>打开后用微信扫码即可进群，二维码会持续更新</sub>
     </td>
     <td>
       <strong>进群你可以：</strong>
@@ -88,10 +91,20 @@ macOS 版打开 DMG，把「微信流」拖入「应用程序」即可；Windows
         <li>拿到群友在用的场景提示词和技能包，抄作业比自己写快</li>
         <li>提需求：你想把聊天记录送到哪个应用，告诉我们</li>
       </ul>
-      二维码过期的话，扫下方「关于我们」里苍何的微信，备注「微信流」。
+      群满或进不去的话，扫下方「关于我们」里向明的微信，备注「微信流」。
+      <br /><br />
+      兼容层的代码下载也可以在<a href="https://my.feishu.cn/wiki/Eq6twbgv5irYgikOa8Pc2fHfnKg#share-RNMedgl3VoT0M5xZRNVcCXPBnSe">这里</a>打开。
     </td>
   </tr>
 </table>
+
+## ❤️ 赞助商
+
+| 赞助商 | 介绍 |
+| ------ | ---- |
+| <a href="https://apixo.ai/zh?utm_source=github&utm_medium=sponsorship&utm_campaign=wechat_bridge&utm_content=brand_mention" target="_blank" rel="noopener noreferrer"><img src="shared/Sponsors/apixo-ai-stacked-on-black.png" width="90" alt="APIXO AI: 一站式 AI 视频制作与多模态创作平台"></a> | **[APIXO AI](https://apixo.ai/zh?utm_source=github&utm_medium=sponsorship&utm_campaign=wechat_bridge&utm_content=brand_mention)：一站式 AI 视频制作与多模态创作平台**<br><br>为微信群聊机器人与智能助手轻松赋予文生图、视频生成与视觉理解能力，低延迟稳定高并发。<br>🔥 **[Seedream 5.5](https://apixo.ai/zh/models/seedream-5-5?utm_source=github&utm_medium=sponsorship&utm_campaign=wechat_bridge&utm_content=seedream_5_5) 旗舰文生图 API 官价七折，低至 $0.014/次！**<br>支持 **[MCP 协议无缝接入](https://apixo.ai/zh/mcp?utm_source=github&utm_medium=sponsorship&utm_campaign=wechat_bridge&utm_content=mcp_page)**，中国开发者免海外信用卡、银联直充即用，注册即赠免费额度。 |
+| <a href="https://www.dreamto.ai/?utm_source=awesome-gpt-image-2" target="_blank" rel="noopener noreferrer"><img src="shared/Sponsors/dreamto.jpg" width="216" alt="DreamTo"></a> | 感谢 **[DreamTo](https://www.dreamto.ai/?utm_source=awesome-gpt-image-2)** 对本项目的赞助！DreamTo 致力于打造**性价比最高的 AI API 平台**，Day 0 接入全球最新、最热门的 AI 模型，较官方价格最高节省 **90%**。<br>🔥 **GPT Image 低至 $0.004/张，$1 即可生成 250 张图片！** Nano Banana 系列低至 $0.01/张，Kling、Seedance、Wan、MAGI 等热门视频模型均享超低折扣。<br>🎁 **注册即享 10 张 Nano Banana 图片、2 条 MiniMax H3 视频免费生成额度，MiniMax H3 Image 无限免费使用！**<br>👉 **[立即注册 DreamTo，免费领取生成额度 →](https://www.dreamto.ai/?utm_source=awesome-gpt-image-2)** |
+| <a href="https://www.packyapi.ai/register?aff=CV0c" target="_blank" rel="noopener noreferrer"><img src="shared/Sponsors/packycode.png" width="216" alt="PackyAPI（PackyCode）"></a> | 感谢 **PackyAPI（PackyCode）** 赞助微信流。PackyAPI 提供 Claude Code、Codex、Gemini 等 API 中转服务，支持自动故障转移和智能路由。[注册使用](https://www.packyapi.ai/register?aff=CV0c)。 |
 
 ## 为什么做微信流
 
@@ -179,7 +192,8 @@ flowchart LR
 
 - 聊天内容只来自微信主动导出的文件。
 - 不读取微信数据库，不解密、不注入、不修改微信进程。
-- 聊天归档、场景和记录保存在本机。
+- 聊天归档、场景和记录默认保存在本机。
+- 可选云端技能会访问用户配置的服务：账号、技能目录与执行授权需要联网；按量执行只提交用户授权的必要输入。
 - Share Extension 在 macOS 沙盒中运行且没有网络权限。
 - 屏幕录制权限只用于识别微信标题栏中的聊天名，图像仅在内存中处理。
 - 辅助功能权限只用于激活目标应用和执行粘贴。
@@ -196,7 +210,7 @@ flowchart LR
     <th align="center">苍何</th>
   </tr>
   <tr>
-    <td align="center"><img src="shared/Screenshots/wechat-xiangming.jpg" width="360" alt="公众号「向明」二维码" /></td>
+    <td align="center"><img src="shared/Screenshots/wechat-xiangming.jpg" width="360" alt="向明微信二维码" /></td>
     <td align="center"><img src="shared/Screenshots/wechat-canghe.jpg" width="360" alt="苍何微信二维码" /></td>
   </tr>
 </table>
@@ -207,7 +221,7 @@ flowchart LR
 
 ### 从源码构建
 
-需要 macOS 14+，以及 Xcode 16 或兼容 Swift 6 的 Command Line Tools。
+构建需要 Xcode 16 或兼容 Swift 6 的 Command Line Tools（Xcode 16 本身要求 macOS 14.5+）；构建出的 App 可在 macOS 13+ 运行。
 
 ```bash
 git clone https://github.com/freestylefly/WeChatBridge.git
@@ -239,6 +253,9 @@ Scripts/dev-preview.sh                        # 构建、安装并打开开发�
 
 # Windows
 dotnet test windows/WeChatBridge.Windows.sln -c Release
+
+# Android（需 JDK 21 与 Android SDK）
+bash android/scripts/verify.sh --release
 ```
 
 <details>
@@ -254,7 +271,12 @@ macos/                  # macOS 端 — 完整 SwiftPM 包
 ├── Scripts/            # 构建、安装、签名和发布脚本
 └── Tests/              # Swift Testing / XCTest 测试
 
-ios/                    # iOS 端（开发中）— XcodeGen 工程，复用 WeChatBridgeCore
+ios/                    # iOS 端（TestFlight 公测）— XcodeGen 工程，复用 WeChatBridgeCore
+
+android/                # Android 端（1.0.0-beta1）— Gradle / Jetpack Compose 工程
+├── core/               # 纯 Kotlin/JVM 核心逻辑（Inbox 契约、归档解析、场景与笔记导出）
+├── app/                # Android 主应用、分享接收、投递编排、悬浮球与快捷磁贴
+└── scripts/            # 一键构建、单测、lint 与权限白名单校验脚本
 
 windows/                # Windows 端 — .NET WPF 解决方案
 ├── src/WeChatBridge.Windows/        # 主程序（WPF）
@@ -274,7 +296,7 @@ shared/                 # 多端共用的资产与契约
 site/                   # Sparkle 更新源与版本说明
 ```
 
-项目使用 Swift Package Manager 管理 macOS 源码和 Sparkle 依赖。`macos/Scripts/make-app.sh` 会把主程序与十二个 Share Extension 组装成完整的 `.app`。iOS 侧见 `ios/project.yml`，Windows 侧见 `windows/AGENTS.md` 与 `windows/docs/README.zh-CN.md`。
+项目使用 Swift Package Manager 管理 macOS 源码和 Sparkle 依赖。`macos/Scripts/make-app.sh` 会把主程序与十二个 Share Extension 组装成完整的 `.app`。iOS 侧见 `ios/project.yml`，Windows 侧见 `windows/docs/README.zh-CN.md`。
 
 </details>
 
@@ -299,7 +321,8 @@ site/                   # Sparkle 更新源与版本说明
 - [x] Universal 2 构建、签名与公证流程
 - [x] 首个公开 DMG Release
 - [x] Windows 版
-- [ ] iOS 版
+- [x] Android 版（`1.0.0-beta1`）
+- [x] iOS 版（TestFlight 公测）
 - [ ] Homebrew Cask
 - [ ] 更多社区场景和技能包
 

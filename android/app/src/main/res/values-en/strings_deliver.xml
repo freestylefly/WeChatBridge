@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="target_chatgpt">ChatGPT</string>
+    <string name="target_claude">Claude</string>
+    <string name="target_gemini">Gemini</string>
+    <string name="target_yuanbao">Yuanbao</string>
+    <string name="target_doubao">Doubao</string>
+    <string name="target_qwen">Qwen</string>
+    <string name="target_deepseek">DeepSeek</string>
+    <string name="target_lark">Feishu / Lark</string>
+    <string name="target_yuque">Yuque</string>
+    <string name="target_minotes">Mi Notes</string>
+    <string name="target_obsidian">Obsidian</string>
+    <string name="target_folder">Folder</string>
+    <string name="target_other">Other app</string>
+
+    <string name="format_archive">Original ZIP</string>
+    <string name="format_transcriptAndImages">TXT + images</string>
+    <string name="format_transcriptOnly">TXT only</string>
+    <string name="format_inlineText">Paste as text</string>
+    <string name="format_knowledgeNote">Knowledge note</string>
+    <string name="format_folder">Folder</string>
+
+    <string name="deliver_via_chooser">System share sheet</string>
+    <string name="deliver_collection_delivered">Delivered</string>
+    <string name="deliver_collection_cancelled">Delivery not completed</string>
+
+    <string name="deliver_title_merged">Deliver %1$d batches together</string>
+    <string name="deliver_close">Close</string>
+    <string name="deliver_done">Done</string>
+    <string name="deliver_loading">Loading…</string>
+    <string name="deliver_missing_batches">Couldn\'t find these batches. They may have been deleted.</string>
+    <string name="deliver_summary_single_default">WeChat chat</string>
+    <string name="deliver_summary_single_sub">Single batch · Ready to deliver</string>
+    <string name="deliver_summary_merged_sub">%1$d batches merged</string>
+    <string name="deliver_summary_files_count">%1$d files</string>
+    <string name="deliver_summary_inline_tag">Text</string>
+    <string name="deliver_summary_batch_badge">%1$d batches</string>
+
+    <string name="deliver_section_targets">Deliver to</string>
+    <string name="deliver_target_not_installed_badge">Not installed</string>
+    <string name="deliver_target_not_installed">%1$s isn\'t installed, so you can\'t deliver to it.</string>
+    <string name="deliver_target_selected">Selected</string>
+
+    <string name="deliver_section_scene">Scene &amp; Prompt</string>
+    <string name="deliver_scene_none">No scene</string>
+    <string name="deliver_scene_auto_matched">Auto-matched to group</string>
+    <string name="deliver_scene_source_binding">Chosen from this group\'s bound scene</string>
+    <string name="deliver_scene_source_keyword">Chosen by group name keyword</string>
+    <string name="deliver_scene_source_fingerprint">Recognized from group members</string>
+    <string name="deliver_scene_source_last_used">Reusing the scene last used for this group</string>
+    <string name="deliver_scene_source_default">Default scene</string>
+    <string name="deliver_prompt_label">Prompt</string>
+    <string name="deliver_prompt_edit">Edit</string>
+    <string name="deliver_prompt_collapse">Collapse</string>
+    <string name="deliver_prompt_empty_hint">Tap to edit prompt…</string>
+    <string name="deliver_prompt_note">It is copied to the clipboard when you send, so you can paste it into the other app\'s input box.</string>
+
+    <string name="deliver_section_preview">Content to deliver</string>
+    <string name="deliver_preview_idle">Choose a target to see what will be sent.</string>
+    <string name="deliver_preview_planning">Preparing files…</string>
+    <string name="deliver_preview_format">Format: %1$s</string>
+    <string name="deliver_preview_groups">Many files, so they will be sent in %1$d rounds</string>
+    <string name="deliver_preview_group_header">Round %1$d/%2$d · %3$d files</string>
+    <string name="deliver_preview_more_files">…and %1$d more files</string>
+    <string name="deliver_preview_inline_text">The chat will be sent as text with the message.</string>
+    <string name="deliver_preview_inline_fallback">The chat is too long to send as text, so a TXT file is used instead.</string>
+    <string name="deliver_preview_omitted_title">Not attached (%1$d)</string>
+    <string name="deliver_preview_omitted_more">…and %1$d more</string>
+    <string name="deliver_send_original_zip">Send original ZIP instead</string>
+    <string name="deliver_send_original_files">Send original files instead</string>
+    <string name="deliver_format_switch">Switch format</string>
+    <string name="deliver_format_reset">Restore default format</string>
+    <string name="deliver_failed_no_transcript">No readable chat in this content.</string>
+    <string name="deliver_failed_no_format">This content can\'t be sent in the format this target needs.</string>
+    <string name="deliver_failed_io">Couldn\'t prepare the files. Storage may be full or a file may have been deleted.</string>
+
+    <string name="deliver_send">Send</string>
+    <string name="deliver_send_to">Send to %1$s</string>
+    <string name="deliver_save_to">Save to %1$s</string>
+    <string name="deliver_send_continue">Continue sending: round %1$d/%2$d</string>
+    <string name="deliver_sent_all">Sent</string>
+    <string name="deliver_block_not_installed">%1$s isn\'t installed</string>
+    <string name="deliver_folder_save_path">Save path</string>
+
+    <string name="deliver_feedback_sent">Handed to %1$s</string>
+    <string name="deliver_feedback_group_sent">Round %1$d/%2$d sent. Tap “Continue sending” for the next one.</string>
+    <string name="deliver_feedback_all_sent">All sent (%1$d rounds).</string>
+    <string name="deliver_feedback_prompt_copied">Prompt copied. Paste it into the other app\'s input box.</string>
+    <string name="deliver_feedback_paste_manually">The other app won\'t receive the prompt. Paste it yourself.</string>
+    <string name="deliver_feedback_pick_named">Choose “%1$s” on the next screen.</string>
+    <string name="deliver_feedback_pick_any">Choose the app to send to on the next screen.</string>
+    <string name="deliver_feedback_text_dropped">The text was too long and wasn\'t sent with the message.</string>
+    <string name="deliver_feedback_not_installed">%1$s isn\'t installed, so nothing was sent.</string>
+    <string name="deliver_feedback_rejected_empty">Nothing to send.</string>
+    <string name="deliver_feedback_rejected_outside">The file isn\'t in a shareable folder, so it wasn\'t sent.</string>
+    <string name="deliver_feedback_rejected_missing">A file no longer exists. Choose the target again and retry.</string>
+    <string name="deliver_feedback_rejected_too_large">The text is too long to send directly. Switch to a file format.</string>
+    <string name="deliver_feedback_launch_failed">Couldn\'t open the target app: %1$s</string>
+    <string name="deliver_feedback_launch_failed_unknown">Couldn\'t open the target app.</string>
+    <string name="deliver_feedback_collection_unavailable">This collection was already delivered or no longer exists.</string>
+    <string name="deliver_folder_not_chosen_vault">No Obsidian vault chosen yet. Choose the folder that contains your vault; notes will be written to “%1$s” inside it.</string>
+    <string name="deliver_folder_not_chosen_folder">No folder chosen yet. Notes will be written to “%1$s” inside it.</string>
+    <string name="deliver_folder_lost">The folder you chose earlier is no longer accessible. Please choose it again.</string>
+    <string name="deliver_folder_granted">Writes to: %1$s/%2$s</string>
+    <string name="deliver_folder_choose">Choose folder</string>
+    <string name="deliver_folder_rechoose">Choose again</string>
+    <string name="deliver_write_saved">Wrote %1$d notes: %2$s</string>
+    <string name="deliver_write_failed_lost">The folder is no longer accessible. Choose it again, then retry.</string>
+    <string name="deliver_write_failed_not_granted">Couldn\'t get long-term access to this folder. Please choose another one.</string>
+    <string name="deliver_write_failed_unreadable">No chat content to write.</string>
+    <string name="deliver_write_failed_cleanup">Writing failed and some files couldn\'t be cleaned up. Please check the folder.</string>
+    <string name="deliver_write_failed_io">Writing failed: %1$s</string>
+    <string name="deliver_write_failed_io_unknown">Writing failed.</string>
+    <string name="deliver_group_label">Group: %1$s</string>
+    <string name="deliver_group_unknown">Group not recognized</string>
+    <string name="deliver_group_choose">Choose group</string>
+    <string name="deliver_group_create">New group</string>
+    <string name="deliver_group_create_title">New group</string>
+    <string name="deliver_group_name_hint">Group name</string>
+    <string name="deliver_group_bind">Use this scene for this group from now on</string>
+    <string name="deliver_group_bound">Bound to this group</string>
+    <string name="action_ok">OK</string>
+</resources>

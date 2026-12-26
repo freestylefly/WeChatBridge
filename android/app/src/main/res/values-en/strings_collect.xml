@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="collect_title_untitled">Untitled collection</string>
+    <string name="collect_summary">Batches: %1$d · about %2$d messages</string>
+    <string name="collect_summary_unknown">Batches: %1$d · message count unavailable</string>
+    <string name="collect_batch_label">Batch %1$d</string>
+    <string name="collect_batch_count">Messages: %1$d</string>
+    <string name="collect_batch_count_unknown">Message count unknown</string>
+    <string name="collect_batch_first">First: %1$s</string>
+    <string name="collect_batch_last">Last: %1$s: %2$s</string>
+    <string name="collect_batch_unreadable">Couldn\'t read the position reference. The original file is saved.</string>
+    <string name="collect_batch_reading">Reading…</string>
+    <string name="collect_remove">Remove from this collection</string>
+    <string name="collect_removed_hint">Removing only detaches the batch. It stays in Relay.</string>
+    <string name="collect_merge_hint">Batches are merged by time when delivered. Overlapping messages between batches are kept once.</string>
+    <string name="collect_empty">This collection has no batches left.</string>
+    <string name="collect_gone">This collection has ended or no longer exists.</string>
+    <string name="collect_deliver">Finish and deliver</string>
+    <string name="collect_merge_deliver">Merge &amp; deliver</string>
+    <string name="collect_continue">Keep collecting</string>
+    <string name="collect_tip_title">Collecting in batches</string>
+    <string name="collect_abandon">Abandon</string>
+    <string name="collect_abandon_title">Abandon this collection?</string>
+    <string name="collect_abandon_body">No more batches will be added. Batches already collected stay in Relay.</string>
+    <string name="collect_abandon_confirm">Abandon collection</string>
+
+    <string name="collect_next_title">The last batch has exactly 100 messages, so there may be more</string>
+    <string name="collect_next_body">WeChat forwards at most 100 messages at a time. In WeChat, search this chat for the keyword below to find that message, select the messages after it, then share to “Collect in batches to WeChatBridge”.</string>
+    <string name="collect_next_last">Last message of previous batch · %1$s · %2$s</string>
+    <string name="collect_copy_keyword">Copy keyword</string>
+    <string name="collect_copied_keyword">Copied “%1$s”</string>
+
+    <string name="collect_channel_name">Batch collection</string>
+    <string name="collect_channel_description">Stays visible while collecting, so you can finish and deliver or abandon</string>
+    <string name="collect_notification_title">Collecting · batches: %1$d</string>
+    <string name="collect_notification_text">Keep sharing from WeChat to “Collect in batches to WeChatBridge”, then finish and deliver when you have everything.</string>
+    <string name="collect_notification_deliver">Finish and deliver</string>
+    <string name="collect_notification_abandon">Abandon</string>
+</resources>

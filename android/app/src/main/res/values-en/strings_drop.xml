@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="drop_hint_relay">Drop to save to Relay</string>
+    <string name="drop_hint_collection">Drop to add to this collection</string>
+    <string name="drop_hint_more">Drop again as often as you like; each drop is one batch</string>
+    <string name="drop_saving">Saving what you dropped…</string>
+
+    <string name="drop_saved">Saved · %1$s</string>
+    <string name="drop_collected">Added to collection · batch %1$d · %2$s</string>
+    <string name="drop_saved_not_collected">Saved to Relay, but couldn\'t add it to this collection · %1$s</string>
+    <string name="drop_failed">Not saved: %1$s</string>
+    <plurals name="drop_names_more">
+        <item quantity="one">%1$s (%2$d item in all)</item>
+        <item quantity="other">%1$s (%2$d items in all)</item>
+    </plurals>
+</resources>
