@@ -650,7 +650,7 @@ struct SceneEditor: View {
                                 .allowsHitTesting(false)
                         }
                         .focused($promptFocused)
-                        .focusEffectDisabled()
+                        .compatFocusEffectDisabled()
                         .accessibilityLabel(Text(L10n.text("提示词")))
                         .accessibilityIdentifier("scene.promptEditor")
                 }
