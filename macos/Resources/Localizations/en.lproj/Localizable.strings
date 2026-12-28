@@ -201,6 +201,9 @@
 "访问项目" = "Visit project";
 "访问官网" = "Visit website";
 "提交反馈" = "Send feedback";
+"技术支持" = "Technical support";
+"微信扫码关注公众号「向明」，获取技术支持，请备注来意。" = "Scan with WeChat to follow “向明” for technical support. Please note your purpose.";
+"技术支持二维码未找到" = "Support QR code not found";
 
 /* First-run guide */
 "完成" = "Done";
@@ -228,11 +231,9 @@
 "检查更新…" = "Check for Updates…";
 "软件更新" = "Software Update";
 "自动检查并安装新版本。" = "Checks for and installs new versions automatically.";
-"从蓝奏云分享页检查新版本。" = "Checks the Lanzou share folder for new builds.";
 "尚未检查更新。" = "No update check has run yet.";
 "正在检查更新…" = "Checking for updates…";
 "已是最新版本 %@ (%@)。" = "%@ (%@) is up to date.";
-"发现新版本 %@ (%@)，大小 %@。" = "New version %@ (%@) is available — %@.";
 "检查更新失败：%@" = "Update check failed: %@";
 "前往下载" = "Download";
 "网盘密码：%@" = "Share password: %@";
@@ -712,3 +713,26 @@
 "未包含附件「%@」，请先在微信中点击下载原文件后再转发。" = "Attachment “%@” was not included. Click to download it in WeChat before forwarding again.";
 "%@ 等" = "%@, etc.";
 "有 %d 个附件未包含在转发包中（%@），请先在微信中点击下载原文件后再转发。" = "%d attachments were not included (%@). Click to download them in WeChat before forwarding again.";
+
+/* cnb.cool three-channel in-app auto-update */
+"优先通过国内高速通道（cnb.cool）检查并应用内一键更新，自动兜底 GitHub Releases 与蓝奏云。" = "Checks cnb.cool first for one-click in-app updates, with GitHub Releases and Lanzou as automatic fallbacks.";
+"国内高速通道 (cnb.cool)" = "CNB Fast Channel (cnb.cool)";
+"GitHub Releases" = "GitHub Releases";
+"蓝奏云" = "Lanzou Cloud";
+"立即更新并重启" = "Update & Relaunch";
+"手动下载" = "Manual Download";
+"取消下载" = "Cancel Download";
+"更新到新版本 %@…" = "Update to %@…";
+"发现新版本 %@ (%@)%@ · 通道：%@" = "New version %@ (%@)%@ · via %@";
+"，大小 %@" = " (%@)";
+"正在下载 %@ (%d%%)…" = "Downloading %@ (%d%%)…";
+"正在校验并安装 %@，完成后自动重启…" = "Verifying and installing %@; app will relaunch…";
+"新版本 %@ 已校验并保存到 %@，请拖入「应用程序」替换。" = "Verified %@ saved to %@. Drag it into Applications to replace.";
+"更新服务器返回 HTTP %d" = "Update server returned HTTP %d";
+"无法解析更新清单" = "Could not parse the update manifest";
+"更新清单缺少有效的下载地址" = "Update manifest has no valid download URL";
+"安装包 SHA-256 校验未通过，已自动中止安装。" = "Package SHA-256 verification failed. Installation was aborted.";
+"无法解压更新包，请重试或手动下载。" = "Could not extract the update archive. Retry or download manually.";
+"更新包结构无效：%@" = "Invalid update package structure: %@";
+"安装更新失败：%@" = "Failed to install update: %@";
+"无法连接到更新服务器" = "Could not reach any update server";

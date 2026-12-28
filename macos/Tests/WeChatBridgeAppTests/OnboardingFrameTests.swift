@@ -70,4 +70,30 @@ final class OnboardingFrameTests: XCTestCase {
         XCTAssertEqual(sizing.minSize.height, Metrics.onboardingMinHeight)
         XCTAssertEqual(sizing.maxSize.height, large.height - 40)
     }
+
+    @MainActor
+    func testOnboardingFlowAllStepsFitCompactWindowHeightWithoutClipping() {
+        let suiteName = "OnboardingFrameTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let preferences = Preferences(defaults: defaults)
+        let authorization = AccessibilityAuthorization()
+        let compactSize = CGSize(width: 780, height: 380)
+
+        for rawStep in [0, 1, 2] {
+            preferences.onboardingStep = rawStep
+            let host = NSHostingController(
+                rootView: OnboardingFlow(
+                    preferences: preferences,
+                    authorization: authorization,
+                    finish: {}
+                )
+            )
+            host.view.frame = NSRect(origin: .zero, size: compactSize)
+            host.view.layoutSubtreeIfNeeded()
+            XCTAssertEqual(host.view.frame.width, compactSize.width)
+            XCTAssertEqual(host.view.frame.height, compactSize.height)
+        }
+    }
 }

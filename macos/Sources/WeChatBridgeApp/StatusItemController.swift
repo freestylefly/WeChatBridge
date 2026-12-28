@@ -81,9 +81,15 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         // Where a regular app keeps it: under the About item. A menu bar app
         // has no application menu, so the status menu is the only one it has.
         if let release = updater.availableUpdate {
-            menu.addItem(item(L10n.format("下载新版本 %@…", release.versionLabel)) {
-                AppLinks.open(release.pageURL.absoluteString)
-            })
+            if release.supportsInAppInstall {
+                menu.addItem(item(L10n.format("更新到新版本 %@…", release.versionLabel)) { [weak self] in
+                    self?.openSettings(.about)
+                })
+            } else {
+                menu.addItem(item(L10n.format("下载新版本 %@…", release.versionLabel)) {
+                    AppLinks.open(release.pageURL.absoluteString)
+                })
+            }
         } else {
             menu.addItem(item(L10n.text("检查更新…"), enabled: updater.canCheckForUpdates) { [weak self] in
                 self?.updater.checkForUpdates()

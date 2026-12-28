@@ -4,21 +4,12 @@ import Sparkle
 
 /// Owns update checking for the status menu and the 关于 pane.
 ///
-/// Two channels share this front. A distribution build carries `SUFeedURL`
-/// and Sparkle runs — its own scheduler, its own UI. A build without a feed
-/// falls back to `LanzouUpdateChecker`, the 蓝奏云 share folder the project
-/// actually ships through today; its results surface in the 关于 pane, which
-/// `checkForUpdates()` opens on the way.
-///
-/// `swift run WeChatBridge` has no assembled Info.plist and therefore no
-/// `SUFeedURL` either, so the 蓝奏云 fallback is what a development build
-/// exercises.
-///
-/// Automatic checks are switched on in Info.plist rather than asked for: the
-/// share extension starts this app in the background over WeChat, and a
-/// permission prompt would otherwise be the first window a new user ever saw
-/// from WeChatBridge. The fallback keeps that contract — its daily check is
-/// silent too.
+/// Two engines share this front:
+/// - If a build explicitly embeds `SUFeedURL`, Sparkle runs its own appcast flow.
+/// - Otherwise (including domestic distribution via cnb.cool Release), `ReleaseUpdateService`
+///   runs a three-tier chain: Tencent cnb.cool Release (primary, in-app one-click download +
+///   SHA-256 verification + atomic replace & relaunch) -> GitHub Releases (fallback 1) ->
+///   蓝奏云 share folder (`LanzouUpdateChecker`, fallback 2).
 @MainActor
 final class AppUpdater: ObservableObject {
     @Published private(set) var canCheckForUpdates = false
@@ -28,12 +19,11 @@ final class AppUpdater: ObservableObject {
     private var canCheckObserver: AnyCancellable?
     private var stateObserver: AnyCancellable?
 
-    /// The 蓝奏云 folder check. Always present; only consulted when this build
-    /// carries no Sparkle feed.
-    let lanzou: LanzouUpdateChecker
+    /// Multi-channel updater (cnb.cool primary -> GitHub fallback -> 蓝奏云 fallback).
+    let releaseUpdater: ReleaseUpdateService
 
-    /// Where a manual fallback check shows its progress and result: the 关于
-    /// pane. The app delegate points this at `openMainWindow(.about)`.
+    /// Where a manual check shows its progress and result: the 关于 pane.
+    /// The app delegate points this at `openMainWindow(.about)`.
     var showUpdatePane: (() -> Void)?
 
     private let defaults: UserDefaults
@@ -43,17 +33,17 @@ final class AppUpdater: ObservableObject {
     init(
         bundle: Bundle = .main,
         defaults: UserDefaults = .standard,
-        lanzou: LanzouUpdateChecker? = nil
+        releaseUpdater: ReleaseUpdateService? = nil
     ) {
         self.defaults = defaults
-        self.lanzou = lanzou ?? LanzouUpdateChecker()
+        self.releaseUpdater = releaseUpdater ?? ReleaseUpdateService(bundle: bundle)
         isConfigured = bundle.object(forInfoDictionaryKey: "SUFeedURL") != nil
         controller = SPUStandardUpdaterController(
             startingUpdater: isConfigured,
             updaterDelegate: nil,
             userDriverDelegate: nil
         )
-        defaults.register(defaults: [Self.automaticCheckKey: true])
+        defaults.register(defaults: [Self.automaticCheckKey: false])
 
         if isConfigured {
             canCheckForUpdates = controller.updater.canCheckForUpdates
@@ -66,27 +56,23 @@ final class AppUpdater: ObservableObject {
                 }
         } else {
             canCheckForUpdates = true
-            stateObserver = self.lanzou.$state
+            stateObserver = self.releaseUpdater.$state
                 .receive(on: RunLoop.main)
-                .sink { [weak self] state in
-                    self?.canCheckForUpdates = state != .checking
-                    self?.objectWillChange.send()
+                .sink { [weak self] _ in
+                    guard let self else { return }
+                    self.canCheckForUpdates = !self.releaseUpdater.isBusy
+                    self.objectWillChange.send()
                 }
         }
     }
 
-    /// Sparkle shows its own dialogs; the fallback's status lives in the 关于
-    /// pane, which reads this.
+    /// Sparkle shows its own dialogs; the multi-channel updater surfaces status in 关于.
     var usesSparkleFeed: Bool { isConfigured }
-    var updateState: LanzouUpdateChecker.State { lanzou.state }
-    var availableUpdate: LanzouUpdateChecker.Release? {
-        isConfigured ? nil : lanzou.availableUpdate
+    var updateState: ReleaseUpdateService.State { releaseUpdater.state }
+    var availableUpdate: ReleaseUpdateService.UpdateRelease? {
+        isConfigured ? nil : releaseUpdater.availableUpdate
     }
 
-    /// The daily check, as the 通用 pane's switch. Reads false and ignores
-    /// writes in an unconfigured build, which is the honest state of a
-    /// `swift run` binary with no feed to check. The fallback persists the
-    /// same switch for its own once-a-day pass.
     var automaticallyChecksForUpdates: Bool {
         get {
             guard isConfigured else {
@@ -100,7 +86,6 @@ final class AppUpdater: ObservableObject {
                 objectWillChange.send()
                 return
             }
-            // Sparkle owns the value; the view only needs to know it moved.
             objectWillChange.send()
             controller.updater.automaticallyChecksForUpdates = newValue
         }
@@ -109,28 +94,31 @@ final class AppUpdater: ObservableObject {
     func checkForUpdates() {
         guard isConfigured else {
             showUpdatePane?()
-            Task { await lanzou.check() }
+            Task { await releaseUpdater.check() }
             return
         }
         controller.checkForUpdates(nil)
     }
 
-    /// The 关于 pane asks once per run — an idle state means this launch has
-    /// not checked yet, while a settled state simply displays again.
-    func checkForUpdatesIfIdle() {
-        guard !isConfigured, lanzou.state == .idle else { return }
-        Task { await lanzou.check() }
+    func installAvailableUpdate() {
+        guard !isConfigured, let release = releaseUpdater.availableUpdate else { return }
+        showUpdatePane?()
+        releaseUpdater.startInstall(release)
     }
 
-    /// The once-a-day quiet check, called at launch. Sparkle schedules its own
-    /// when a feed exists; the 蓝奏云 channel needs this loop instead. A hit
-    /// stays silent — the status menu's 检查更新 item turns into a download
-    /// link, but no window appears over WeChat uninvited.
+    func cancelInstall() {
+        releaseUpdater.cancelInstall()
+    }
+
+    /// The once-a-day quiet check, called at launch. A hit stays silent —
+    /// the status menu turns into an update entry without popping a window over WeChat.
     func checkForUpdatesInBackgroundIfDue() {
-        guard !isConfigured, automaticallyChecksForUpdates, !lanzou.isChecking else { return }
+        guard !isConfigured, automaticallyChecksForUpdates, !releaseUpdater.isBusy else { return }
         let lastCheck = defaults.object(forKey: Self.lastAutomaticCheckKey) as? Date ?? .distantPast
-        guard Date().timeIntervalSince(lastCheck) >= 24 * 60 * 60 else { return }
+        let elapsed = Date().timeIntervalSince(lastCheck)
+        guard elapsed < 0 || elapsed >= 24 * 60 * 60 else { return }
+        if case .readyInFinder = releaseUpdater.state { return }
         defaults.set(Date(), forKey: Self.lastAutomaticCheckKey)
-        Task { await lanzou.check() }
+        Task { await releaseUpdater.check() }
     }
 }

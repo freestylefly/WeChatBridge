@@ -26,6 +26,7 @@ enum AppVersion {
 struct AboutPane: View {
     @ObservedObject var updater: AppUpdater
     @State private var showingLicenses = false
+    @State private var showingSupport = false
     @State private var hoveringLicenses = false
 
     var body: some View {
@@ -37,26 +38,31 @@ struct AboutPane: View {
                 if updater.usesSparkleFeed {
                     paragraph(L10n.text("自动检查并安装新版本。"))
                 } else {
-                    paragraph(L10n.text("从蓝奏云分享页检查新版本。"))
                     updateStatus
                 }
-                HStack(spacing: Space.m) {
+                switch updater.updateState {
+                case .downloading:
+                    Button(L10n.text("取消下载")) { updater.cancelInstall() }
+                        .buttonStyle(SettingsActionButtonStyle(width: 150))
+                case .updateAvailable(let release):
+                    Button(L10n.text(release.supportsInAppInstall ? "立即更新并重启" : "前往下载")) {
+                        updater.installAvailableUpdate()
+                    }
+                    .buttonStyle(SettingsActionButtonStyle(width: 164))
+                case .checking, .installing:
+                    EmptyView()
+                default:
                     Button(L10n.text("检查更新…")) { updater.checkForUpdates() }
                         .buttonStyle(SettingsActionButtonStyle(width: 150))
                         .disabled(!updater.canCheckForUpdates)
-                    if let release = updater.availableUpdate {
-                        Button(L10n.text("前往下载")) {
-                            AppLinks.open(release.pageURL.absoluteString)
-                        }
-                        .buttonStyle(SettingsActionButtonStyle(width: 150))
-                    }
                 }
-                if updater.availableUpdate != nil {
-                    paragraph(L10n.format("网盘密码：%@", LanzouUpdateChecker.sharePassword))
+                if let release = updater.availableUpdate,
+                   let pwd = release.lanzouPassword, !pwd.isEmpty,
+                   !release.supportsInAppInstall {
+                    paragraph(L10n.format("网盘密码：%@", pwd))
                 }
             }
             .padding(.vertical, Space.xl)
-            .task { updater.checkForUpdatesIfIdle() }
 
             divider
 
@@ -85,6 +91,13 @@ struct AboutPane: View {
                         systemImage: "bubble.left",
                         url: AppLinks.issues
                     )
+                    Button {
+                        showingSupport = true
+                    } label: {
+                        Label(L10n.text("技术支持"), systemImage: "qrcode")
+                    }
+                    .buttonStyle(SettingsActionButtonStyle(width: 136))
+                    .accessibilityIdentifier("about.support")
                 }
             }
             .padding(.vertical, Space.xl)
@@ -99,6 +112,9 @@ struct AboutPane: View {
         }
         .sheet(isPresented: $showingLicenses) {
             LicenseSheet()
+        }
+        .sheet(isPresented: $showingSupport) {
+            SupportQRSheet()
         }
     }
 
@@ -188,7 +204,7 @@ struct AboutPane: View {
         } label: {
             Label(title, systemImage: systemImage)
         }
-        .buttonStyle(SettingsActionButtonStyle(width: 150))
+        .buttonStyle(SettingsActionButtonStyle(width: 136))
     }
 
     @ViewBuilder
@@ -207,10 +223,34 @@ struct AboutPane: View {
         case .upToDate:
             paragraph(L10n.format("已是最新版本 %@ (%@)。", AppVersion.short, AppVersion.build))
         case .updateAvailable(let release):
-            paragraph(L10n.format(
-                "发现新版本 %@ (%@)，大小 %@。",
-                release.versionLabel, String(release.build), release.size
-            ))
+            VStack(alignment: .leading, spacing: 6) {
+                paragraph(L10n.format(
+                    "发现新版本 %@ (%@)%@ · 通道：%@",
+                    release.versionLabel,
+                    String(release.build),
+                    release.sizeText.isEmpty ? "" : L10n.format("，大小 %@", release.sizeText),
+                    release.channel.displayName
+                ))
+                if let notes = release.notes, !notes.isEmpty {
+                    paragraph(notes)
+                }
+            }
+        case .downloading(let release, let progress):
+            VStack(alignment: .leading, spacing: 6) {
+                paragraph(L10n.format("正在下载 %@ (%d%%)…", release.versionLabel, Int(progress * 100)))
+                ProgressView(value: progress)
+                    .frame(maxWidth: 320)
+            }
+        case .installing(let release):
+            HStack(spacing: 10) {
+                ProgressView()
+                    .controlSize(.small)
+                Text(L10n.format("正在校验并安装 %@，完成后自动重启…", release.versionLabel))
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.inkSecondary)
+            }
+        case .readyInFinder(let release, let destination):
+            paragraph(L10n.format("新版本 %@ 已校验并保存到 %@，请拖入「应用程序」替换。", release.versionLabel, destination.path))
         case .failed(let message):
             paragraph(L10n.format("检查更新失败：%@", message))
         }
@@ -222,6 +262,62 @@ struct AboutPane: View {
             .foregroundStyle(Theme.inkSecondary)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: 620, alignment: .leading)
+    }
+}
+
+private struct SupportQRSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    private static func loadQRImage() -> NSImage? {
+        if let url = Bundle.main.url(forResource: "SupportQR", withExtension: "jpg"),
+           let image = NSImage(contentsOf: url) {
+            return image
+        }
+        return nil
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.l) {
+            HStack {
+                Text(L10n.text("技术支持"))
+                    .font(Typo.paneTitle)
+                    .foregroundStyle(Theme.ink)
+                Spacer()
+                Button(L10n.text("关闭")) { dismiss() }
+                    .buttonStyle(SettingsActionButtonStyle(width: 84))
+            }
+
+            Text(L10n.text("微信扫码关注公众号「向明」，获取技术支持，请备注来意。"))
+                .font(.system(size: 13.5))
+                .foregroundStyle(Theme.inkSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Group {
+                if let qr = Self.loadQRImage() {
+                    Image(nsImage: qr)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFit()
+                } else {
+                    Text(L10n.text("技术支持二维码未找到"))
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.inkSecondary)
+                        .frame(maxWidth: .infinity, minHeight: 140)
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color.white)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(Theme.stroke, lineWidth: Stroke.hairline)
+            )
+        }
+        .padding(24)
+        .frame(width: 500)
     }
 }
 

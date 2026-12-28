@@ -140,6 +140,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
+    private static let openMainWindowNotification = Notification.Name("com.xiangming.wechatbridge.openMainWindow")
+    private var openWindowObserver: NSObjectProtocol?
+    private var pendingReopenUntil: Date?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Two copies would race for the same inbox. The one already running wins.
         let others = NSRunningApplication.runningApplications(
@@ -150,10 +154,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 launchedInBackground: Self.launchedInBackground,
                 launchedAsLoginItem: Self.launchedAsLoginItem
             ) {
+                DistributedNotificationCenter.default().postNotificationName(
+                    Self.openMainWindowNotification,
+                    object: nil,
+                    userInfo: nil,
+                    deliverImmediately: true
+                )
                 others.first?.activate(options: .activateIgnoringOtherApps)
             }
             NSApp.terminate(nil)
             return
+        }
+
+        openWindowObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Self.openMainWindowNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.openMainWindow()
+            }
         }
 
         applyActivationPolicy()
@@ -264,11 +284,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// must not throw a window over WeChat. `openMainWindow` carries the same
     /// first-run rule for the menu bar path.
     func applicationDidBecomeActive(_ notification: Notification) {
+        updater.checkForUpdatesInBackgroundIfDue()
         loginItem.refresh()
         authorization.refresh()
         screenRecording.refresh()
-        guard !preferences.onboardingCompleted else { return }
-        onboardingWindow?.show()
+        let shouldConsumePendingReopen = LaunchWindowPolicy.shouldOpenWindowOnActivationAfterReopen(
+            pendingReopenUntil: pendingReopenUntil,
+            now: Date()
+        )
+        pendingReopenUntil = nil
+        if !preferences.onboardingCompleted {
+            onboardingWindow?.show()
+            return
+        }
+        if shouldConsumePendingReopen {
+            openMainWindow()
+        }
     }
 
     /// Only finishing the guide counts as having done it. Closing its window at
@@ -328,7 +359,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             isActive: sender.isActive,
             hasVisibleWindows: hasVisibleWindows
         ) {
+            pendingReopenUntil = nil
             openMainWindow()
+        } else {
+            // Finder / Spotlight double-clicks on an accessory app can deliver
+            // reopen slightly before `applicationDidBecomeActive` fires, whereas
+            // the share extension's background `open -g` never activates the app.
+            pendingReopenUntil = Date().addingTimeInterval(LaunchWindowPolicy.reopenActivationGraceInterval)
         }
         return true
     }
@@ -357,6 +394,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 /// Pure launch/reopen window presentation decisions, kept out of `AppDelegate`
 /// so XCTest can exercise every path without launching a second `NSApplication`.
 enum LaunchWindowPolicy {
+    static let reopenActivationGraceInterval: TimeInterval = 1.5
+
     static func shouldOpenWindowOnLaunch(
         launchedInBackground: Bool,
         launchedAsLoginItem: Bool
@@ -369,5 +408,13 @@ enum LaunchWindowPolicy {
         hasVisibleWindows: Bool
     ) -> Bool {
         isActive
+    }
+
+    static func shouldOpenWindowOnActivationAfterReopen(
+        pendingReopenUntil: Date?,
+        now: Date
+    ) -> Bool {
+        guard let pendingReopenUntil else { return false }
+        return now <= pendingReopenUntil
     }
 }

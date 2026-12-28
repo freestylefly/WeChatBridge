@@ -47,6 +47,9 @@ final class SettingsWindowController {
 
         if let window {
             if window.isMiniaturized { window.deminiaturize(nil) }
+            if !Self.isFrameReachable(window.frame, on: NSScreen.screens.map(\.visibleFrame)) {
+                window.center()
+            }
             window.makeKeyAndOrderFront(nil)
             // An external link can change the pane while a control in the old
             // pane still owns focus. Let the next Tab start in this pane.
@@ -80,6 +83,9 @@ final class SettingsWindowController {
         window.isMovableByWindowBackground = true
         // Closing a menu bar app's only window must not deallocate it.
         window.isReleasedWhenClosed = false
+        // Pull the hidden settings window into the user's current Space instead
+        // of leaving it stranded on whichever Space it was last closed in.
+        window.collectionBehavior.insert(.moveToActiveSpace)
         // `fullSizeContentView` puts the content view over the whole frame, so
         // the frame is the design size — setting the *content* size would add
         // the title bar to it again.
@@ -92,12 +98,23 @@ final class SettingsWindowController {
         // A window that can be resized and then forgets reads as one that is
         // still fixed.
         _ = window.setFrameAutosaveName("WeChatBridgeSettings")
+        if !Self.isFrameReachable(window.frame, on: NSScreen.screens.map(\.visibleFrame)) {
+            window.center()
+        }
         self.window = window
 
         window.makeKeyAndOrderFront(nil)
         // Opening a pane is not a request to edit its first field or focus the
         // first sidebar item. Keyboard navigation starts with the user's Tab.
         window.makeFirstResponder(nil)
+    }
+
+    static func isFrameReachable(_ frame: NSRect, on visibleFrames: [NSRect]) -> Bool {
+        guard !visibleFrames.isEmpty else { return true }
+        return visibleFrames.contains { visible in
+            let overlap = frame.intersection(visible)
+            return !overlap.isNull && overlap.width >= 120 && overlap.height >= 80
+        }
     }
 
     func close() {

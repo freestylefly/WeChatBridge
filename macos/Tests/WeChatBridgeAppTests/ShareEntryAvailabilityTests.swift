@@ -52,6 +52,30 @@ final class ShareEntryAvailabilityTests: XCTestCase {
         XCTAssertTrue(LaunchWindowPolicy.shouldOpenWindowOnReopen(isActive: true, hasVisibleWindows: true))
         XCTAssertFalse(LaunchWindowPolicy.shouldOpenWindowOnReopen(isActive: false, hasVisibleWindows: false))
         XCTAssertFalse(LaunchWindowPolicy.shouldOpenWindowOnReopen(isActive: false, hasVisibleWindows: true))
+
+        let now = Date()
+        XCTAssertFalse(LaunchWindowPolicy.shouldOpenWindowOnActivationAfterReopen(pendingReopenUntil: nil, now: now))
+        XCTAssertTrue(LaunchWindowPolicy.shouldOpenWindowOnActivationAfterReopen(
+            pendingReopenUntil: now.addingTimeInterval(0.5),
+            now: now
+        ))
+        XCTAssertFalse(LaunchWindowPolicy.shouldOpenWindowOnActivationAfterReopen(
+            pendingReopenUntil: now.addingTimeInterval(-0.1),
+            now: now
+        ))
+    }
+
+    @MainActor
+    func testSettingsWindowReachabilityDetectsOffscreenSavedFrames() {
+        let primary = NSRect(x: 0, y: 0, width: 1440, height: 900)
+        XCTAssertTrue(SettingsWindowController.isFrameReachable(
+            NSRect(x: 200, y: 120, width: 780, height: 560),
+            on: [primary]
+        ))
+        XCTAssertFalse(SettingsWindowController.isFrameReachable(
+            NSRect(x: 2200, y: 120, width: 780, height: 560),
+            on: [primary]
+        ))
     }
 
     func testRegisterExtensionsFallsBackToLSRegisterAndReprobes() throws {

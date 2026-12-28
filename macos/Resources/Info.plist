@@ -19,7 +19,7 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.1.16</string>
+	<string>0.1.17</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -32,7 +32,7 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>23</string>
+	<string>24</string>
 	<key>DKAppGroupIdentifier</key>
 	<string>DLKMC3ZRZQ.com.xiangming.wechatbridge.shared</string>
 	<key>DKStorageMode</key>
@@ -47,5 +47,7 @@
 	<string>用于识别微信群标题栏中的群名；截图只在内存中处理，不落盘。</string>
 	<key>SUEnableAutomaticChecks</key>
 	<false/>
+	<key>WBUpdateCNBRepo</key>
+	<string>xiangming-ai/WeChatBridge</string>
 </dict>
 </plist>

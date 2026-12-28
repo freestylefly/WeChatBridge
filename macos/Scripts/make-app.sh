@@ -100,10 +100,10 @@ for ARCH in "${ARCH_LIST[@]}"; do
 		*) echo "unsupported architecture: $ARCH" >&2; exit 1 ;;
 	esac
 	SCRATCH="$BUILD_ROOT/$ARCH"
-	swift build -c "$CONFIG" --triple "$ARCH-apple-macosx" --scratch-path "$SCRATCH" --product WeChatBridge
-	swift build -c "$CONFIG" --triple "$ARCH-apple-macosx" --scratch-path "$SCRATCH" --product WeChatBridgeShare
-	swift build -c "$CONFIG" --triple "$ARCH-apple-macosx" --scratch-path "$SCRATCH" --product wcb
-	BIN_DIR="$(swift build -c "$CONFIG" --triple "$ARCH-apple-macosx" --scratch-path "$SCRATCH" --show-bin-path)"
+	swift build --package-path "$ROOT" -c "$CONFIG" --triple "$ARCH-apple-macosx" --scratch-path "$SCRATCH" --product WeChatBridge
+	swift build --package-path "$ROOT" -c "$CONFIG" --triple "$ARCH-apple-macosx" --scratch-path "$SCRATCH" --product WeChatBridgeShare
+	swift build --package-path "$ROOT" -c "$CONFIG" --triple "$ARCH-apple-macosx" --scratch-path "$SCRATCH" --product wcb
+	BIN_DIR="$(swift build --package-path "$ROOT" -c "$CONFIG" --triple "$ARCH-apple-macosx" --scratch-path "$SCRATCH" --show-bin-path)"
 	for PRODUCT in WeChatBridge WeChatBridgeShare wcb; do
 		if [ ! -x "$BIN_DIR/$PRODUCT" ]; then
 			echo "missing $PRODUCT executable for $ARCH: $BIN_DIR/$PRODUCT" >&2
@@ -164,6 +164,10 @@ printf 'APPL????' > "$APP/Contents/PkgInfo"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :DKAppGroupIdentifier $APP_GROUP" "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :DKStorageMode $STORAGE_MODE" "$APP/Contents/Info.plist"
+if [ -n "${CNB_REPO:-}" ]; then
+	/usr/libexec/PlistBuddy -c "Set :WBUpdateCNBRepo $CNB_REPO" "$APP/Contents/Info.plist" 2>/dev/null \
+		|| /usr/libexec/PlistBuddy -c "Add :WBUpdateCNBRepo string $CNB_REPO" "$APP/Contents/Info.plist"
+fi
 
 APP_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_INFO")"
 MINIMUM_OS="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$SHARE_INFO")"
@@ -289,6 +293,9 @@ shopt -u nullglob
 
 if [ -f "$ROOT/Resources/AppIcon.icns" ]; then
 	cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+fi
+if [ -f "$ROOT/Resources/SupportQR.jpg" ]; then
+	cp "$ROOT/Resources/SupportQR.jpg" "$APP/Contents/Resources/SupportQR.jpg"
 fi
 cp "$REPO_ROOT/LICENSE" "$APP/Contents/Resources/LICENSE"
 cp "$REPO_ROOT/THIRD-PARTY-NOTICES.md" "$APP/Contents/Resources/THIRD-PARTY-NOTICES.md"

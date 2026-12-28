@@ -133,10 +133,6 @@ struct OnboardingFlow: View {
             case .permissions: permissionsStep
             case .done: doneStep
             }
-            // Every step but the last is read top-down. `entriesStep` owns its
-            // own scrollable middle region and pinned footer; `permissionsStep`
-            // stays top-aligned.
-            if step == .permissions { Spacer(minLength: 0) }
         }
         .padding(.horizontal, 40)
         .padding(.vertical, 28)
@@ -177,72 +173,102 @@ struct OnboardingFlow: View {
 
     private var permissionsStep: some View {
         VStack(alignment: .leading, spacing: 0) {
-            StepTitle(title: L10n.text("让 WeChatBridge 代你按 ⌘V"))
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: 0) {
+                    StepTitle(title: L10n.text("让 WeChatBridge 代你按 ⌘V"))
 
-            ChecklistRow(
-                done: authorization.isTrusted,
-                title: L10n.text("辅助功能"),
-                detail: L10n.text("用于激活目标应用并粘贴；只复制不需要。")
-            ) {
-                if !authorization.isTrusted {
-                    Button(L10n.text("引导授权")) { authorization.guideIfNeeded() }
-                        .buttonStyle(GhostButtonStyle())
+                    ChecklistRow(
+                        done: authorization.isTrusted,
+                        title: L10n.text("辅助功能"),
+                        detail: L10n.text("用于激活目标应用并粘贴；只复制不需要。")
+                    ) {
+                        if !authorization.isTrusted {
+                            Button(L10n.text("引导授权")) { authorization.guideIfNeeded() }
+                                .buttonStyle(GhostButtonStyle())
+                        }
+                    }
+                    .padding(.top, 26)
+
+                    Text(L10n.text("可以先跳过，第一次转发失败时 WeChatBridge 会再引导一次。"))
+                        .font(Typo.paneCaption)
+                        .foregroundStyle(Theme.inkTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 14)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, Space.m)
             }
-            .padding(.top, 26)
+            .compatScrollBounceBasedOnSize()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            Text(L10n.text("可以先跳过，第一次转发失败时 WeChatBridge 会再引导一次。"))
-                .font(Typo.paneCaption)
-                .foregroundStyle(Theme.inkTertiary)
-                .padding(.top, 14)
+            Rectangle()
+                .fill(Theme.stroke)
+                .frame(height: Stroke.hairline)
+                .padding(.top, Space.s)
 
-            StepFooter(
-                back: (L10n.text("上一步"), { step = .entries }),
-                // The button says what pressing it means. "继续" over an
-                // unfinished permission would read as "and that's handled".
-                next: (
-                    authorization.isTrusted ? L10n.text("继续") : L10n.text("稍后再说"),
-                    { step = .done }
+            HStack {
+                Spacer(minLength: 0)
+                StepFooter(
+                    back: (L10n.text("上一步"), { step = .entries }),
+                    // The button says what pressing it means. "继续" over an
+                    // unfinished permission would read as "and that's handled".
+                    next: (
+                        authorization.isTrusted ? L10n.text("继续") : L10n.text("稍后再说"),
+                        { step = .done }
+                    )
                 )
-            )
-            .padding(.top, 30)
+            }
+            .padding(.top, 14)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private var doneStep: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Spacer(minLength: 0)
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ZStack {
+                        Circle()
+                            .fill(Theme.positiveSoft)
+                            .frame(width: 64, height: 64)
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 26, weight: .bold))
+                            .foregroundStyle(Theme.accent)
+                    }
+                    .accessibilityHidden(true)
 
-            ZStack {
-                Circle()
-                    .fill(Theme.positiveSoft)
-                    .frame(width: 64, height: 64)
-                Image(systemName: "checkmark")
-                    .font(.system(size: 26, weight: .bold))
-                    .foregroundStyle(Theme.accent)
+                    Text(L10n.text("好了"))
+                        .font(.system(size: 40, weight: .bold))
+                        .foregroundStyle(Theme.ink)
+                        .padding(.top, 24)
+
+                    Text(L10n.text("去微信多选聊天记录 → 转发到其他应用，就能看到这些入口了。"))
+                        .font(.system(size: 15))
+                        .foregroundStyle(Theme.inkSecondary)
+                        .frame(maxWidth: 520, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 12)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, Space.l)
             }
-            .accessibilityHidden(true)
+            .compatScrollBounceBasedOnSize()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            Text(L10n.text("好了"))
-                .font(.system(size: 40, weight: .bold))
-                .foregroundStyle(Theme.ink)
-                .padding(.top, 24)
+            Rectangle()
+                .fill(Theme.stroke)
+                .frame(height: Stroke.hairline)
+                .padding(.top, Space.s)
 
-            Text(L10n.text("去微信多选聊天记录 → 转发到其他应用，就能看到这些入口了。"))
-                .font(.system(size: 15))
-                .foregroundStyle(Theme.inkSecondary)
-                .frame(maxWidth: 520, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 12)
-
-            Button(L10n.text("完成")) { finish() }
-                .buttonStyle(InkButtonStyle())
-                .keyboardShortcut(.defaultAction)
-                .padding(.top, 34)
-
-            Spacer(minLength: 0)
+            HStack {
+                Spacer(minLength: 0)
+                Button(L10n.text("完成")) { finish() }
+                    .buttonStyle(InkButtonStyle())
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(.top, 14)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
 }

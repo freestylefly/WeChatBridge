@@ -103,6 +103,14 @@ if [ "$NOTARIZE" = "1" ]; then
 	xcrun stapler validate "$APP"
 fi
 
+# An in-app update only needs the stapled app. The caller creates the final ZIP.
+if [ "${APP_UPDATE_ONLY:-0}" = "1" ]; then
+    [ "$NOTARIZE" = 1 ] && [ "$GENERATE_APPCAST" = 0 ] || exit 1
+    codesign --verify --deep --strict "$APP"
+    spctl --assess --type execute --verbose "$APP"
+    exit 0
+fi
+
 "$ROOT/Scripts/make-dmg.sh" \
 	"$APP" "$DMG" "$VERSION" "$ROOT/Resources/DMG/background.png"
 codesign --force --sign "$IDENTITY" --timestamp "$DMG"
