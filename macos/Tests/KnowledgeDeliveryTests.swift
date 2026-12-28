@@ -48,11 +48,11 @@ final class KnowledgeDeliveryTests: XCTestCase {
         let markdown = try String(contentsOf: note, encoding: .utf8)
         XCTAssertTrue(markdown.contains("# 项目群的聊天"))
         XCTAssertTrue(markdown.contains("甲"))
-        XCTAssertTrue(markdown.contains("[[附件/聊天记录.zip]]"))
+        XCTAssertTrue(markdown.contains("[[附件/项目群.zip]]"))
         XCTAssertTrue(markdown.contains("![[附件/photo.png]]"))
 
         let attachments = try fm.contentsOfDirectory(atPath: flow.appendingPathComponent("附件").path).sorted()
-        XCTAssertEqual(attachments, ["photo.png", "聊天记录.zip"])
+        XCTAssertEqual(attachments, ["photo.png", "项目群.zip"])
     }
 
     /// A folder the user has not got (deleted, unmounted) is a failure, not a
@@ -97,7 +97,7 @@ final class KnowledgeDeliveryTests: XCTestCase {
         )
         XCTAssertEqual(notes, [destination.appendingPathComponent("参考/微信流/项目群的聊天.md")])
         XCTAssertEqual(try fm.contentsOfDirectory(atPath: destination.path), ["参考"])
-        XCTAssertTrue(fm.fileExists(atPath: destination.appendingPathComponent("参考/微信流/附件/聊天记录.zip").path))
+        XCTAssertTrue(fm.fileExists(atPath: destination.appendingPathComponent("参考/微信流/附件/项目群.zip").path))
     }
 
     /// The Obsidian entry keeps its own landing place: the note goes into the
@@ -114,7 +114,7 @@ final class KnowledgeDeliveryTests: XCTestCase {
         )
         XCTAssertEqual(notes, [vault.appendingPathComponent("参考/微信流/项目群的聊天.md")])
         XCTAssertEqual(try fm.contentsOfDirectory(atPath: vault.path), ["参考"])
-        XCTAssertTrue(fm.fileExists(atPath: vault.appendingPathComponent("参考/微信流/附件/聊天记录.zip").path))
+        XCTAssertTrue(fm.fileExists(atPath: vault.appendingPathComponent("参考/微信流/附件/项目群.zip").path))
     }
 
     func testKnowledgeDeliveryMergesSameGroupDespiteMemberCountAndNoise() throws {

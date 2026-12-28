@@ -61,4 +61,28 @@ final class DisplayNameTests: XCTestCase {
         // A single level behaves exactly as before.
         XCTAssertEqual(DisplayName.subfolderPath("微信流"), "微信流")
     }
+
+    func testArchiveNameUsesChatNameOnlyForGenericWeChatArchives() {
+        XCTAssertEqual(
+            DisplayName.archiveName(for: "Zip归档.zip", chatName: "产品讨论组 (24)"),
+            "产品讨论组.zip"
+        )
+        XCTAssertEqual(
+            DisplayName.archiveName(for: "Zip Archive.zip", chatName: "客户对接群"),
+            "客户对接群.zip"
+        )
+        // Custom/non-generic filenames and non-zip files must stay untouched.
+        XCTAssertEqual(
+            DisplayName.archiveName(for: "合同定稿.zip", chatName: "产品讨论组"),
+            "合同定稿.zip"
+        )
+        XCTAssertEqual(
+            DisplayName.archiveName(for: "Zip归档.pdf", chatName: "产品讨论组"),
+            "Zip归档.pdf"
+        )
+        XCTAssertEqual(
+            DisplayName.archiveName(for: "Zip归档.zip", chatName: "  "),
+            "Zip归档.zip"
+        )
+    }
 }

@@ -27,7 +27,12 @@ public enum FolderDelivery {
     /// Copy first, then publish complete files with exclusive renames. On
     /// cancellation or failure only this call's files are rolled back; inbox
     /// originals and every pre-existing destination remain untouched.
-    public static func save(_ urls: [URL], to folder: URL, checkCancellation: () throws -> Void) throws -> [URL] {
+    public static func save(
+        _ urls: [URL],
+        to folder: URL,
+        preferredChatName: String? = nil,
+        checkCancellation: () throws -> Void
+    ) throws -> [URL] {
         try checkCancellation()
         let scoped = folder.startAccessingSecurityScopedResource()
         defer { if scoped { folder.stopAccessingSecurityScopedResource() } }
@@ -44,7 +49,10 @@ public enum FolderDelivery {
                 try checkCancellation()
                 let staged = staging.appendingPathComponent(String(index))
                 let identity = try copy(source, to: staged, checkCancellation: checkCancellation)
-                var name = DisplayName.sanitize(source.lastPathComponent)
+                var name = DisplayName.archiveName(
+                    for: source.lastPathComponent,
+                    chatName: preferredChatName
+                )
                 // Reserve room for collision suffixes even for unusually long
                 // extensions, which DisplayName intentionally keeps attached.
                 while name.utf8.count > 200 { name.removeLast() }

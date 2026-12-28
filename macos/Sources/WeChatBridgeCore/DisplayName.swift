@@ -59,6 +59,34 @@ public enum DisplayName {
         return components.joined(separator: "/")
     }
 
+    private static let genericArchiveStems: Set<String> = [
+        "zip归档",
+        "zip archive",
+        "archive",
+        "聊天记录",
+    ]
+
+    /// Replaces WeChat's generic archive filename (`Zip归档.zip`, `Zip Archive.zip`,
+    /// etc.) with `<chatName>.zip` when a non-empty chat name is known; keeps
+    /// specific user-named files untouched.
+    public static func archiveName(for originalName: String, chatName: String?) -> String {
+        let sanitizedOriginal = sanitize(originalName)
+        guard (sanitizedOriginal as NSString).pathExtension.lowercased() == "zip" else {
+            return sanitizedOriginal
+        }
+        let stem = (sanitizedOriginal as NSString).deletingPathExtension
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        guard genericArchiveStems.contains(stem),
+              let rawChat = chatName
+        else {
+            return sanitizedOriginal
+        }
+        let canonical = GroupName.canonicalize(rawChat)
+        guard !canonical.isEmpty else { return sanitizedOriginal }
+        return sanitize(canonical, fallbackExtension: "zip")
+    }
+
     /// Keeps the extension attached: a 260-character Chinese name truncated
     /// naively becomes an extensionless file that no app knows how to open.
     static func truncate(_ name: String, limit: Int = 200) -> String {

@@ -446,13 +446,14 @@ final class ActionRunner {
         }
 
         let pathOnly = configuredPathOnly || doubaoReadsLocalArchive
+        let namedURLs = namedArchiveAliases(for: arrival.urls, chatName: context.groupName)
         let deliveryURLs: [URL]
         if doubaoReadsLocalArchive {
-            deliveryURLs = doubaoPathAliases(for: arrival.urls)
+            deliveryURLs = doubaoPathAliases(for: namedURLs)
         } else if let codexDelivery, codexDelivery.didExpandArchiveWithImages {
             deliveryURLs = codexDelivery.urls
         } else {
-            deliveryURLs = arrival.urls
+            deliveryURLs = namedURLs
         }
 
         let agent = AgentID.matching(bundleIdentifier: bundleIdentifier)
@@ -593,6 +594,44 @@ final class ActionRunner {
     private func writePasteboard(_ plan: [PastePayload]) {
         if let payload = PastePlan.manualPayload(plan) {
             FilePasteboard.write(payload)
+        }
+    }
+
+    /// Exposes a generic WeChat archive (`Zip归档.zip`) under `<chatName>.zip`
+    /// without mutating the inbox original, so receiving apps see the chat name.
+    private func namedArchiveAliases(for urls: [URL], chatName: String?) -> [URL] {
+        guard let chatName, !GroupName.canonicalize(chatName).isEmpty else { return urls }
+        let fileManager = FileManager.default
+        let root = fileManager.temporaryDirectory
+            .appendingPathComponent("WeChatBridge-Named", isDirectory: true)
+        try? fileManager.createDirectory(at: root, withIntermediateDirectories: true)
+
+        return urls.enumerated().map { index, url in
+            let targetName = DisplayName.archiveName(for: url.lastPathComponent, chatName: chatName)
+            guard targetName != url.lastPathComponent else { return url }
+
+            let components = url.pathComponents
+            let readyIndex = components.lastIndex(of: "Ready")
+            let batchID = readyIndex.flatMap { i in
+                components.indices.contains(i + 1) ? components[i + 1] : nil
+            } ?? UUID().uuidString
+            let shortID = String(batchID.replacingOccurrences(of: "-", with: "").prefix(8))
+            let bucket = root.appendingPathComponent("\(shortID)-\(index)", isDirectory: true)
+            let alias = bucket.appendingPathComponent(targetName, isDirectory: false)
+            do {
+                try fileManager.createDirectory(at: bucket, withIntermediateDirectories: true)
+                if fileManager.fileExists(atPath: alias.path) {
+                    try fileManager.removeItem(at: alias)
+                }
+                do {
+                    try fileManager.linkItem(at: url, to: alias)
+                } catch {
+                    try fileManager.copyItem(at: url, to: alias)
+                }
+                return alias
+            } catch {
+                return url
+            }
         }
     }
 

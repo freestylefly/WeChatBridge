@@ -142,6 +142,7 @@ public enum KnowledgeDelivery {
             guard let archive = try FolderDelivery.save(
                 [url],
                 to: attachments,
+                preferredChatName: canonicalChat,
                 checkCancellation: {}
             ).first else { throw Failure.unreadableArchive }
             let media = extractMedia(
