@@ -77,6 +77,65 @@ enum DeliveryPlanner {
         try? fileManager.removeItem(at: deliveriesRoot)
     }
 
+    // MARK: - Inline copy (same-conversation append)
+
+    struct InlineCopyPayload: Equatable {
+        let text: String
+        let imageCount: Int
+        let attachmentCount: Int
+
+        var hasMediaOrAttachments: Bool { imageCount > 0 || attachmentCount > 0 }
+    }
+
+    /// Composes a single plain-text payload (optional prompt + merged chat
+    /// transcript across all batches) suitable for pasting directly into an
+    /// existing AI conversation.
+    static func inlineCopyText(
+        batches: [ReadyBatch],
+        prompt: String?,
+        fileManager: FileManager = .default
+    ) throws -> InlineCopyPayload {
+        guard !batches.isEmpty else { throw Failure.noArchive }
+        let scratchTarget = TargetProfile(
+            id: "inline-copy",
+            displayName: "复制正文",
+            format: .transcriptAndImages,
+            maxAttachments: nil,
+            symbol: "doc.on.doc"
+        )
+        let package = try plan(DeliveryRequest(batches: batches, target: scratchTarget, prompt: prompt), fileManager: fileManager)
+        defer { try? fileManager.removeItem(at: package.workDirectory) }
+
+        guard let transcriptURL = package.shares.first?.first else {
+            throw Failure.noArchive
+        }
+        let transcript = try String(contentsOf: transcriptURL, encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let allFiles = package.shares.flatMap { $0 }
+        let imageCount = max(0, allFiles.count - 1)
+        let attachmentCount = package.omitted.count
+
+        var sections: [String] = []
+        let trimmedPrompt = prompt?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !trimmedPrompt.isEmpty {
+            sections.append(trimmedPrompt)
+        }
+        if !transcript.isEmpty {
+            sections.append(transcript)
+        }
+        if imageCount > 0 || attachmentCount > 0 {
+            var parts: [String] = []
+            if imageCount > 0 { parts.append("\(imageCount) 张图片") }
+            if attachmentCount > 0 { parts.append("\(attachmentCount) 个附件") }
+            sections.append("[另含 \(parts.joined(separator: "、"))，如需附带可在信息桥「导出图片/文件」后手动添加]")
+        }
+        return InlineCopyPayload(
+            text: sections.joined(separator: "\n\n"),
+            imageCount: imageCount,
+            attachmentCount: attachmentCount
+        )
+    }
+
     // MARK: - Archive
 
     /// Copies, never the originals in the App Group: a receiving app or the

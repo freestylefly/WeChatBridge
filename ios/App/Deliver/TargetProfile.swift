@@ -53,8 +53,10 @@ struct TargetProfile: Identifiable, Hashable, Codable {
 
     /// Seen on device (R2, 2026-10-24): 豆包 drops the text in a share and
     /// 千问 answers a text-plus-file share with 「格式不支持」, so the prompt
-    /// reaches these apps only through the clipboard.
-    var dropsSharedText: Bool { id == "doubao" || id == "qwen" }
+    /// reaches these apps only through the clipboard. Gemini also ignores or
+    /// filters mixed text+file shares on iOS, so deliver the prompt via
+    /// clipboard with an explicit paste hint.
+    var dropsSharedText: Bool { id == "doubao" || id == "qwen" || id == "gemini" }
 
     /// What to show before the share sheet; the paste line only when there is
     /// a prompt the target will not receive.
@@ -65,8 +67,9 @@ struct TargetProfile: Identifiable, Hashable, Codable {
 
     /// Order is the default grid order. Formats follow the device tests of
     /// 2026-10-24: ChatGPT and WorkBuddy took the ZIP, 豆包 and 千问 refused it
-    /// but took text and images. Claude and DeepSeek are untested and start on
-    /// the route every app tested so far accepts.
+    /// but took text and images. Claude, DeepSeek and Gemini start on the
+    /// transcript+images route because Gemini iOS Share Extension filters out
+    /// `.zip` archives.
     static let builtIn: [TargetProfile] = [
         TargetProfile(id: "chatgpt", displayName: "ChatGPT", format: .archive, maxAttachments: nil, symbol: "bubble.left.and.text.bubble.right"),
         TargetProfile(id: "doubao", displayName: "豆包", format: .transcriptAndImages, maxAttachments: nil, symbol: "sparkles"),
@@ -74,6 +77,7 @@ struct TargetProfile: Identifiable, Hashable, Codable {
         TargetProfile(id: "workbuddy", displayName: "WorkBuddy", format: .archive, maxAttachments: nil, symbol: "person.2"),
         TargetProfile(id: "claude", displayName: "Claude", format: .transcriptAndImages, maxAttachments: nil, symbol: "asterisk"),
         TargetProfile(id: "deepseek", displayName: "DeepSeek", format: .transcriptAndImages, maxAttachments: nil, symbol: "magnifyingglass"),
+        TargetProfile(id: "gemini", displayName: "Gemini", format: .transcriptAndImages, maxAttachments: nil, symbol: "sparkle"),
         TargetProfile(id: "obsidian", displayName: "Obsidian", format: .knowledgeNote, maxAttachments: nil, symbol: "diamond"),
         TargetProfile(id: "folder", displayName: "文件夹", format: .folder, maxAttachments: nil, symbol: "folder"),
         TargetProfile(id: "other", displayName: "其他 App", format: .archive, maxAttachments: nil, symbol: "square.and.arrow.up"),

@@ -1,3 +1,4 @@
+import ImageIO
 import UIKit
 
 extension DeliveryPackage {
@@ -22,26 +23,56 @@ extension DeliveryPackage {
 /// mentions it; images no line mentions go at the end. Returns the images it
 /// could draw.
 enum TranscriptPDF {
+    /// 2x pixel density relative to the printable A4 content width (~1030px),
+    /// keeping screenshots crisp while bounding peak memory for 4K / long images.
+    static let defaultRenderScale: CGFloat = 2
+
+    static func loadDownsampledImage(at url: URL, maxPixelSize: CGFloat) -> UIImage? {
+        let sourceOptions: [CFString: Any] = [
+            kCGImageSourceShouldCache: false,
+        ]
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions as CFDictionary) else {
+            return nil
+        }
+        let pixelLimit = max(1, Int(ceil(maxPixelSize)))
+        let thumbnailOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: false,
+            kCGImageSourceShouldCache: false,
+            kCGImageSourceThumbnailMaxPixelSize: pixelLimit,
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions as CFDictionary),
+              cgImage.width > 0, cgImage.height > 0 else {
+            return nil
+        }
+        return UIImage(cgImage: cgImage, scale: 1, orientation: .up)
+    }
+
     static func make(transcript: URL, images: [URL]) throws -> (url: URL, drawn: [URL]) {
         let body = try String(contentsOf: transcript, encoding: .utf8)
         let page = CGRect(x: 0, y: 0, width: 595, height: 842)
         let margin: CGFloat = 40
         let box = CGSize(width: page.width - margin * 2, height: page.height - margin * 2)
+        let maxImagePixels = max(box.width, box.height / 2) * defaultRenderScale
         let style: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 11), .foregroundColor: UIColor.black]
 
         var unplaced = images
         var drawn: [URL] = []
         let text = NSMutableAttributedString()
         func appendImage(_ url: URL) {
-            guard let image = UIImage(contentsOfFile: url.path), image.size.width > 0, image.size.height > 0 else { return }
-            // Half a page at most, so a tall screenshot never needs a page of its own.
-            let scale = min(1, box.width / image.size.width, box.height / 2 / image.size.height)
-            let attachment = NSTextAttachment()
-            attachment.image = image
-            attachment.bounds = CGRect(x: 0, y: 0, width: image.size.width * scale, height: image.size.height * scale)
-            text.append(NSAttributedString(attachment: attachment))
-            text.append(NSAttributedString(string: "\n", attributes: style))
-            drawn.append(url)
+            autoreleasepool {
+                guard let image = loadDownsampledImage(at: url, maxPixelSize: maxImagePixels),
+                      image.size.width > 0, image.size.height > 0 else { return }
+                // Half a page at most, so a tall screenshot never needs a page of its own.
+                let scale = min(1, box.width / image.size.width, box.height / 2 / image.size.height)
+                let attachment = NSTextAttachment()
+                attachment.image = image
+                attachment.bounds = CGRect(x: 0, y: 0, width: image.size.width * scale, height: image.size.height * scale)
+                text.append(NSAttributedString(attachment: attachment))
+                text.append(NSAttributedString(string: "\n", attributes: style))
+                drawn.append(url)
+            }
         }
         for line in body.components(separatedBy: .newlines) {
             text.append(NSAttributedString(string: line + "\n", attributes: style))
@@ -65,10 +96,12 @@ enum TranscriptPDF {
         let url = transcript.deletingPathExtension().appendingPathExtension("pdf")
         try UIGraphicsPDFRenderer(bounds: page).writePDF(to: url) { context in
             for container in containers {
-                context.beginPage()
-                let range = layout.glyphRange(for: container)
-                layout.drawBackground(forGlyphRange: range, at: CGPoint(x: margin, y: margin))
-                layout.drawGlyphs(forGlyphRange: range, at: CGPoint(x: margin, y: margin))
+                autoreleasepool {
+                    context.beginPage()
+                    let range = layout.glyphRange(for: container)
+                    layout.drawBackground(forGlyphRange: range, at: CGPoint(x: margin, y: margin))
+                    layout.drawGlyphs(forGlyphRange: range, at: CGPoint(x: margin, y: margin))
+                }
             }
         }
         return (url, drawn)

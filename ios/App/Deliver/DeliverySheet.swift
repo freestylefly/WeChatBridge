@@ -17,8 +17,11 @@ struct DeliverySheet: View {
     @State private var package: DeliveryPackage?
     @State private var planning = false
     @State private var planError: String?
-    /// Per-delivery override from 「改发原始 ZIP」; not saved.
-    @State private var forceArchive = false
+    /// Monotonic token to discard stale async plan results on rapid switches.
+    @State private var planToken = 0
+    /// Per-delivery format override (e.g. switching between TXT/PDF and raw ZIP); not saved.
+    @State private var formatOverride: DeliveryFormat?
+    @State private var copiedWithAttachments = false
     @State private var nextGroup = 0
     @State private var busy = false
     @State private var toast: String?
@@ -46,7 +49,13 @@ struct DeliverySheet: View {
     /// The chosen target as it will actually be used this time.
     private var effectiveTarget: TargetProfile? {
         guard var target else { return nil }
-        if target.format.usesShareSheet && (forceArchive || parseFailed) { target.format = .archive }
+        if target.format.usesShareSheet {
+            if parseFailed {
+                target.format = .archive
+            } else if let formatOverride, formatOverride.usesShareSheet {
+                target.format = formatOverride
+            }
+        }
         return target
     }
 
@@ -119,9 +128,8 @@ struct DeliverySheet: View {
         .presentationDetents([.large])
         .presentationBackground(BridgeColor.canvas)
         .onAppear(perform: setUp)
-        .onChange(of: target) { _ in replan() }
-        .onChange(of: forceArchive) { _ in replan() }
-        .onChange(of: sceneID) { _ in renderPrompt() }
+        .onChange(of: effectiveTarget) { replan() }
+        .onChange(of: sceneID) { renderPrompt() }
     }
 
     private func sectionHeader(_ title: String) -> some View {
@@ -223,6 +231,8 @@ struct DeliverySheet: View {
                 let tileShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
                 Button {
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.74)) {
+                        formatOverride = nil
+                        copiedWithAttachments = false
                         target = profile
                     }
                 } label: {
@@ -342,89 +352,137 @@ struct DeliverySheet: View {
                     placeholder: "未选择文件夹"
                 )
             case .archive, .transcriptAndImages:
-                if planning {
-                    HStack(spacing: 10) {
-                        ProgressView()
-                        Text("正在准备投递内容…")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 12) {
+                    if !parseFailed {
+                        formatSwitcher(current: target.format)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 4)
-                } else if let planError {
-                    Label(planError, systemImage: "exclamationmark.triangle.fill")
-                        .font(.subheadline)
-                        .foregroundStyle(.red)
-                } else if let package {
-                    let previewRows = Self.rows(package)
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(previewRows.enumerated()), id: \.element.title) { index, row in
-                            if index > 0 {
-                                Divider()
-                                    .overlay(BridgeColor.hairline)
-                                    .padding(.vertical, 10)
+
+                    if planning {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text("正在准备投递内容…")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 4)
+                    } else if let planError {
+                        Label(planError, systemImage: "exclamationmark.triangle.fill")
+                            .font(.subheadline)
+                            .foregroundStyle(.red)
+                    } else if let package {
+                        let previewRows = Self.rows(package)
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(Array(previewRows.enumerated()), id: \.element.title) { index, row in
+                                if index > 0 {
+                                    Divider()
+                                        .overlay(BridgeColor.hairline)
+                                        .padding(.vertical, 10)
+                                }
+                                HStack(spacing: 12) {
+                                    Image(systemName: row.symbol)
+                                        .font(.system(size: 16, weight: .semibold))
+                                        .foregroundStyle(BridgeColor.brandDeep)
+                                        .frame(width: 36, height: 36)
+                                        .background(
+                                            BridgeColor.brandSoft,
+                                            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        )
+                                    Text(row.title)
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                    Spacer(minLength: 8)
+                                    Text(ByteFormat.string(row.bytes))
+                                        .font(.footnote.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
                             }
-                            HStack(spacing: 12) {
-                                Image(systemName: row.symbol)
-                                    .font(.system(size: 16, weight: .semibold))
+
+                            if package.shares.count > 1 {
+                                Label("文件较多，将分 \(package.shares.count) 次发送", systemImage: "square.stack")
+                                    .font(.caption)
                                     .foregroundStyle(BridgeColor.brandDeep)
-                                    .frame(width: 36, height: 36)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 7)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                     .background(
-                                        BridgeColor.brandSoft,
+                                        BridgeColor.brandMist,
                                         in: RoundedRectangle(cornerRadius: 10, style: .continuous)
                                     )
-                                Text(row.title)
-                                    .font(.subheadline.weight(.medium))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                Spacer(minLength: 8)
-                                Text(ByteFormat.string(row.bytes))
-                                    .font(.footnote.monospacedDigit())
-                                    .foregroundStyle(.secondary)
+                                    .padding(.top, 12)
                             }
-                        }
 
-                        if package.shares.count > 1 {
-                            Label("文件较多，将分 \(package.shares.count) 次发送", systemImage: "square.stack")
-                                .font(.caption)
-                                .foregroundStyle(BridgeColor.brandDeep)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 7)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(
-                                    BridgeColor.brandMist,
-                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                )
-                                .padding(.top, 12)
-                        }
-
-                        if !package.omitted.isEmpty {
-                            Divider()
-                                .overlay(BridgeColor.hairline)
-                                .padding(.vertical, 12)
-                            VStack(alignment: .leading, spacing: 10) {
-                                Text(Self.sideNote(package.omitted))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(3)
-                                Button {
-                                    forceArchive = true
-                                } label: {
-                                    Label("改发原始 ZIP", systemImage: "doc.zipper")
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(BridgeColor.brandDeep)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 7)
-                                        .background(BridgeColor.brandSoft, in: Capsule())
+                            if !package.omitted.isEmpty {
+                                Divider()
+                                    .overlay(BridgeColor.hairline)
+                                    .padding(.vertical, 12)
+                                VStack(alignment: .leading, spacing: 10) {
+                                    Text(Self.sideNote(package.omitted))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(3)
+                                    Button {
+                                        formatOverride = .archive
+                                    } label: {
+                                        Label("改发原始 ZIP", systemImage: "doc.zipper")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(BridgeColor.brandDeep)
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 7)
+                                            .background(BridgeColor.brandSoft, in: Capsule())
+                                    }
+                                    .buttonStyle(.plain)
                                 }
-                                .buttonStyle(.plain)
                             }
                         }
                     }
                 }
             }
         }
+    }
+
+    private func formatSwitcher(current: DeliveryFormat) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                formatChip(
+                    title: preferences.imagesInPDF ? "文字+图片（图文 PDF）" : "文字+图片（TXT）",
+                    selected: current == .transcriptAndImages
+                ) {
+                    guard current != .transcriptAndImages else { return }
+                    formatOverride = .transcriptAndImages
+                }
+                formatChip(
+                    title: "原始 ZIP",
+                    selected: current == .archive
+                ) {
+                    guard current != .archive else { return }
+                    formatOverride = .archive
+                }
+            }
+            if current == .archive {
+                Label("若系统分享面板找不到目标 App，可切换为「文字+图片」格式。", systemImage: "info.circle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func formatChip(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.caption.weight(selected ? .semibold : .medium))
+                .foregroundStyle(selected ? BridgeColor.brandDeep : .secondary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(selected ? BridgeColor.brandSoft : BridgeColor.surfaceSecondary, in: Capsule())
+                .overlay {
+                    Capsule().strokeBorder(selected ? BridgeColor.brand.opacity(0.4) : BridgeColor.hairline, lineWidth: 0.75)
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func destinationRow(symbol: String, label: String, value: String?, placeholder: String) -> some View {
@@ -464,6 +522,24 @@ struct DeliverySheet: View {
                     .buttonStyle(BridgeGlassCapsuleButtonStyle(tint: BridgeColor.brand))
                 }
 
+                if copiedWithAttachments {
+                    Button(action: exportInlineAttachments) {
+                        Label("导出图片/文件", systemImage: "square.and.arrow.down.on.square")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(BridgeGlassCapsuleButtonStyle(tint: BridgeColor.brand))
+                    .disabled(busy)
+                }
+
+                if canCopyInline {
+                    Button(action: copyInlineText) {
+                        Label("复制正文（同会话追加）", systemImage: "doc.on.doc")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(BridgeGlassCapsuleButtonStyle(tint: BridgeColor.brand))
+                    .disabled(busy)
+                }
+
                 Button(action: send) {
                     Label(sendTitle, systemImage: "paperplane.fill")
                         .frame(maxWidth: .infinity)
@@ -475,6 +551,11 @@ struct DeliverySheet: View {
         .padding(.horizontal, BridgeSpacing.md)
         .padding(.top, 8)
         .padding(.bottom, 12)
+    }
+
+    private var canCopyInline: Bool {
+        guard let target = effectiveTarget, target.format.usesShareSheet else { return false }
+        return !entries.isEmpty && !parseFailed
     }
 
     private var sendTitle: String {
@@ -512,12 +593,15 @@ struct DeliverySheet: View {
     }
 
     private func replan() {
+        planToken += 1
+        let token = planToken
         if let package { try? FileManager.default.removeItem(at: package.workDirectory) }
         package = nil
         planError = nil
         nextGroup = 0
         savedNote = nil
         guard let target = effectiveTarget, target.format.usesShareSheet else {
+            planning = false
             // Writers need no planning; a quick delivery writes straight away.
             if effectiveTarget != nil { sendIfQuick() }
             return
@@ -531,8 +615,8 @@ struct DeliverySheet: View {
                 guard request.target.format == .transcriptAndImages else { return package }
                 return imagesInPDF ? try package.foldedIntoPDF() : package.transcriptOnly()
             } }.value
-            // A newer choice may have replaced this one while it ran.
-            guard effectiveTarget == target else {
+            // A newer choice or format switch may have superseded this plan while it ran.
+            guard planToken == token, effectiveTarget == target else {
                 if case .success(let stale) = result { try? FileManager.default.removeItem(at: stale.workDirectory) }
                 return
             }
@@ -583,6 +667,45 @@ struct DeliverySheet: View {
         if !media.isEmpty { parts.append("图片和视频存到「照片」：\(media.joined(separator: "、"))") }
         if !files.isEmpty { parts.append("附件放到「我的iPhone › 信息桥」：\(files.joined(separator: "、"))") }
         return "发送时" + parts.joined(separator: "；")
+    }
+
+    private func copyInlineText() {
+        let batches = entries.map(\.batch)
+        let currentPrompt = prompt
+        busy = true
+        Task {
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try DeliveryPlanner.inlineCopyText(batches: batches, prompt: currentPrompt) }
+            }.value
+            busy = false
+            switch result {
+            case .success(let payload):
+                UIPasteboard.general.string = payload.text
+                copiedWithAttachments = payload.hasMediaOrAttachments
+                if payload.hasMediaOrAttachments {
+                    toast = "已复制正文，切回原 AI 对话粘贴即可继续追问\n含图片/附件，可点下方「导出图片/文件」另行附带"
+                } else {
+                    toast = "已复制正文，切回原 AI 对话粘贴即可继续追问"
+                }
+            case .failure(let error):
+                toast = error.localizedDescription
+            }
+        }
+    }
+
+    private func exportInlineAttachments() {
+        let jobs = entries.map { FilesExport.Job(batch: $0.batch, name: FilesExport.folderName(for: $0), inPDF: []) }
+        busy = true
+        Task {
+            _ = await PhotosSaver.authorize()
+            do {
+                let summary = try await FilesExport.exportForPicking(jobs)
+                toast = summary.isEmpty ? "没有需要导出的图片或附件" : summary.message
+            } catch {
+                toast = "图片和附件没能存下：\(error.localizedDescription)"
+            }
+            busy = false
+        }
     }
 
     private func send() {

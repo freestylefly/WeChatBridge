@@ -4,11 +4,12 @@ import XCTest
 final class TargetProfileTests: XCTestCase {
     func testBuiltInTable() {
         let formats = Dictionary(uniqueKeysWithValues: TargetProfile.builtIn.map { ($0.id, $0.format) })
-        XCTAssertEqual(TargetProfile.builtIn.map(\.id), ["chatgpt", "doubao", "qwen", "workbuddy", "claude", "deepseek", "obsidian", "folder", "other"])
+        XCTAssertEqual(TargetProfile.builtIn.map(\.id), ["chatgpt", "doubao", "qwen", "workbuddy", "claude", "deepseek", "gemini", "obsidian", "folder", "other"])
         XCTAssertEqual(formats["chatgpt"], .archive)
         XCTAssertEqual(formats["doubao"], .transcriptAndImages)
         XCTAssertEqual(formats["qwen"], .transcriptAndImages)
         XCTAssertEqual(formats["workbuddy"], .archive)
+        XCTAssertEqual(formats["gemini"], .transcriptAndImages)
         XCTAssertEqual(formats["obsidian"], .knowledgeNote)
         XCTAssertEqual(formats["folder"], .folder)
         XCTAssertEqual(formats["other"], .archive)
@@ -39,7 +40,7 @@ final class TargetProfileTests: XCTestCase {
             overrides: ["chatgpt": "transcriptAndImages", "obsidian": "archive", "qwen": "bogus"],
             lastUsed: "folder"
         )
-        XCTAssertEqual(arranged.map(\.id), ["folder", "qwen", "chatgpt", "doubao", "workbuddy", "claude", "obsidian"])
+        XCTAssertEqual(arranged.map(\.id), ["folder", "qwen", "chatgpt", "doubao", "workbuddy", "claude", "gemini", "obsidian"])
         XCTAssertEqual(arranged.first { $0.id == "chatgpt" }?.format, .transcriptAndImages)
         // Writers keep their format; unknown values are ignored.
         XCTAssertEqual(arranged.first { $0.id == "obsidian" }?.format, .knowledgeNote)

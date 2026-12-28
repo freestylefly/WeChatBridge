@@ -146,4 +146,46 @@ final class DeliveryPlannerTests: XCTestCase {
         XCTAssertEqual(DeliveryPlanner.uniqueName("b", used: &used), "b (2)")
         XCTAssertEqual(DeliveryPlanner.uniqueName("c.png", used: &used), "c.png")
     }
+
+    func testGeminiProfileExistsAndAvoidsArchiveFormat() throws {
+        let gemini = try XCTUnwrap(TargetProfile.builtIn.first { $0.id == "gemini" })
+        XCTAssertEqual(gemini.displayName, "Gemini")
+        XCTAssertEqual(gemini.format, .transcriptAndImages)
+        XCTAssertNotEqual(gemini.format, .archive)
+        XCTAssertTrue(gemini.dropsSharedText)
+        XCTAssertNil(gemini.logo)
+        XCTAssertEqual(gemini.sendHint(hasPrompt: true), "请在下一屏选择「Gemini」\n\(TargetProfile.pasteHint)")
+    }
+
+    func testInlineCopyWithoutPrompt() throws {
+        let batch = try fixtures.batch("text-note.zip")
+        let payload = try DeliveryPlanner.inlineCopyText(batches: [batch], prompt: nil)
+        XCTAssertEqual(payload.imageCount, 0)
+        XCTAssertEqual(payload.attachmentCount, 0)
+        XCTAssertFalse(payload.hasMediaOrAttachments)
+        XCTAssertTrue(payload.text.contains("资料合集"))
+        XCTAssertFalse(payload.text.contains("导出图片/文件"))
+    }
+
+    func testInlineCopyWithPromptAndAttachments() throws {
+        let batch = try fixtures.batch("group-a.zip")
+        let payload = try DeliveryPlanner.inlineCopyText(batches: [batch], prompt: "请总结上面的讨论要点")
+        XCTAssertEqual(payload.imageCount, 1)
+        XCTAssertEqual(payload.attachmentCount, 2)
+        XCTAssertTrue(payload.hasMediaOrAttachments)
+        XCTAssertTrue(payload.text.hasPrefix("请总结上面的讨论要点\n\n"))
+        XCTAssertTrue(payload.text.contains("早上好"))
+        XCTAssertTrue(payload.text.contains("1 张图片"))
+        XCTAssertTrue(payload.text.contains("2 个附件"))
+    }
+
+    func testInlineCopyMergesMultipleBatches() throws {
+        let first = try fixtures.batch("group-a.zip")
+        let second = try fixtures.batch("group-a-later.zip")
+        let payload = try DeliveryPlanner.inlineCopyText(batches: [first, second], prompt: "继续追问")
+        XCTAssertEqual(payload.imageCount, 2)
+        XCTAssertTrue(payload.text.hasPrefix("继续追问\n\n"))
+        XCTAssertTrue(payload.text.contains("[图片] 微信图片_20261020_1.png"))
+        XCTAssertTrue(payload.text.contains("[图片] 微信图片_20261020_1 (2).png"))
+    }
 }

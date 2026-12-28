@@ -9,6 +9,8 @@ struct SettingsView: View {
     @Binding var showsOnboarding: Bool
     @State private var picking: FolderKind?
     @State private var error: String?
+    @State private var diagnosticsNotice: String?
+    @State private var showsSupport = false
 
     enum FolderKind: Identifiable {
         case obsidian, folder
@@ -68,6 +70,44 @@ struct SettingsView: View {
                 Button("好") { error = nil }
             } message: {
                 Text(error ?? "")
+            }
+            .alert("诊断日志", isPresented: Binding(get: { diagnosticsNotice != nil }, set: { if !$0 { diagnosticsNotice = nil } })) {
+                Button("好") { diagnosticsNotice = nil }
+            } message: {
+                Text(diagnosticsNotice ?? "")
+            }
+            .sheet(isPresented: $showsSupport) {
+                NavigationStack {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text("微信扫码关注公众号「向明」，获取技术支持，请备注来意。")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        Image("SupportQR")
+                            .resizable()
+                            .scaledToFit()
+                            .padding(14)
+                            .frame(maxWidth: .infinity)
+                            .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .strokeBorder(BridgeColor.hairline, lineWidth: 0.75)
+                            )
+
+                        Spacer(minLength: 0)
+                    }
+                    .padding(20)
+                    .background(BridgeColor.canvas)
+                    .navigationTitle("技术支持")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("关闭") { showsSupport = false }
+                        }
+                    }
+                }
+                .presentationDetents([.medium])
             }
         }
     }
@@ -532,8 +572,81 @@ struct SettingsView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+
+            Divider()
+                .overlay(BridgeColor.hairline)
+                .padding(.horizontal, 16)
+
+            Button {
+                exportDiagnosticsLog()
+            } label: {
+                HStack(spacing: 10) {
+                    iconBadge(symbol: "doc.text.magnifyingglass", tint: BridgeColor.brandDeep, size: 28)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("导出诊断日志")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.primary)
+                        Text("遇到分享或导入失败时，导出最近记录用于排查")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 13)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Divider()
+                .overlay(BridgeColor.hairline)
+                .padding(.horizontal, 16)
+
+            Button {
+                showsSupport = true
+            } label: {
+                HStack(spacing: 10) {
+                    iconBadge(symbol: "qrcode", tint: BridgeColor.brand, size: 28)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("技术支持")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.primary)
+                        Text("扫码获取技术支持，请备注来意")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 13)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
         .bridgeCard()
+    }
+
+    private func exportDiagnosticsLog() {
+        do {
+            let inbox = try Inbox.resolve()
+            guard let exportURL = try DiagnosticsLogExporter.makeExportFile(in: inbox, appVersion: appVersion) else {
+                diagnosticsNotice = "暂无可导出的诊断日志。遇到分享或导入异常后，可再来这里导出。"
+                return
+            }
+            ActivitySheet.present(items: [exportURL]) { result in
+                if !result.completed {
+                    try? FileManager.default.removeItem(at: exportURL)
+                }
+            }
+        } catch {
+            diagnosticsNotice = "无法读取诊断日志：\(error.localizedDescription)"
+        }
     }
 
     // MARK: - Helpers
@@ -650,5 +763,100 @@ struct FolderPicker: UIViewControllerRepresentable {
         func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
             if let url = urls.first { picked(url) }
         }
+    }
+}
+
+/// Bundles recent redacted `DiagnosticsLog` records from `inbox.diagnostics`
+/// into a single shareable JSON file inside a dedicated temporary directory.
+enum DiagnosticsLogExporter {
+    static let exportDirectoryName = "DiagnosticsExports"
+    static let staleExportAge: TimeInterval = 15 * 60
+
+    static func defaultExportDirectory(fileManager: FileManager = .default) -> URL {
+        fileManager.temporaryDirectory.appendingPathComponent(exportDirectoryName, isDirectory: true)
+    }
+
+    static func pruneExports(
+        in directory: URL,
+        olderThan maxAge: TimeInterval = staleExportAge,
+        now: Date = Date(),
+        fileManager: FileManager = .default
+    ) {
+        let keys: [URLResourceKey] = [.contentModificationDateKey]
+        let files = (try? fileManager.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: keys,
+            options: [.skipsHiddenFiles]
+        )) ?? []
+        for file in files {
+            let modified = (try? file.resourceValues(forKeys: Set(keys)))?.contentModificationDate ?? .distantPast
+            if now.timeIntervalSince(modified) > maxAge {
+                try? fileManager.removeItem(at: file)
+            }
+        }
+    }
+
+    static func makeExportFile(
+        in inbox: Inbox,
+        appVersion: String,
+        exportDirectory: URL? = nil,
+        now: Date = Date(),
+        fileManager: FileManager = .default
+    ) throws -> URL? {
+        let targetDirectory = exportDirectory ?? defaultExportDirectory(fileManager: fileManager)
+        try fileManager.createDirectory(at: targetDirectory, withIntermediateDirectories: true)
+        pruneExports(in: targetDirectory, now: now, fileManager: fileManager)
+
+        let keys: [URLResourceKey] = [.contentModificationDateKey]
+        let files = (try? fileManager.contentsOfDirectory(
+            at: inbox.diagnostics,
+            includingPropertiesForKeys: keys,
+            options: [.skipsHiddenFiles]
+        )) ?? []
+        let jsonFiles = files
+            .filter { $0.pathExtension.lowercased() == "json" }
+            .sorted { lhs, rhs in
+                let left = (try? lhs.resourceValues(forKeys: Set(keys)))?.contentModificationDate ?? .distantPast
+                let right = (try? rhs.resourceValues(forKeys: Set(keys)))?.contentModificationDate ?? .distantPast
+                return left > right
+            }
+        guard !jsonFiles.isEmpty else { return nil }
+
+        var records: [Any] = []
+        for file in jsonFiles {
+            guard let data = try? Data(contentsOf: file) else { continue }
+            if let object = try? JSONSerialization.jsonObject(with: data) {
+                records.append([
+                    "file": file.lastPathComponent,
+                    "record": object,
+                ])
+            } else if let raw = String(data: data, encoding: .utf8) {
+                records.append([
+                    "file": file.lastPathComponent,
+                    "raw": raw,
+                ])
+            }
+        }
+        guard !records.isEmpty else { return nil }
+
+        let iso = ISO8601DateFormatter()
+        let payload: [String: Any] = [
+            "appVersion": appVersion,
+            "exportedAt": iso.string(from: now),
+            "recordCount": records.count,
+            "records": records,
+        ]
+        let output = try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
+
+        let stamp = DateFormatter()
+        stamp.locale = Locale(identifier: "en_US_POSIX")
+        stamp.dateFormat = "yyyyMMdd-HHmmss"
+        let baseName = "WeChatBridge-Diagnostics-\(stamp.string(from: now))"
+        var destination = targetDirectory.appendingPathComponent("\(baseName).json")
+        if fileManager.fileExists(atPath: destination.path) {
+            destination = targetDirectory.appendingPathComponent("\(baseName)-\(UUID().uuidString.prefix(6)).json")
+        }
+        try output.write(to: destination, options: .atomic)
+        return destination
     }
 }
