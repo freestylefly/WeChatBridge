@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_dispatch:
   push:
     branches: [main, feat/windows-port]
   pull_request:
@@ -18,6 +19,9 @@ jobs:
 
       - name: Show Swift version
         run: swift --version
+
+      - name: Check client QA routing and shared test inputs
+        run: python3 -m unittest discover -s tools -p 'test_qa.py'
 
       - name: Run tests
         working-directory: macos
@@ -48,7 +52,25 @@ jobs:
         run: dotnet build windows/WeChatBridge.Windows.sln --configuration Release --no-restore --nologo
 
       - name: Test Windows solution
-        run: dotnet test windows/WeChatBridge.Windows.sln --configuration Release --no-build --nologo
+        shell: pwsh
+        run: |
+          $env:WECHATBRIDGE_UI_PREVIEW = Join-Path $env:RUNNER_TEMP 'wcb-ui'
+          New-Item -ItemType Directory -Path $env:WECHATBRIDGE_UI_PREVIEW | Out-Null
+          dotnet test windows/WeChatBridge.Windows.sln --configuration Release --no-build --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $config = Get-Content tools/wechatbridge.qa.json -Raw | ConvertFrom-Json
+          foreach ($name in $config.checks.windows.images) {
+            $file = Join-Path $env:WECHATBRIDGE_UI_PREVIEW $name
+            if ((Get-Item -LiteralPath $file -ErrorAction Stop).Length -eq 0) { throw "Empty preview: $name" }
+          }
+
+      - name: Archive synthetic Windows previews
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-ui-${{ github.sha }}
+          path: ${{ runner.temp }}/wcb-ui/*.png
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Validate sparse MSIX manifest
         shell: pwsh

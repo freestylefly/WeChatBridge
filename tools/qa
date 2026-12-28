@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Run a trusted local project's existing checks. Never push, publish or sign releases."""
+import argparse
+from datetime import datetime
+from fnmatch import fnmatchcase
+import json
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import sys
+import tempfile
+
+
+def changes(root, base):
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=root).decode("utf8", "surrogateescape")
+    head = git("rev-parse", "HEAD").strip()
+    start = git("merge-base", base, head).strip() if base else head
+    # Treat moves as deletion + addition so both old and new clients run.
+    tracked = git("diff", "--name-only", "-z", "--no-renames", start, "--")
+    new = git("ls-files", "-z", "--others", "--exclude-standard")
+    paths = set((tracked + new).split("\0")) - {""}
+    return head, start, sorted(p for p in paths if not p.startswith("output/qa/"))
+
+
+def plan(config, paths, full=False):
+    def matches(path, patterns):
+        return any(fnmatchcase(path, p) for p in patterns)
+    checks = list(config["checks"])
+    selected = set(checks if full else [])
+    unknown = []
+    for path in paths:
+        if matches(path, config["ignore"]):
+            continue
+        clients = {c for glob, names in config["routes"].items()
+                   if fnmatchcase(path, glob) for c in names}
+        if not clients:
+            unknown.append(path)
+            selected.update(checks)
+        if clients - set(checks):
+            raise ValueError("无对应检查的端 " + str(clients - set(checks)))
+        selected.update(clients)
+    tasks = [rule["task"] for rule in config["manual"]
+             if full or unknown or any(matches(p, rule["match"]) for p in paths)]
+    return [name for name in checks if name in selected], tasks, unknown
+
+
+def execute(name, check, root, out, full=False):
+    import os
+    env = os.environ.copy()
+    shots = out / name
+    if check.get("image_env"):
+        shots.mkdir()
+        for key, target in check["image_env"].items():
+            env[key] = str(shots / target)
+    evidence = root / check["evidence"] if "evidence" in check else None
+    before = evidence.stat().st_mtime_ns if evidence and evidence.exists() else None
+    with (out / (name + ".log")).open("w", encoding="utf8") as log:
+        try:
+            commands = check.get("full_commands", check["commands"]) if full else check["commands"]
+            for command in commands:
+                subprocess.run(command, cwd=root, env=env, stdout=log,
+                               stderr=subprocess.STDOUT, check=True, timeout=1800)
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(exc, file=log)
+            return "失败"
+        finally:
+            if evidence and evidence.exists() and evidence.stat().st_mtime_ns != before:
+                shutil.copyfile(evidence, out / (name + "-detail.log"))
+        missing = [img for img in check.get("images", []) if not (shots / img).is_file()
+                   or not (shots / img).stat().st_size]
+        if missing:
+            print("缺少截图", missing, file=log)
+            return "缺图"
+    return "通过"
+
+
+def main():
+    parser = argparse.ArgumentParser(description="按 Git 改动调用项目已有检查，默认只看未提交改动。")
+    parser.add_argument("--config", type=Path, default=Path(__file__).with_name("wechatbridge.qa.json"))
+    parser.add_argument("--plan", action="store_true", help="仅预览范围")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--all", action="store_true", help="检查所有端")
+    mode.add_argument("--base", help="从与指定分支的分叉点起，包含本地修改")
+    args = parser.parse_args()
+    cfg = json.loads(args.config.read_text(encoding="utf8"))
+    root = (args.config.resolve().parent / cfg["root"]).resolve()
+    head, start, paths = changes(root, args.base)
+    names, tasks, unknown = plan(cfg, paths, args.all)
+    scope = "全部平台" if args.all else ("相对 " + args.base + "（含工作区）" if args.base else "未提交的改动")
+    print(f"{scope} · {len(paths)} 个变动路径 · {', '.join(names) or '没有需要运行的检查'}")
+    if unknown:
+        print("未识别的路径，扩大到全部平台", *unknown[:3])
+    if not names:
+        return 0
+    host = platform.system()
+    rows = []
+    if not args.plan:
+        directory = root / "output" / "qa"
+        directory.mkdir(exist_ok=True, parents=True)
+        out = Path(tempfile.mkdtemp(prefix=datetime.now().strftime("%Y%m%d-%H%M%S-"), dir=directory))
+        print(out, flush=True)
+    for name in names:
+        check = cfg["checks"][name]
+        print(check["title"], flush=True)
+        if host not in check["hosts"]:
+            status = "待其他环境"
+        elif args.plan:
+            status = "计划"
+        else:
+            status = execute(name, check, root, out, args.all)
+        rows.append((name, status))
+        print("  " + status, flush=True)
+    print("建议真机复核（按路径推断）")
+    for task in tasks:
+        print("•", task)
+    if not tasks:
+        print("未命中已知规则，涉及系统交互时仍需人工确认。")
+    if args.plan:
+        return 0
+    code = 1 if any(s in ("失败", "缺图") for _, s in rows) else 2 if any(s != "通过" for _, s in rows) else 0
+    summary = ["已选自动检查通过", "自动检查未通过", "自动检查未跑齐"][code]
+    lines = ["# " + summary, "", f"{scope} · {host} · {datetime.now():%Y-%m-%d %H:%M}",
+             f"\n起点 `{start[:10]}` · HEAD `{head[:10]}` · {len(paths)} 个变动路径",
+             "", "仅记录本机实际执行的检查。截图生成不代表视觉一致，未验证真实第三方收发。", ""]
+    for name, status in rows:
+        links = [f"[{p.name}]({p.name})" for p in sorted(out.glob(name + "*.log"))]
+        if (out / name).is_dir():
+            links += [f"[{p.stem}]({name}/{p.name})" for p in sorted((out / name).glob("*.png"))]
+        lines.append(f"- **{status}**　{cfg['checks'][name]['title']}　" + " · ".join(links))
+    lines += ["", "## 建议真机复核", "", "按路径匹配，未覆盖所有风险。", ""]
+    lines.extend("- [ ] " + task for task in tasks)
+    if unknown:
+        lines += ["", "未匹配的路径触发全部检查。", *["- `" + p + "`" for p in unknown]]
+    lines += ["", "## 变动文件", "", *["- `" + p + "`" for p in paths]]
+    report = out / "report.md"
+    report.write_text("\n".join(lines) + "\n", encoding="utf8", errors="replace")
+    print(summary, report)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -60,6 +60,8 @@ windows/**/*.appx
 
 # Local agent workspace and private session context
 AGENTS.md
+# The root guide contains the client's shared engineering rules only.
+!/AGENTS.md
 IDENTITY.md
 IDENTITY_CONFIRMATION.md
 WeChatBridge.identity.json

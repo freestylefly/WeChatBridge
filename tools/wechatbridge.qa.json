@@ -1,0 +1,54 @@
+{
+  "root": "..",
+  "ignore": [
+    "docs/*", "README*.md", "USAGE*.md", "SECURITY.md", "PRODUCT_CAPABILITIES.zh-CN.md", "THIRD-PARTY-NOTICES.md", "site/*",
+    "AGENTS.md", ".agents/skills/wechatbridge-qa/*", "tools/qa", "tools/qa.md", "tools/test_qa.py", "tools/wechatbridge.qa.json", ".gitignore"
+  ],
+  "routes": {
+    ".github/workflows/ci.yml": ["mac", "windows"],
+    "ios/*": ["ios"],
+    "macos/*": ["mac"],
+    "windows/*": ["windows"],
+    "android/*": ["android"],
+    "ios/Tests/Fixtures/*": ["android"],
+    "ios/Scripts/make-fixtures.py": ["android"],
+    "macos/Sources/WeChatBridgeCore/*": ["ios"],
+    "macos/Package.*": ["ios"],
+    "shared/*": ["mac", "ios", "android", "windows"]
+  },
+  "checks": {
+    "ios": {
+      "title": "iOS 模拟器构建与单测（脚本先跑 Mac 单测）",
+      "hosts": ["Darwin"],
+      "commands": [["bash", "ios/Scripts/verify.sh"]],
+      "evidence": "ios/build/test.log"
+    },
+    "mac": {
+      "title": "macOS 单测、分批收集及账号窗口截图",
+      "hosts": ["Darwin"],
+      "commands": [["swift", "test", "--package-path", "macos"]],
+      "image_env": {"WECHATBRIDGE_UI_SNAPSHOTS": ".", "WCB_CLOUD_UI_SNAPSHOT": "account.png"},
+      "images": ["collect.png", "delivery.png", "failure.png", "history.png", "account.png"]
+    },
+    "android": {
+      "title": "Android JVM 单测、Debug 构建及权限检查",
+      "hosts": ["Darwin", "Linux"],
+      "commands": [["bash", "android/scripts/verify.sh"]],
+      "full_commands": [["bash", "android/scripts/verify.sh", "--rerun-tasks"]]
+    },
+    "windows": {
+      "title": "Windows .NET 测试及 WPF 截图",
+      "hosts": ["Windows"],
+      "commands": [["dotnet", "test", "windows/WeChatBridge.Windows.sln", "--configuration", "Release", "--nologo"]],
+      "image_env": {"WECHATBRIDGE_UI_PREVIEW": "."},
+      "images": ["collection-zh-Hans.png", "history-zh-Hans.png"]
+    }
+  },
+  "manual": [
+    {"match": ["ios/*Extension/*", "ios/Config/*-Info.plist", "ios/Config/*.entitlements"], "task": "iPhone · 从其他应用分别分享链接、纯文字及文件，检查入口可见、内容正确、只入库一次。"},
+    {"match": ["ios/App/Deliver/*", "ios/App/Settings/*"], "task": "iPhone · 在受影响的真实目标应用中核对文字、附件和取消后的状态。涉及诊断导出时只用模拟数据，核对导出内容。"},
+    {"match": ["macos/Sources/WeChatBridgeShare/*", "macos/Sources/WeChatBridgeApp/*Paste*", "macos/Sources/WeChatBridgeApp/*ActionRunner*", "macos/Scripts/*app*", "macos/Scripts/*install*"], "task": "Mac · 检查安装后的微信分享入口、辅助功能权限和目标窗口粘贴。"},
+    {"match": ["windows/*ShareTarget*", "windows/*Delivery/*", "windows/packaging/*", "windows/tools/*", "windows/scripts/*"], "task": "Windows · 检查安装升级、微信分享入口、目标已开和未开时的交接。"},
+    {"match": ["android/*AndroidManifest.xml", "android/*/receive/*", "android/*/deliver/*", "android/*/overlay/*", "android/*/accessibility/*"], "task": "Android · 检查系统分享、文件读取授权和厂商后台限制下的恢复。"}
+  ]
+}
