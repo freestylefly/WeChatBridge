@@ -78,7 +78,11 @@ public sealed record ShareHealthReport(
                 lines.Add(L10n.Format($"检测到兼容层（{Compat.CompatEvidence}），但 WinRT 激活仍失败（错误码 {Compat.FormattedHResult}）。常见原因：旧版兼容层残留、DLL 被安全软件隔离或系统更新覆盖了注册表。请点击下方按钮离线一键修复兼容层并彻底退出重启微信。"));
                 break;
             case CompatLayerState.NeedsCompatX64:
-                if (Compat.OsBuild == CompatLayerStatus.NativeApiMinBuild)
+                if (Compat.OsBuild > CompatLayerStatus.NativeApiMinBuild)
+                {
+                    lines.Add(L10n.Format($"当前系统（Build {Compat.FormattedBuild}）已高于 24H2，但系统目录未提供 TransferTargets.dll（部分预览版/企业版可能未随系统启用），微信「选择电脑中的应用」看不到微信流。可点击下方按钮离线一键安装内置兼容层。"));
+                }
+                else if (Compat.OsBuild == CompatLayerStatus.NativeApiMinBuild)
                 {
                     lines.Add(L10n.Format($"当前 Windows 11 24H2（Build {Compat.FormattedBuild}）尚未包含 KB5067036（26100.7015+），系统缺少 TransferTargets.dll，微信面板只剩 WorkBuddy。可点击下方按钮离线一键安装内置兼容层，或安装 Windows 累积更新。"));
                 }
