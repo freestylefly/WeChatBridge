@@ -109,6 +109,18 @@ Conversation content only comes from files WeChat exports on your request. WeCha
 
 ## FAQ
 
+**What is the download password? Does Lanzou Cloud require VIP? Which file should I pick?**
+- **Completely free — do not buy any VIP/membership**: “High-speed download / VIP” prompts on Lanzou Cloud are ads; use the regular download button.
+- **Extraction password is always `向明`** (no password for iOS TestFlight).
+- **Which file to pick**:
+  - **macOS**: Pick the `.dmg` with the **highest version number** (Universal Apple Silicon + Intel, macOS 13+).
+  - **Windows**: Pick the latest `*-Windows-Setup.exe` for one-click installation (`*.msi` is for enterprise/silent deployment).
+  - **Android**: Pick the latest `.apk` (also mirrored on [GitHub Releases](https://github.com/freestylefly/WeChatBridge/releases/tag/v1.0.0-android-beta1)).
+- **Why are macOS/Windows installers not on GitHub Releases yet?** GitHub Releases currently hosts the Android beta only; desktop builds are distributed via Lanzou Cloud first and will be mirrored to GitHub Releases in the next full cross-platform release.
+
+**Xiaomi / Huawei Android blocks APK installation?**
+Because the APK is sideloaded outside domestic app stores, Android may warn on first install (the app is open-source, runs locally, and requests **zero network permissions**). Enable “Install unknown apps” for your browser/file manager (or choose “Allow once” / temporarily disable Pure Mode on Huawei/Xiaomi).
+
 **The icon shows a 🚫 and will not drag into Applications.**
 Builds up to 0.1.15 required macOS 14. Newer builds run on macOS 13 (Ventura) and later; download the latest one. macOS 12 and earlier are not supported.
 

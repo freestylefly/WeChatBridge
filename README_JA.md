@@ -63,16 +63,19 @@ macOS 版 WeChat 4.1.13 以降が必要です。詳しい手順、権限、ト�
 
 ## ダウンロード
 
-無料でダウンロードできます。macOS・Windows・Android のインストーラーは Lanzou Cloud で配布しており、展開用のパスワードは **`向明`** です。iOS 版は TestFlight のパブリックベータで配布しています：
+> [!IMPORTANT]
+> - **完全無料です（Lanzou Cloud の有料会員 / VIP 登録は不要）**：ページ上の「高速ダウンロード / VIP」表示はクラウド側の広告ですので、通常のダウンロードボタンをご利用ください。
+> - **展開パスワードは共通で `向明`** です（iOS TestFlight はパスワード不要）。
+> - **GitHub Releases について**：現在 GitHub Releases には Android ベータ版（`v1.0.0-android-beta1`）のみ掲載されています。macOS / Windows の最新版インストーラーは下記の Lanzou Cloud から取得してください（次回の全プラットフォーム正式リリース時に GitHub Releases へも同期予定です）。
 
-| プラットフォーム | ダウンロード | パスワード |
-| --- | --- | --- |
-| macOS 13+（Apple Silicon と Intel） | [wwbsr.lanzout.com/b0umjur8h](https://wwbsr.lanzout.com/b0umjur8h) | `向明` |
-| Windows | [wwbsr.lanzout.com/b0umjur4d](https://wwbsr.lanzout.com/b0umjur4d) | `向明` |
-| Android 8.0+（`1.0.0-beta1`） | [wwbsr.lanzout.com/b0umpq8mj](https://wwbsr.lanzout.com/b0umpq8mj) | `向明` |
-| iOS 17+（TestFlight パブリックベータ） | [testflight.apple.com/join/QMsbusWU](https://testflight.apple.com/join/QMsbusWU) | 不要 |
+| プラットフォーム | ダウンロード | パスワード | ファイルの選び方 |
+| --- | --- | --- | --- |
+| macOS 13+（Apple Silicon と Intel） | [wwbsr.lanzout.com/b0umjur8h](https://wwbsr.lanzout.com/b0umjur8h) | `向明` | **最もバージョン番号が新しい** `.dmg` を選択 |
+| Windows 10 / 11 | [wwbsr.lanzout.com/b0umjur4d](https://wwbsr.lanzout.com/b0umjur4d) | `向明` | 最新版の `*-Windows-Setup.exe` を推奨 |
+| Android 8.0+（`1.0.0-beta1`） | [wwbsr.lanzout.com/b0umpq8mj](https://wwbsr.lanzout.com/b0umpq8mj) / [GitHub Releases](https://github.com/freestylefly/WeChatBridge/releases/tag/v1.0.0-android-beta1) | `向明` | 最新の `.apk`（完全ローカル・通信権限なし） |
+| iOS 17+（TestFlight パブリックベータ） | [testflight.apple.com/join/QMsbusWU](https://testflight.apple.com/join/QMsbusWU) | 不要 | App Store で TestFlight を入れてからリンクを開く |
 
-macOS では、DMG を開いて WeChatBridge を「アプリケーション」にドラッグします。Windows では、アーカイブを展開して中の手順に従ってください。Android 版（`1.0.0-beta1`、Android 8.0〜Android 16 対応、ネットワーク権限なしの完全ローカル動作）は [GitHub Releases](https://github.com/freestylefly/WeChatBridge/releases/tag/v1.0.0-android-beta1) からもダウンロードできます。詳しくは [android/README.md](android/README.md) を参照してください。iOS 版は TestFlight でパブリックベータ中です。App Store で「TestFlight」をインストールしてから、iPhone で上のリンクを開いてベータに参加するとインストールできます。ご意見はグループでお寄せください。
+macOS では DMG を開いて WeChatBridge を「アプリケーション」にドラッグします。Windows では最新版の `*-Windows-Setup.exe` を実行してインストールしてください（`*.msi` はサイレント展開向け）。Android 版（Android 8.0〜16 対応）の詳細は [android/README.md](android/README.md) を参照してください。iOS 版は App Store で「TestFlight」をインストールしてから、iPhone で上のリンクを開いてベータに参加するとインストールできます。ご意見はグループでお寄せください。
 
 ## コミュニティに参加
 

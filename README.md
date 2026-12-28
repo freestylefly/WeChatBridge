@@ -63,16 +63,22 @@
 
 ## 下载安装
 
-免费下载。macOS、Windows、Android 安装包通过蓝奏云发布，提取密码都是 **`向明`**；iOS 版通过 TestFlight 公测分发：
+> [!IMPORTANT]
+> - **完全免费，切勿在蓝奏云开通任何会员 / VIP**：网盘页面的「高速下载」「开通会员」均为蓝奏云广告，直接点**普通下载**即可。
+> - **提取密码统一为 `向明`**（iOS TestFlight 无需密码）。
+> - **关于 GitHub Releases**：目前 GitHub Releases 仅包含 Android 公测版（`v1.0.0-android-beta1`），macOS 与 Windows 最新安装包请优先通过下表蓝奏云获取（桌面端正式签名包将在下一次全平台发版时同步上传至 GitHub Releases）。
 
-| 平台 | 下载地址 | 提取密码 |
-| --- | --- | --- |
-| macOS 13+（Apple Silicon 与 Intel） | [wwbsr.lanzout.com/b0umjur8h](https://wwbsr.lanzout.com/b0umjur8h) | `向明` |
-| Windows | [wwbsr.lanzout.com/b0umjur4d](https://wwbsr.lanzout.com/b0umjur4d) | `向明` |
-| Android 8.0+（`1.0.0-beta1`） | [wwbsr.lanzout.com/b0umpq8mj](https://wwbsr.lanzout.com/b0umpq8mj) | `向明` |
-| iOS 17+（TestFlight 公测） | [testflight.apple.com/join/QMsbusWU](https://testflight.apple.com/join/QMsbusWU) | 无需密码 |
+| 平台 | 下载地址 | 提取密码 | 选包说明 |
+| --- | --- | --- | --- |
+| macOS 13+（Apple Silicon 与 Intel） | [wwbsr.lanzout.com/b0umjur8h](https://wwbsr.lanzout.com/b0umjur8h) | `向明` | 选**版本号最大**的 `.dmg` 即可，无需管旧版 |
+| Windows 10 / 11 | [wwbsr.lanzout.com/b0umjur4d](https://wwbsr.lanzout.com/b0umjur4d) | `向明` | 优先选最新版的 `Setup.exe` 一键安装（详见下方说明） |
+| Android 8.0+（`1.0.0-beta1`） | [wwbsr.lanzout.com/b0umpq8mj](https://wwbsr.lanzout.com/b0umpq8mj) / [GitHub Releases](https://github.com/freestylefly/WeChatBridge/releases/tag/v1.0.0-android-beta1) | `向明` | 下载最新 `.apk`（纯本地无联网权限） |
+| iOS 17+（TestFlight 公测） | [testflight.apple.com/join/QMsbusWU](https://testflight.apple.com/join/QMsbusWU) | 无需密码 | 先装 App Store「TestFlight」，再点链接加入 |
 
-macOS 版打开 DMG，把「微信流」拖入「应用程序」即可（图标带 🚫 或提示「无法验证」见[常见问题](USAGE.zh-CN.md#常见问题)）；Windows 版解压后按目录内说明运行；Android 版（`1.0.0-beta1`，支持 Android 8.0 ～ Android 16，纯本地无联网权限）也可在 [GitHub Releases](https://github.com/freestylefly/WeChatBridge/releases/tag/v1.0.0-android-beta1) 下载，详情见 [android/README.md](android/README.md)。iOS 版目前在 TestFlight 公测：先在 App Store 安装「TestFlight」，再用 iPhone 打开上面的链接加入测试即可安装，有问题欢迎进群反馈。
+- **macOS**：打开 DMG，把「微信流」拖入「应用程序」即可（图标带 🚫 或提示「无法验证」见 [常见问题](USAGE.zh-CN.md#常见问题)）。
+- **Windows**：目录内若有多个文件，**普通用户直接下载最新版本的 `*-Windows-Setup.exe`** 即可自动完成证书与主程序安装（`*.msi` 供静默/企业部署；微信 4.2+ 如需兼容层请按目录内说明安装）。
+- **Android**：支持 Android 8.0 ～ Android 16，详情见 [android/README.md](android/README.md)；小米/华为等机型如遇安装拦截见 [常见问题](USAGE.zh-CN.md#常见问题)。
+- **iOS**：先在 App Store 安装「TestFlight」，再用 iPhone 打开上方链接加入公测即可安装，有问题欢迎进群反馈。
 
 ## 加入交流群
 

@@ -63,16 +63,22 @@ Requires WeChat for macOS 4.1.13 or later. Full steps, permissions, and troubles
 
 ## Download
 
-Free to download. The macOS, Windows, and Android installers are distributed through Lanzou Cloud with the extraction password **`向明`**; the iOS version is distributed as a TestFlight public beta:
+> [!IMPORTANT]
+> - **Completely free — do NOT buy any Lanzou Cloud VIP/membership**: “High-speed download / VIP” prompts on Lanzou Cloud are third-party ads; just click the regular download button.
+> - **Extraction password is always `向明`** (no password needed for iOS TestFlight).
+> - **About GitHub Releases**: GitHub Releases currently hosts the Android beta (`v1.0.0-android-beta1`) only. Please get the latest macOS and Windows installers from the Lanzou Cloud links below (desktop installers will be mirrored to GitHub Releases in the next full cross-platform release).
 
-| Platform | Download | Password |
-| --- | --- | --- |
-| macOS 13+ (Apple Silicon and Intel) | [wwbsr.lanzout.com/b0umjur8h](https://wwbsr.lanzout.com/b0umjur8h) | `向明` |
-| Windows | [wwbsr.lanzout.com/b0umjur4d](https://wwbsr.lanzout.com/b0umjur4d) | `向明` |
-| Android 8.0+ (`1.0.0-beta1`) | [wwbsr.lanzout.com/b0umpq8mj](https://wwbsr.lanzout.com/b0umpq8mj) | `向明` |
-| iOS 17+ (TestFlight public beta) | [testflight.apple.com/join/QMsbusWU](https://testflight.apple.com/join/QMsbusWU) | None |
+| Platform | Download | Password | Which file to pick |
+| --- | --- | --- | --- |
+| macOS 13+ (Apple Silicon and Intel) | [wwbsr.lanzout.com/b0umjur8h](https://wwbsr.lanzout.com/b0umjur8h) | `向明` | Pick the `.dmg` with the **highest version number** |
+| Windows 10 / 11 | [wwbsr.lanzout.com/b0umjur4d](https://wwbsr.lanzout.com/b0umjur4d) | `向明` | Pick the latest `*-Windows-Setup.exe` (recommended) |
+| Android 8.0+ (`1.0.0-beta1`) | [wwbsr.lanzout.com/b0umpq8mj](https://wwbsr.lanzout.com/b0umpq8mj) / [GitHub Releases](https://github.com/freestylefly/WeChatBridge/releases/tag/v1.0.0-android-beta1) | `向明` | Pick the latest `.apk` (offline, zero network permission) |
+| iOS 17+ (TestFlight public beta) | [testflight.apple.com/join/QMsbusWU](https://testflight.apple.com/join/QMsbusWU) | None | Install TestFlight from App Store, then open link |
 
-On macOS, open the DMG and drag WeChatBridge into Applications (if the icon shows a 🚫 or macOS says it cannot verify the app, see the [FAQ](USAGE_EN.md#faq)). On Windows, unzip the archive and follow the instructions inside. The Android version (`1.0.0-beta1`, Android 8.0 to Android 16, fully local with no network permission) is also available on [GitHub Releases](https://github.com/freestylefly/WeChatBridge/releases/tag/v1.0.0-android-beta1); see [android/README.md](android/README.md). The iOS version is in TestFlight public beta: install TestFlight from the App Store, then open the link above on your iPhone to join the beta and install the app. Feedback is welcome in the group.
+- **macOS**: Open the DMG and drag WeChatBridge into Applications (if the icon shows a 🚫 or macOS cannot verify the app, see the [FAQ](USAGE_EN.md#faq)).
+- **Windows**: Download the latest `*-Windows-Setup.exe` for one-click installation (`*.msi` is for silent/enterprise deployment; if WeChat 4.2+ requires the compatibility layer, follow the instructions inside the folder).
+- **Android**: Supports Android 8.0 to Android 16; see [android/README.md](android/README.md) and the [FAQ](USAGE_EN.md#faq) if Xiaomi/Huawei blocks unknown APK installs.
+- **iOS**: Install TestFlight from the App Store, then open the link above on your iPhone to join the beta and install the app. Feedback is welcome in the group.
 
 ## Join the community
 
