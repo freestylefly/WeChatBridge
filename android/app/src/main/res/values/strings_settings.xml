@@ -76,8 +76,38 @@
     <string name="settings_version_unknown">未知</string>
     <string name="settings_onboarding_replay">重新查看引导</string>
     <string name="settings_website_title">官网</string>
+    <string name="settings_website_summary">访问官网与使用说明</string>
     <string name="settings_website_url">https://render.qmuse.pub/p/muse/2413870555736078</string>
-    <string name="settings_privacy_note">聊天记录仅存本机，不上传服务器。</string>
+    <string name="settings_support_title">技术支持</string>
+    <string name="settings_support_summary">扫码获取技术支持，请备注来意</string>
+    <string name="settings_support_desc">微信扫码关注公众号「向明」，获取技术支持，请备注来意。</string>
+    <string name="settings_support_qr_desc">向明微信公众号二维码</string>
+    <string name="settings_support_close">关闭</string>
+    <string name="settings_privacy_note">聊天记录仅存本机，绝不上传服务器；联网仅用于检测新版本。</string>
+
+    <!-- 软件更新 -->
+    <string name="settings_update_title">软件更新</string>
+    <string name="settings_update_channel_desc">优先通过国内高速通道（cnb.cool）检测并应用内下载，自动兜底 GitHub Releases 与蓝奏云。</string>
+    <string name="settings_update_channel_cnb">国内高速通道 (cnb.cool)</string>
+    <string name="settings_update_channel_github">GitHub Releases</string>
+    <string name="settings_update_check">检查更新</string>
+    <string name="settings_update_checking">正在检查新版本…</string>
+    <string name="settings_update_up_to_date">已是最新版本</string>
+    <string name="settings_update_available">发现新版本 v%1$s · %2$s</string>
+    <string name="settings_update_download_now">立即更新</string>
+    <string name="settings_update_downloading">正在下载 v%1$s（%2$d%%）…</string>
+    <string name="settings_update_verifying">正在校验安装包 SHA-256…</string>
+    <string name="settings_update_ready">v%1$s 已校验完成，点击立即安装</string>
+    <string name="settings_update_install_now">立即安装</string>
+    <string name="settings_update_cancel">取消下载</string>
+    <string name="settings_update_retry">重试检查</string>
+    <string name="settings_update_open_lanzou">蓝奏云下载</string>
+    <string name="settings_update_lanzou_hint">可前往蓝奏云手动下载（提取码：%1$s）</string>
+    <string name="settings_update_need_install_permission">请先在系统设置中允许微信流安装应用，返回后再点「立即安装」</string>
+    <string name="settings_update_install_failed">无法启动系统安装器，请重试或通过蓝奏云安装</string>
+    <string name="settings_update_err_check">暂时无法连接到更新通道</string>
+    <string name="settings_update_err_download">下载更新包失败，请重试或通过蓝奏云下载</string>
+    <string name="settings_update_err_sha256">安装包 SHA-256 校验未通过，已中止安装</string>
 
     <!-- 文件夹授权被系统拒绝 -->
     <string name="settings_tree_refused">无法使用这个文件夹，请换一个</string>

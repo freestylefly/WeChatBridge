@@ -64,6 +64,8 @@ class MainActivity : ComponentActivity() {
                 container.relayStore.refresh()
                 // In front now, so a bubble start the system refused from the background goes through.
                 BubbleService.sync(this@MainActivity)
+                // 每天最多静默检查一次新版本（不弹打断窗口，发现更新在设置页提示）。
+                container.updateManager.checkInBackgroundIfDue()
             }
             override fun onStop(owner: LifecycleOwner) = container.relayStore.flushDeletion()
         })

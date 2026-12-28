@@ -67,8 +67,38 @@
     <string name="settings_version_unknown">Unknown</string>
     <string name="settings_onboarding_replay">View the guide again</string>
     <string name="settings_website_title">Website</string>
+    <string name="settings_website_summary">Visit the website and usage guide</string>
     <string name="settings_website_url">https://render.qmuse.pub/p/muse/2413870555736078</string>
-    <string name="settings_privacy_note">Chats stay on this device. Nothing is uploaded to a server.</string>
+    <string name="settings_support_title">Technical support</string>
+    <string name="settings_support_summary">Scan QR code for support and note your purpose</string>
+    <string name="settings_support_desc">Scan with WeChat to follow “向明” for technical support. Please note your purpose.</string>
+    <string name="settings_support_qr_desc">WeChat Official Account QR code</string>
+    <string name="settings_support_close">Close</string>
+    <string name="settings_privacy_note">Chats stay on this device and are never uploaded. Network access is only used to check for app updates.</string>
+
+    <!-- Software update -->
+    <string name="settings_update_title">Software update</string>
+    <string name="settings_update_channel_desc">Checks cnb.cool first for fast in-app updates, falling back to GitHub Releases and Lanzou Cloud.</string>
+    <string name="settings_update_channel_cnb">CNB Fast Channel (cnb.cool)</string>
+    <string name="settings_update_channel_github">GitHub Releases</string>
+    <string name="settings_update_check">Check for updates</string>
+    <string name="settings_update_checking">Checking for updates…</string>
+    <string name="settings_update_up_to_date">You are up to date</string>
+    <string name="settings_update_available">New version v%1$s available · %2$s</string>
+    <string name="settings_update_download_now">Update now</string>
+    <string name="settings_update_downloading">Downloading v%1$s (%2$d%%)…</string>
+    <string name="settings_update_verifying">Verifying APK SHA-256…</string>
+    <string name="settings_update_ready">v%1$s verified and ready to install</string>
+    <string name="settings_update_install_now">Install now</string>
+    <string name="settings_update_cancel">Cancel</string>
+    <string name="settings_update_retry">Retry</string>
+    <string name="settings_update_open_lanzou">Lanzou download</string>
+    <string name="settings_update_lanzou_hint">Or download manually from Lanzou Cloud (password: %1$s)</string>
+    <string name="settings_update_need_install_permission">Allow WeChatBridge to install apps in System Settings, then return and tap Install now</string>
+    <string name="settings_update_install_failed">Could not open the system installer. Retry or download from Lanzou Cloud</string>
+    <string name="settings_update_err_check">Could not reach update servers right now</string>
+    <string name="settings_update_err_download">Download failed. Retry or use Lanzou Cloud</string>
+    <string name="settings_update_err_sha256">APK SHA-256 verification failed. Installation was aborted</string>
 
     <string name="settings_tree_refused">Can\'t use this folder. Please choose another one</string>
 </resources>

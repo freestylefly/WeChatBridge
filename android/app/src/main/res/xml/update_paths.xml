@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  UpdateFileProvider 专用路径：只暴露 <cacheDir>/updates/ 供系统安装器读取已通过 SHA-256 校验的 APK。
+  与 ShareFileProvider 完全隔离，绝不暴露 inbox/ 原件。
+-->
+<paths>
+    <cache-path name="updates" path="updates/" />
+</paths>

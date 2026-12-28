@@ -41,10 +41,12 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -54,6 +56,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -62,6 +65,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -86,7 +90,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.xiangming.wechatbridge.App
 import com.xiangming.wechatbridge.R
 import com.xiangming.wechatbridge.core.deliver.TargetKind
+import com.xiangming.wechatbridge.core.update.UpdateChannel
 import com.xiangming.wechatbridge.saf.TreeStatus
+import com.xiangming.wechatbridge.update.AppUpdateManager
+import com.xiangming.wechatbridge.update.InstallLaunchResult
+import com.xiangming.wechatbridge.update.UpdateErrorKind
+import com.xiangming.wechatbridge.update.UpdateState
+import kotlinx.coroutines.launch
 import com.xiangming.wechatbridge.ui.theme.AppIcons
 import com.xiangming.wechatbridge.ui.theme.BridgeAmbientBackdrop
 import com.xiangming.wechatbridge.ui.theme.BridgeBentoCard
@@ -325,7 +335,10 @@ fun SettingsScreen(
                         onClick = { export.launch(exportName) },
                     )
                     SubtleSettingsDivider()
-                    AboutRows()
+                    AboutRows(
+                        updateManager = container.updateManager,
+                        snackbar = snackbar,
+                    )
                 }
 
                 Spacer(Modifier.navigationBarsPadding().height(116.dp))
@@ -883,36 +896,270 @@ private fun NotificationRow(resumeTick: Int) {
 }
 
 @Composable
-private fun AboutRows() {
+private fun AboutRows(
+    updateManager: AppUpdateManager,
+    snackbar: SnackbarHostState,
+) {
     val context = LocalContext.current
     val info = remember { AppInfo.read(context) }
     val websiteUrl = stringResource(R.string.settings_website_url)
     val appColors = LocalAppColors.current
+    val updateState by updateManager.state.collectAsStateWithLifecycle()
+    val uiScope = rememberCoroutineScope()
+    val needPermMsg = stringResource(R.string.settings_update_need_install_permission)
+    val installFailedMsg = stringResource(R.string.settings_update_install_failed)
+    var showSupportDialog by remember { mutableStateOf(false) }
 
     NavRow(
         title = stringResource(R.string.settings_website_title),
-        summary = "访问官网与使用说明",
+        summary = stringResource(R.string.settings_website_summary),
         onClick = { openUrl(context, websiteUrl) },
     )
     SubtleSettingsDivider()
-    Row(
+    NavRow(
+        title = stringResource(R.string.settings_support_title),
+        summary = stringResource(R.string.settings_support_summary),
+        onClick = { showSupportDialog = true },
+    )
+    if (showSupportDialog) {
+        AlertDialog(
+            onDismissRequest = { showSupportDialog = false },
+            title = { Text(stringResource(R.string.settings_support_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_support_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = appColors.onSurfaceMuted,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White)
+                            .border(
+                                width = 0.75.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                                shape = RoundedCornerShape(12.dp),
+                            )
+                            .padding(12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.qr_support_wechat),
+                            contentDescription = stringResource(R.string.settings_support_qr_desc),
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSupportDialog = false }) {
+                    Text(stringResource(R.string.settings_support_close))
+                }
+            },
+        )
+    }
+    SubtleSettingsDivider()
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                stringResource(R.string.settings_update_title),
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                info.versionName?.let { stringResource(R.string.settings_version_value, it, info.versionCode) }
+                    ?: stringResource(R.string.settings_version_unknown),
+                style = MaterialTheme.typography.bodySmall,
+                color = appColors.onSurfaceMuted,
+            )
+        }
+
+        when (val st = updateState) {
+            UpdateState.Idle -> {
+                Text(
+                    text = stringResource(R.string.settings_update_channel_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = appColors.onSurfaceMuted,
+                )
+                UpdateActionRow(
+                    primaryLabel = stringResource(R.string.settings_update_check),
+                    onPrimary = { updateManager.checkForUpdates(manual = true) },
+                )
+            }
+            UpdateState.Checking -> {
+                Text(
+                    text = stringResource(R.string.settings_update_checking),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = appColors.onSurfaceMuted,
+                )
+            }
+            UpdateState.UpToDate -> {
+                Text(
+                    text = stringResource(R.string.settings_update_up_to_date),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                UpdateActionRow(
+                    primaryLabel = stringResource(R.string.settings_update_check),
+                    onPrimary = { updateManager.checkForUpdates(manual = true) },
+                )
+            }
+            is UpdateState.Available -> {
+                val channelName = stringResource(
+                    if (st.channel == UpdateChannel.CNB) R.string.settings_update_channel_cnb
+                    else R.string.settings_update_channel_github,
+                )
+                Text(
+                    text = stringResource(R.string.settings_update_available, st.manifest.version, channelName),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                if (!st.manifest.notes.isNullOrBlank()) {
+                    Text(
+                        text = st.manifest.notes!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = appColors.onSurfaceMuted,
+                    )
+                }
+                UpdateActionRow(
+                    primaryLabel = stringResource(R.string.settings_update_download_now),
+                    onPrimary = { updateManager.startDownload(st.manifest) },
+                    secondaryLabel = st.manifest.lanzouUrl?.let { stringResource(R.string.settings_update_open_lanzou) },
+                    onSecondary = st.manifest.lanzouUrl?.let { url -> { openUrl(context, url) } },
+                )
+            }
+            is UpdateState.Downloading -> {
+                val pct = (st.progress * 100).toInt().coerceIn(0, 100)
+                Text(
+                    text = stringResource(R.string.settings_update_downloading, st.manifest.version, pct),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = appColors.onSurfaceMuted,
+                )
+                LinearProgressIndicator(
+                    progress = { st.progress.coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                UpdateActionRow(
+                    primaryLabel = stringResource(R.string.settings_update_cancel),
+                    onPrimary = { updateManager.cancelDownload() },
+                )
+            }
+            is UpdateState.Verifying -> {
+                Text(
+                    text = stringResource(R.string.settings_update_verifying),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = appColors.onSurfaceMuted,
+                )
+            }
+            is UpdateState.ReadyToInstall -> {
+                Text(
+                    text = stringResource(R.string.settings_update_ready, st.manifest.version),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                UpdateActionRow(
+                    primaryLabel = stringResource(R.string.settings_update_install_now),
+                    onPrimary = {
+                        when (updateManager.launchInstaller(context, st.apkFile)) {
+                            InstallLaunchResult.LAUNCHED -> Unit
+                            InstallLaunchResult.NEED_UNKNOWN_SOURCES_PERMISSION -> {
+                                uiScope.launch { snackbar.showSnackbar(needPermMsg) }
+                                updateManager.openUnknownSourcesSettings(context)
+                            }
+                            InstallLaunchResult.FAILED -> {
+                                uiScope.launch { snackbar.showSnackbar(installFailedMsg) }
+                            }
+                        }
+                    },
+                )
+            }
+            is UpdateState.Error -> {
+                val reasonText = when (st.reason) {
+                    UpdateErrorKind.CHECK_FAILED -> stringResource(R.string.settings_update_err_check)
+                    UpdateErrorKind.DOWNLOAD_FAILED -> stringResource(R.string.settings_update_err_download)
+                    UpdateErrorKind.SHA256_MISMATCH -> stringResource(R.string.settings_update_err_sha256)
+                    UpdateErrorKind.INSTALL_FAILED -> stringResource(R.string.settings_update_install_failed)
+                }
+                Text(
+                    text = reasonText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                Text(
+                    text = stringResource(R.string.settings_update_lanzou_hint, st.lanzouPassword),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = appColors.onSurfaceMuted,
+                )
+                UpdateActionRow(
+                    primaryLabel = stringResource(R.string.settings_update_retry),
+                    onPrimary = { updateManager.checkForUpdates(manual = true) },
+                    secondaryLabel = stringResource(R.string.settings_update_open_lanzou),
+                    onSecondary = { openUrl(context, st.fallbackUrl) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpdateActionRow(
+    primaryLabel: String,
+    onPrimary: () -> Unit,
+    secondaryLabel: String? = null,
+    onSecondary: (() -> Unit)? = null,
+) {
+    val appColors = LocalAppColors.current
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            stringResource(R.string.settings_version_title),
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Medium,
-        )
-        Text(
-            info.versionName?.let { stringResource(R.string.settings_version_value, it, info.versionCode) }
-                ?: stringResource(R.string.settings_version_unknown),
-            style = MaterialTheme.typography.bodySmall,
-            color = appColors.onSurfaceMuted,
-        )
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(appColors.surfaceTint)
+                .border(0.75.dp, appColors.surfaceTintBorder, CircleShape)
+                .clickable(role = Role.Button, onClick = onPrimary)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = primaryLabel,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        if (secondaryLabel != null && onSecondary != null) {
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(appColors.surfaceSub)
+                    .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), CircleShape)
+                    .clickable(role = Role.Button, onClick = onSecondary)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = secondaryLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
     }
 }
 

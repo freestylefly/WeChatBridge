@@ -3,10 +3,15 @@
   归属见 android-plan §5.8：M0 由 A0.2 维护；接收用的 intent-filter 由 A1.10 添加；
   投递用的 provider 与 <queries> 由 A3.3 添加；
   收集通知的权限与 receiver 由 A4.4 添加；悬浮球的权限与前台服务、一键填入的无障碍服务由第九批添加。
-  红线：不声明 INTERNET，不申请存储权限，不申请 QUERY_ALL_PACKAGES。
+  红线：不申请通用存储权限，不申请 QUERY_ALL_PACKAGES；
+  INTERNET 与 REQUEST_INSTALL_PACKAGES 仅用于应用内自动检测并下载官方新版本，聊天记录始终 100% 本地处理、绝不上传。
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- 应用内自动检测更新与下载安装包（cnb.cool 主通道 + GitHub 兜底）；聊天记录绝不联网。 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- 分批收集的常驻通知（A4.4）。Android 13+ 的运行时请求放在引导页；没有权限时不发通知。 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -177,6 +182,17 @@
             <meta-data
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/share_paths" />
+        </provider>
+
+        <!-- 应用内更新专用的 FileProvider：只暴露 <cacheDir>/updates/ 供系统安装器读取已校验的 APK。 -->
+        <provider
+            android:name=".update.UpdateFileProvider"
+            android:authorities="${applicationId}.update"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_paths" />
         </provider>
 
         <!-- 悬浮边缘条（Scheme D）：持有两个悬浮窗（边缘把手与暂存面板），常驻低优先级通知（渠道 bubble）。不导出。 -->

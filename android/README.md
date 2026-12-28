@@ -1,10 +1,10 @@
 # WeChatBridge（微信流）Android
 
-> **当前版本**：`1.0.0-beta1`（`versionCode = 1`）  
+> **当前版本**：`1.0.0-beta2`（`versionCode = 2`）  
 > **支持系统**：Android 8.0 ～ Android 16（`minSdk = 26`，`targetSdk = 35`，`compileSdk = 36`）  
-> **安装包下载**：[蓝奏云直链](https://wwbsr.lanzout.com/b0umpq8mj)（提取密码：`向明`） · [GitHub Releases (`v1.0.0-android-beta1`)](https://github.com/freestylefly/WeChatBridge/releases/tag/v1.0.0-android-beta1)
+> **安装包下载**：[蓝奏云直链](https://wwbsr.lanzout.com/b0umpq8mj)（提取密码：`向明`） · [GitHub Releases](https://github.com/freestylefly/WeChatBridge/releases)
 
-微信流 Android 版承接微信原生分享，让你在手机上把群聊记录、图片、文件一步整理并投递给常用 AI 应用或本地知识库（Obsidian / 文件夹），全程本地流转，**不申请网络权限**。
+微信流 Android 版承接微信原生分享，让你在手机上把群聊记录、图片、文件一步整理并投递给常用 AI 应用或本地知识库（Obsidian / 文件夹）。聊天记录始终 **100% 本地流转、绝不上传**；应用内更新采用 **腾讯 cnb.cool 主通道 + GitHub Releases / 蓝奏云兜底**，国内直连即可自动检测并校验 SHA-256 一键安装。
 
 ## 核心能力
 
@@ -17,10 +17,12 @@
 
 ## 隐私与权限边界
 
-APK 经过自动化脚本（`scripts/verify.sh --release`）与 `aapt2` 白名单校验，**不包含 `INTERNET` 权限**，也不申请通用存储或 `QUERY_ALL_PACKAGES` 权限：
+APK 经过自动化脚本（`scripts/verify.sh --release`）与 `aapt2` 白名单校验，**不申请通用存储或 `QUERY_ALL_PACKAGES` 权限**，网络权限仅用于应用内检测与下载官方新版本：
 
 | 权限 | 用途 | 是否必需 |
 | --- | --- | --- |
+| `INTERNET` | 仅用于从 cnb.cool / GitHub Releases 拉取更新清单与下载安装包（聊天记录绝不联网） | 自动更新 |
+| `REQUEST_INSTALL_PACKAGES` | 应用内下载并通过 SHA-256 校验后调起系统安装器完成覆盖升级 | 自动更新 |
 | `POST_NOTIFICATIONS` | 分批收集常驻通知与快捷投递通知（Android 13+ 运行时授权） | 可选 |
 | `SYSTEM_ALERT_WINDOW` | 悬浮边缘条与暂存面板显示在其他应用上层 | 仅开启悬浮球时需要 |
 | `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE` | 保持用户主动开启的悬浮边缘条不被系统回收 | 仅开启悬浮球时需要 |

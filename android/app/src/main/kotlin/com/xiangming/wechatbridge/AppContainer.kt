@@ -21,6 +21,7 @@ import com.xiangming.wechatbridge.deliver.IntentDispatch
 import com.xiangming.wechatbridge.deliver.IntentDispatcher
 import com.xiangming.wechatbridge.deliver.PromptClipboard
 import com.xiangming.wechatbridge.deliver.TargetResolver
+import com.xiangming.wechatbridge.update.AppUpdateManager
 
 /**
  * 手写依赖容器（不引入 Hilt / KSP）。
@@ -88,4 +89,7 @@ class AppContainer(context: Context) {
 
     // bubble/ —— 悬浮球开关与位置（SharedPreferences，接收入口和 App 启动时同步读）
     val bubbleSettings: BubbleSettings by lazy { BubbleSettings(appContext) }
+
+    // update/ —— 应用内三通道自动更新（cnb.cool 主通道 -> GitHub Releases -> 蓝奏云兜底）
+    val updateManager: AppUpdateManager by lazy { AppUpdateManager(appContext, appScope) }
 }
