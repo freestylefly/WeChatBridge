@@ -104,6 +104,17 @@ final class SceneTests: XCTestCase {
         XCTAssertEqual(copied.compatibleAgents, official.compatibleAgents)
     }
 
+    func testOfficialVideoAndArticleScenesChainDownloadSkills() {
+        let scenes = SceneSettings.starterScenes
+        let video = scenes.first { $0.id == "wechatflow.official.video-reading" }
+        XCTAssertEqual(video?.requiredSkillIDs, ["video-information-reading", "wechat-video-download"])
+        XCTAssertTrue(video?.instruction.contains("{{skill:wechat-video-download}}") == true)
+
+        let article = scenes.first { $0.id == "wechatflow.official.article-extract" }
+        XCTAssertEqual(article?.requiredSkillIDs, ["wechat-article-extract", "wechat-article-download"])
+        XCTAssertTrue(article?.instruction.contains("{{skill:wechat-article-download}}") == true)
+    }
+
     func testPromptListsDeclaredOnlySkillUnderSkillRequirements() {
         let scene = WeChatScene(
             name: "提取文章",

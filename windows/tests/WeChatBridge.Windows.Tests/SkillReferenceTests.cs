@@ -184,8 +184,13 @@ public sealed class SkillReferenceTests
         Assert.Equal(["video-information-reading"], own.RequiredSkillIDs);
 
         var official = settings.Scenes.Single(s => s.Id == "wechatflow.official.article-extract");
-        Assert.Equal(["wechat-article-extract"], official.RequiredSkillIDs);
+        Assert.Equal(["wechat-article-extract", "wechat-article-download"], official.RequiredSkillIDs);
         Assert.Contains("{{skill:wechat-article-extract}}", official.Instruction);
+        Assert.Contains("{{skill:wechat-article-download}}", official.Instruction);
+
+        var videoOfficial = settings.Scenes.Single(s => s.Id == "wechatflow.official.video-reading");
+        Assert.Equal(["video-information-reading", "wechat-video-download"], videoOfficial.RequiredSkillIDs);
+        Assert.Contains("{{skill:wechat-video-download}}", videoOfficial.Instruction);
     }
 
     [Fact]

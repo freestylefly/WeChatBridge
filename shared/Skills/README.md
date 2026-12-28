@@ -4,10 +4,12 @@
 的包目录；包目录必须至少包含 `SKILL.md`，也可以包含 `scripts/`、`references/`
 和 `assets/`。
 
-当前已随仓库发布两个官方包：
+当前已随仓库发布四个官方包（与 `catalog.json` 一致）：
 
 ```text
 shared/Skills/wechat-article-extract/SKILL.md
+shared/Skills/wechat-article-download/SKILL.md
+shared/Skills/wechat-video-download/SKILL.md
 shared/Skills/video-information-reading/SKILL.md
 ```
 
