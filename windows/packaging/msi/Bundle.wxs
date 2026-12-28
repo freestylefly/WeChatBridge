@@ -1,10 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Burn bootstrapper for the framework-dependent build: checks for a .NET desktop
-  runtime under %ProgramFiles%\dotnet\shared (works for both installer- and
-  SDK-installed runtimes, unlike the registry keys), downloads .NET 10 desktop
-  runtime on demand via RemotePayload, then runs the embedded MSI which registers
-  the sparse package. Elevates only when the runtime actually needs installing.
+  Burn bootstrapper. Two build flavours via $(var.SelfContained):
+  - yes (what we ship): the payload embeds the .NET runtime, so the runtime
+    check/RemotePayload below are compiled out and the bundle just runs the MSIs.
+  - no: checks for a .NET desktop runtime under %ProgramFiles%\dotnet\shared
+    (works for both installer- and SDK-installed runtimes, unlike the registry
+    keys), downloads .NET 10 desktop runtime on demand via RemotePayload, then
+    runs the embedded MSI which registers the sparse package.
+  Elevates only when the runtime or certificate trust actually needs installing.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal"
@@ -15,14 +18,20 @@
           UpgradeCode="{7E2C1F44-9B51-4F2C-8C1F-8C1D5B8C6E61}"
           IconSourceFile="$(var.IconFile)">
 
+    <Variable Name="InstallFolder"
+              Type="formatted"
+              Value="[LocalAppDataFolder]WeChatBridge\App"
+              Persisted="yes"
+              bal:Overridable="yes" />
+
     <BootstrapperApplication>
       <bal:WixStandardBootstrapperApplication Theme="hyperlinkLicense"
           LicenseUrl=""
           LogoFile="$(var.LogoFile)"
           ThemeFile="$(var.ThemeFile)"
           LocalizationFile="$(var.LocalizationFile)"
-          SuppressOptionsUI="yes" SupportCacheOnly="yes"
-          LaunchTarget="[LocalAppDataFolder]WeChatBridge\App\WeChatBridge.Windows.exe"
+          SupportCacheOnly="yes"
+          LaunchTarget="[InstallFolder]\WeChatBridge.Windows.exe"
           ShowVersion="yes" />
       <Payload SourceFile="$(var.IconFile)" Name="AppIcon.ico" />
     </BootstrapperApplication>
@@ -40,8 +49,12 @@
 
     <Chain>
       <?ifdef CertificateTrustMsiPath ?>
+      <!-- Not Permanent: certificate trust must leave the machine on the last
+           uninstall. The trust MSI's UntrustSigningCertificate CA calls the
+           script with -RemoveCertificateOnly, which skips removal while any
+           other user still has the share package registered. -->
       <MsiPackage Id="CertificateTrustMsi" SourceFile="$(var.CertificateTrustMsiPath)"
-          DisplayName="准备微信分享入口" Vital="yes" Visible="no" Permanent="yes" />
+          DisplayName="准备微信分享入口与兼容层" Vital="yes" Visible="no" />
       <?endif?>
       <?if $(var.SelfContained) != yes ?>
       <ExePackage Id="NetDesktopRuntime"
@@ -59,7 +72,10 @@
             Hash="$(var.RuntimeHash)" Size="$(var.RuntimeSize)" Version="$(var.RuntimeVersion)" />
       </ExePackage>
       <?endif?>
-      <MsiPackage Id="WeChatBridgeMsi" SourceFile="$(var.MsiPath)" Vital="yes" Visible="yes" />
+      <MsiPackage Id="WeChatBridgeMsi" SourceFile="$(var.MsiPath)" Vital="yes" Visible="yes">
+        <MsiProperty Name="INSTALLFOLDER" Value="[InstallFolder]" />
+        <MsiProperty Name="CERTIFICATETRUSTPREPARED" Value="1" />
+      </MsiPackage>
     </Chain>
   </Bundle>
 </Wix>

@@ -303,6 +303,30 @@
         </Setter>
     </Style>
 
+    <!-- A picker list row. Radius.row=9: the highlight is the row's own rounded
+         rect, the way the macOS panel draws it. Pickers that answer on click
+         derive from it to add their MouseLeftButtonUp handler. -->
+    <Style x:Key="PickerRow" TargetType="ListBoxItem">
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Border x:Name="row" CornerRadius="9" Padding="9,0" Background="Transparent">
+                        <ContentPresenter VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="row" Property="Background" Value="{StaticResource HoverColor}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="row" Property="Background" Value="{StaticResource BrandTintColor}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- A keycap: the little bordered chip a shortcut hint is printed on. -->
     <Style x:Key="KeycapChip" TargetType="Border">
         <Setter Property="CornerRadius" Value="4" />

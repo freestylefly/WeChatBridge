@@ -20,11 +20,18 @@ public partial class CollectionWindow : Window
 
     public CollectionWindow(MainViewModel model, Guid id)
     {
+        PerfTrace.Mark("popup.ctor", nameof(CollectionWindow));
         _model = model; _id = id;
         InitializeComponent();
         model.CollectionsChanged += Refresh;
         Loaded += (_, _) => { Refresh(); Dispatcher.BeginInvoke(PositionAtCorner, DispatcherPriority.Loaded); };
-        SizeChanged += (_, _) => { if (_positioned && IsVisible) KeepOnScreen(); };
+        // No entrance animation: the first frame is the finished one.
+        ContentRendered += (_, _) =>
+        {
+            PerfTrace.Mark("popup.rendered", nameof(CollectionWindow));
+            PerfTrace.Mark("popup.opaque", nameof(CollectionWindow));
+        };
+        SizeChanged += (_, _) => { if (_positioned && IsVisible) CollectionPlacement.KeepOnScreen(this); };
         Closed += (_, _) => { model.CollectionsChanged -= Refresh; DetailsWindow?.Close(); DeliveryWindow?.Close(); };
     }
     public void SelectCollection(Guid id)
@@ -85,23 +92,9 @@ public partial class CollectionWindow : Window
     {
         if (_positioned) return;
         _positioned = true;
-        var area = CollectionPlacement.WorkArea(this, atCursor: true);
-        Width = Math.Min(400, Math.Max(320, area.Width - 24)); MaxHeight = area.Height - 24;
-        Left = CollectionPlacement.CursorOnRight(this, area) ? area.Left + 12 : area.Right - ActualWidth - 12;
-        Top = area.Bottom - ActualHeight - 24; KeepOnScreen();
+        CollectionPlacement.PlaceAtCorner(this, 400);
     }
-    private void KeepOnScreen()
-    {
-        var area = CollectionPlacement.WorkArea(this);
-        Left = Math.Clamp(Left, area.Left, Math.Max(area.Left, area.Right - ActualWidth));
-        Top = Math.Clamp(Top, area.Top, Math.Max(area.Top, area.Bottom - ActualHeight));
-    }
-    private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        for (var element = e.OriginalSource as DependencyObject; element is not null; element = VisualTreeHelper.GetParent(element))
-            if (element is Button) return;
-        if (e.LeftButton == MouseButtonState.Pressed) DragMove();
-    }
+    private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) => CollectionPlacement.DragFromHeader(this, e);
     private void Close_Click(object sender, RoutedEventArgs e) { DetailsWindow?.Close(); DeliveryWindow?.Close(); Hide(); }
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     { if (e.Key == Key.Escape) { Close_Click(sender, e); e.Handled = true; } }

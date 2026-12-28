@@ -44,7 +44,30 @@ public sealed record WindowsForwardTarget(
     /// cannot take what we paste. Doubao gets Ctrl+J (新工作任务): the 工作
     /// composer reads local files, the 对话 one cannot.
     /// </summary>
-    ushort? PrePasteHotkey = null);
+    ushort? PrePasteHotkey = null)
+{
+    /// <summary>
+    /// Whether <paramref name="processName"/> (with or without <c>.exe</c>)
+    /// matches any of <see cref="ProcessNames"/>.
+    /// </summary>
+    public bool MatchesProcessName(string? processName)
+    {
+        if (string.IsNullOrWhiteSpace(processName))
+            return false;
+        var stem = Path.GetFileNameWithoutExtension(processName.Trim());
+        foreach (var candidate in ProcessNames)
+        {
+            if (string.Equals(
+                    Path.GetFileNameWithoutExtension(candidate),
+                    stem,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+}
 
 /// <summary>
 /// A target after resolution: what the OS gave back for a
@@ -62,15 +85,30 @@ public sealed record ResolvedTarget(
     /// Whether <paramref name="hwnd"/>/<paramref name="processId"/> — the pair
     /// <c>GetForegroundWindow</c>/<c>GetWindowThreadProcessId</c> returned —
     /// belongs to this target. A handle match wins because a packaged app's
-    /// process id is not always knowable; when nothing is known (AUMID launch),
-    /// any foreground window that is not ours is accepted — best effort, since
-    /// the user just watched the target open.
+    /// process id is not always knowable; when a process name lookup is
+    /// available and the spec names expected processes, multi-process siblings
+    /// (e.g. Electron browser vs helper PIDs) are accepted while unrelated
+    /// foreground apps like WeChat are strictly rejected.
     /// </summary>
-    public bool OwnsForeground(nint hwnd, uint processId, uint ownProcessId)
+    public bool OwnsForeground(nint hwnd, uint processId, uint ownProcessId) =>
+        OwnsForeground(hwnd, processId, ownProcessId, processName: null, hasProcessNameLookup: false);
+
+    public bool OwnsForeground(
+        nint hwnd,
+        uint processId,
+        uint ownProcessId,
+        string? processName,
+        bool hasProcessNameLookup = true)
     {
         if (MainWindowHandle != 0 && hwnd == MainWindowHandle)
             return true;
-        return ProcessId is { } pid ? processId == (uint)pid : processId != ownProcessId;
+        if (ProcessId is { } pid && processId == (uint)pid)
+            return true;
+        if (Spec.ProcessNames.Count > 0 && hasProcessNameLookup)
+            return Spec.MatchesProcessName(processName);
+        if (ProcessId is null)
+            return processId != ownProcessId;
+        return false;
     }
 }
 
@@ -110,7 +148,7 @@ public static class WindowsForwardTargets
             // declare their own), which also launches through shell:AppsFolder.
             [ShareAction.Doubao] = new(
                 "豆包",
-                ["Doubao"],
+                ["Doubao", "DoubaoWork"],
                 [
                     @"%LOCALAPPDATA%\Doubao\Application\Doubao.exe",
                     "Doubao.exe",
@@ -119,9 +157,9 @@ public static class WindowsForwardTargets
                 ReadsLocalArchives: true,
                 PrePasteHotkey: 0x4A /* Ctrl+J → 新工作任务 */),
             // Verified on device: the Windows build of 千问 installs as Qianwen
-            // (exe Qianwen.exe), a plain win32 app with no AUMID. Its Windows
-            // client cannot take a pasted ZIP (the macOS one could), so — like
-            // Doubao — it gets the archive path as text to read itself.
+            // (exe Qianwen.exe), a plain win32 app whose AppsFolder AUMID is Qianwen.
+            // Its Windows client cannot take a pasted ZIP, so — like Doubao —
+            // it gets the archive path as text to read itself.
             [ShareAction.Qwen] = new(
                 "千问",
                 ["Qianwen", "QwenWork"],
@@ -130,13 +168,17 @@ public static class WindowsForwardTargets
                     "Qianwen.exe",
                     "QwenWork.exe",
                 ],
+                Aumid: "Qianwen",
                 ReadsLocalArchives: true),
-            // Verified on device: machine-wide install under Program Files;
-            // WorkBuddy.WorkBuddy is its registered shell AppID.
+            // Verified on device (WorkBuddy 5.12.3 / 5.13.1): C:\Program Files\WorkBuddy\WorkBuddy.exe
+            // is a version launcher stub that spawns versions\<ver>\WorkBuddy-app.exe and exits, so
+            // all live Electron processes run as "WorkBuddy-app". Keep "WorkBuddy" for single-binary
+            // builds; WorkBuddy.WorkBuddy is its registered shell AppID.
             [ShareAction.WorkBuddy] = new(
                 "WorkBuddy",
-                ["WorkBuddy"],
+                ["WorkBuddy-app", "WorkBuddy"],
                 [
+                    @"%ProgramFiles%\WorkBuddy\WorkBuddy.exe",
                     @"C:\Program Files\WorkBuddy\WorkBuddy.exe",
                     @"%LOCALAPPDATA%\Programs\WorkBuddy\WorkBuddy.exe",
                     "WorkBuddy.exe",
@@ -146,7 +188,8 @@ public static class WindowsForwardTargets
                 "DeepSeek Harness",
                 ["DeepSeek Harness", "DeepSeekHarness"],
                 [@"%LOCALAPPDATA%\Programs\DeepSeek Harness\DeepSeek Harness.exe",
-                 "DeepSeek Harness.exe", "DeepSeekHarness.exe"]),
+                 "DeepSeek Harness.exe", "DeepSeekHarness.exe"],
+                Aumid: "com.deepseek.dsh"),
             [ShareAction.WeSight] = new(
                 "WeSight",
                 ["WeSight"],
@@ -181,7 +224,24 @@ public static class WindowsForwardTargets
     /// </summary>
     public static WindowsForwardTarget ForCustom(ForwardTarget target)
     {
-        var id = target.BundleIdentifier;
+        var id = target.BundleIdentifier.Trim();
+
+        // Antigravity (反重力): Electron app registered as electron.app.Antigravity,
+        // live process "Antigravity", installed under %LOCALAPPDATA%\Programs\antigravity.
+        if (IsAntigravityIdentifier(id, target.DisplayName))
+        {
+            var exes = new List<string>();
+            if (Path.IsPathRooted(id))
+                exes.Add(id);
+            exes.Add(@"%LOCALAPPDATA%\Programs\antigravity\Antigravity.exe");
+            exes.Add("Antigravity.exe");
+            return new WindowsForwardTarget(
+                target.DisplayName,
+                ["Antigravity"],
+                exes.Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+                Aumid: "electron.app.Antigravity");
+        }
+
         if (id.Contains('!'))
             return new WindowsForwardTarget(target.DisplayName, [], [], Aumid: id);
 
@@ -191,6 +251,23 @@ public static class WindowsForwardTargets
             return new WindowsForwardTarget(target.DisplayName, [stem], [id]);
         }
 
+        // Electron AppsFolder AUMIDs (e.g. "electron.app.Foo") run as process "Foo".
+        const string electronPrefix = "electron.app.";
+        if (id.StartsWith(electronPrefix, StringComparison.OrdinalIgnoreCase) && id.Length > electronPrefix.Length)
+        {
+            var appName = id[electronPrefix.Length..];
+            return new WindowsForwardTarget(target.DisplayName, [appName], [$"{appName}.exe"], Aumid: id);
+        }
+
         return new WindowsForwardTarget(target.DisplayName, [id], [$"{id}.exe"], Aumid: id);
     }
+
+    private static bool IsAntigravityIdentifier(string id, string displayName) =>
+        string.Equals(id, "electron.app.Antigravity", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(id, "Antigravity", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(id, "Antigravity.exe", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(Path.GetFileName(id), "Antigravity.exe", StringComparison.OrdinalIgnoreCase)
+        || (!Path.IsPathRooted(id) && !id.Contains('!')
+            && (displayName.Contains("Antigravity", StringComparison.OrdinalIgnoreCase)
+                || displayName.Contains("反重力", StringComparison.Ordinal)));
 }

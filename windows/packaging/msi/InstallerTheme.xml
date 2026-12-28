@@ -27,6 +27,10 @@
         <Page Name="Install">
             <Label X="16" Y="108" Width="-16" Height="42" FontId="0" DisablePrefix="yes">#(loc.InstallMessage)</Label>
             <Label X="16" Y="160" Width="-16" Height="42" FontId="3" DisablePrefix="yes">#(loc.InstallDetails)</Label>
+            <Button Name="OptionsButton" X="16" Y="-16" Width="88" Height="30" TabStop="yes" FontId="0" HideWhenDisabled="yes">
+                <Text>#(loc.InstallOptionsButton)</Text>
+                <ChangePageAction Page="Options" />
+            </Button>
             <Button Name="InstallButton" X="-112" Y="-16" Width="112" Height="30" TabStop="yes" FontId="0">#(loc.InstallInstallButton)</Button>
             <Button Name="InstallCancelButton" X="-16" Y="-16" Width="88" Height="30" TabStop="yes" FontId="0">
                 <Text>#(loc.InstallCancelButton)</Text>

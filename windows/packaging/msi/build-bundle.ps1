@@ -10,20 +10,51 @@
 [CmdletBinding()]
 param(
   [Parameter(Mandatory)][ValidateSet('x64','arm64')][string]$Arch,
-  [string]$Version = '1.0.8',
+  [string]$Version = '1.0.9',
   [switch]$SelfContained,
   [string]$CertificateTrustMsiPath,
-  [string]$WixExtensionDirectory = 'D:\WeChatB-Hub\_scratch\tools\wixext',
-  [string]$DistDir = (Join-Path $PSScriptRoot '..\..\artifacts\dist')
+  [string]$WixExtensionDirectory = $env:WECHATBRIDGE_WIXEXT,
+  [string]$DistDir = '',
+  [string]$PayloadDir = ''
 )
 
 $ErrorActionPreference = 'Stop'
+if (-not $DistDir) {
+  $DistDir = Join-Path $PSScriptRoot '..\..\artifacts\dist-unified'
+}
+if (-not $PayloadDir) {
+  $PayloadDir = Join-Path $DistDir 'payload'
+}
 
-$extDir = $WixExtensionDirectory
+if (-not $WixExtensionDirectory) {
+  $WixExtensionDirectory = Join-Path $env:USERPROFILE '.wix\extensions'
+}
+if (-not (Test-Path -LiteralPath $WixExtensionDirectory)) {
+  throw "WiX extension directory not found: pass -WixExtensionDirectory or set env:WECHATBRIDGE_WIXEXT (global install: 'wix extension add --global WixToolset.Util.wixext WixToolset.BootstrapperApplications.wixext WixToolset.Netfx.wixext')."
+}
+# Two on-disk layouts: a hand-unpacked nupkg tree (<pkg>\wixext6\<asm>) and the
+# `wix extension add --global` cache (<pkg>\<version>\wixext6\<asm>).
+# PackageIds lists every folder alias in play: the global cache uses the real
+# package id, a hand-unpacked tree may use the short name (bal vs
+# BootstrapperApplications).
+function Get-WixExtension([string[]]$PackageIds, [string]$Assembly) {
+  foreach ($id in $PackageIds) {
+    $direct = Join-Path $WixExtensionDirectory "$($id.ToLowerInvariant())\wixext6\$Assembly"
+    if (Test-Path -LiteralPath $direct) { return $direct }
+    $hit = Get-ChildItem -LiteralPath (Join-Path $WixExtensionDirectory $id) -Directory -ErrorAction SilentlyContinue |
+      Where-Object { $_.Name -match '^\d+\.\d+' } |
+      Sort-Object { [version]$_.Name } -Descending |
+      ForEach-Object { Join-Path $_.FullName "wixext6\$Assembly" } |
+      Where-Object { Test-Path -LiteralPath $_ } |
+      Select-Object -First 1
+    if ($hit) { return $hit }
+  }
+  throw "WiX extension $($PackageIds[0]) not found under $WixExtensionDirectory"
+}
 $exts = @(
-  "$extDir\wixtoolset.util.wixext\wixext6\WixToolset.Util.wixext.dll",
-  "$extDir\wixtoolset.bal.wixext\wixext6\WixToolset.BootstrapperApplications.wixext.dll",
-  "$extDir\wixtoolset.netfx.wixext\wixext6\WixToolset.Netfx.wixext.dll"
+  (Get-WixExtension 'WixToolset.Util.wixext' 'WixToolset.Util.wixext.dll'),
+  (Get-WixExtension @('WixToolset.BootstrapperApplications.wixext','WixToolset.Bal.wixext') 'WixToolset.BootstrapperApplications.wixext.dll'),
+  (Get-WixExtension 'WixToolset.Netfx.wixext' 'WixToolset.Netfx.wixext.dll')
 )
 
 # Official .NET Desktop Runtime installers, pinned per arch.
@@ -52,7 +83,7 @@ if ($Arch -eq 'x64') {
   $msi = Join-Path $DistDir "WeChatBridge-$Version-Windows-arm64.msi"
   $out = Join-Path $DistDir "WeChatBridge-$Version-Windows-arm64-Setup.exe"
 }
-$icon = Join-Path $DistDir "payload\$Arch\Assets\AppIcon.ico"
+$icon = Join-Path $PayloadDir "$Arch\Assets\AppIcon.ico"
 if (-not $CertificateTrustMsiPath) {
   $CertificateTrustMsiPath = Join-Path $DistDir "WeChatBridge-$Version-CertificateTrust.msi"
 }
@@ -68,7 +99,7 @@ wix build (Join-Path $PSScriptRoot 'Bundle.wxs') `
   -d "RuntimePlatform=$Arch" `
   -d "BundleVersion=$Version.0" `
   -d "IconFile=$icon" `
-  -d "LogoFile=$(Join-Path $DistDir "payload\$Arch\Assets\Square150x150Logo.png")" `
+  -d "LogoFile=$(Join-Path $PayloadDir "$Arch\Assets\Square150x150Logo.png")" `
   -d "ThemeFile=$(Join-Path $PSScriptRoot 'InstallerTheme.xml')" `
   -d "LocalizationFile=$(Join-Path $PSScriptRoot 'Installer.zh-CN.wxl')" `
   -d "MsiPath=$msi" `

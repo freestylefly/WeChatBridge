@@ -100,7 +100,7 @@ public partial class CollectionDetailsWindow : Window
             Refresh();
             if (IsVisible) Dispatcher.BeginInvoke(PositionAtCorner, DispatcherPriority.Loaded);
         };
-        SizeChanged += (_, _) => { if (IsVisible && _positioned) KeepOnScreen(); };
+        SizeChanged += (_, _) => { if (IsVisible && _positioned) CollectionPlacement.KeepOnScreen(this); };
         Closed += (_, _) => _model.CollectionsChanged -= Refresh;
     }
 
@@ -189,26 +189,9 @@ public partial class CollectionDetailsWindow : Window
     {
         if (_positioned) return;
         _positioned = true;
-        var area = CollectionPlacement.WorkArea(this, atCursor: true);
-        Width = Math.Min(490, Math.Max(320, area.Width - 24));
-        MaxHeight = area.Height - 24;
-        Left = CollectionPlacement.CursorOnRight(this, area) ? area.Left + 12 : area.Right - ActualWidth - 12;
-        Top = area.Bottom - ActualHeight - 24;
-        KeepOnScreen();
+        CollectionPlacement.PlaceAtCorner(this, 490);
     }
-    private void KeepOnScreen()
-    {
-        var area = CollectionPlacement.WorkArea(this);
-        Left = Math.Clamp(Left, area.Left, Math.Max(area.Left, area.Right - ActualWidth));
-        Top = Math.Clamp(Top, area.Top, Math.Max(area.Top, area.Bottom - ActualHeight));
-    }
-    private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        // The close button shares the drag strip but must retain its normal click.
-        for (var element = e.OriginalSource as DependencyObject; element is not null; element = VisualTreeHelper.GetParent(element))
-            if (element is Button) return;
-        if (e.LeftButton == MouseButtonState.Pressed) DragMove();
-    }
+    private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) => CollectionPlacement.DragFromHeader(this, e);
     private void Close_Click(object sender, RoutedEventArgs e) { CancelName_Click(sender, e); Keyboard.ClearFocus(); Close(); }
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
@@ -227,7 +210,7 @@ public partial class CollectionDetailsWindow : Window
         var area = CollectionPlacement.WorkArea(this);
         BatchScroll.MaxHeight = Math.Min(360, Math.Max(80, area.Height - 340));
         if (!expanded) CancelName_Click(this, new RoutedEventArgs());
-        if (IsVisible) Dispatcher.BeginInvoke(KeepOnScreen, DispatcherPriority.Loaded);
+        if (IsVisible) Dispatcher.BeginInvoke(() => CollectionPlacement.KeepOnScreen(this), DispatcherPriority.Loaded);
     }
 
     private static string StatusName(CollectionStatus status) => status switch

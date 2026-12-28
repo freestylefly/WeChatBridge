@@ -4,8 +4,8 @@
         xmlns:loc="clr-namespace:WeChatBridge.Windows"
         Title="{loc:Loc Key='选择场景'}" Width="300" SizeToContent="Height"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
-        Opacity="0" ShowInTaskbar="False" Topmost="True" ResizeMode="NoResize"
-        WindowStartupLocation="Manual" Loaded="OnLoaded">
+        ShowInTaskbar="False" Topmost="True" ResizeMode="NoResize"
+        WindowStartupLocation="Manual">
     <!-- Same FloatingCapsule chrome as the target picker: Radius.panel=14,
          SurfaceColor, hairline stroke, soft shadow in the margin. -->
     <Border x:Name="Root" Margin="14" Padding="0" CornerRadius="14"
@@ -41,32 +41,8 @@
             <ListBox x:Name="SceneList" Height="200" Margin="6,0,6,2" BorderThickness="0"
                      Background="Transparent" SelectionMode="Single"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     ItemContainerStyle="{StaticResource PickerRow}"
                      SelectionChanged="OnSelectionChanged">
-                <ListBox.ItemContainerStyle>
-                    <Style TargetType="ListBoxItem">
-                        <Setter Property="Padding" Value="0" />
-                        <Setter Property="Template">
-                            <Setter.Value>
-                                <ControlTemplate TargetType="ListBoxItem">
-                                    <Border x:Name="row" CornerRadius="9" Padding="9,0"
-                                            Background="Transparent">
-                                        <ContentPresenter VerticalAlignment="Center" />
-                                    </Border>
-                                    <ControlTemplate.Triggers>
-                                        <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter TargetName="row" Property="Background"
-                                                    Value="{StaticResource HoverColor}" />
-                                        </Trigger>
-                                        <Trigger Property="IsSelected" Value="True">
-                                            <Setter TargetName="row" Property="Background"
-                                                    Value="{StaticResource BrandTintColor}" />
-                                        </Trigger>
-                                    </ControlTemplate.Triggers>
-                                </ControlTemplate>
-                            </Setter.Value>
-                        </Setter>
-                    </Style>
-                </ListBox.ItemContainerStyle>
                 <ListBox.ItemTemplate>
                     <DataTemplate>
                         <Grid Height="40">

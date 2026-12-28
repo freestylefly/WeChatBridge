@@ -63,7 +63,7 @@ Windows：私有 `feat/windows-port`，业务代码提交 `ba464b1219bca2898dad9
 | 偏好 | 双语及系统语言 | 部分 | G08 |
 | 关于 | 版本、项目、官网、反馈 | 已对应 | `AboutPane` |
 | 关于 | 许可证及第三方声明查看页 | 缺失 | G15 |
-| 更新 | 自动检查、手动检查、安装更新 | 尚未对应 | P01：私有阶段发布策略未落地 |
+| 更新 | 自动检查、手动检查、安装更新 | 部分对应 | 已落地 GitHub Releases 检查（`UpdateChecker` + 通用页开关 + 关于页/托盘手动入口，每日节流）；安装更新刻意不做——toast 只链接 release 页，由用户手动下载安装 |
 | 驻留 | 菜单栏 / 托盘、隐藏窗口、退出 | 已有平台对应实现 | `TrayIconService` |
 | 权限 | AX / 屏幕录制授权页 | macOS 专属 | Windows 不需要对应系统授权；OCR 功能缺失另计 G09 |
 | 分发 | macOS Universal / DMG / Homebrew | macOS 专属 | Windows x64 / MSIX / SignPath；安装更新待实测 |
@@ -167,7 +167,7 @@ Windows About 只有版本及三个外链，csproj 也未把 LICENSE / 声明作
 
 ## 发布策略及平台差异
 
-- **P01 软件更新**：Mac 有 Sparkle 的自动/手动检查功能；Windows 有 MSIX/签名构建流程，应用内没有检查更新逻辑，也未建立私有更新源。打包链路不等于自动更新能力。私有阶段可延期发布，但完整功能一致前仍须解决。
+- **P01 软件更新**：Mac 有 Sparkle 的自动/手动检查功能；Windows 侧已于 T13 落地 GitHub Releases 检查（`UpdateChecker` 查 `releases/latest`，每日节流 + 手动入口，新版本经 toast/气球通知链接到 release 页）。与 Sparkle 的差异：Windows 不做应用内下载安装——用户手动获取安装包，与本项目透明分发模型一致。首次真实发版后做一次端到端验证即可关闭本项。
 - **系统入口**：Mac 多扩展与 Windows 单 Hub 是平台适配；Windows 菜单显示名中的 U+2060 保留，不应改为会被微信过滤的连续品牌子串。
 - **系统授权页**：Windows 不需要 macOS AX/屏幕录制授权页。OCR 回退是否实现是另一项功能问题。
 - **驻留与分发**：Dock、菜单栏、DMG、Homebrew 对应 Windows 托盘、任务栏和 MSIX；不是逐项复制 macOS 系统接口。

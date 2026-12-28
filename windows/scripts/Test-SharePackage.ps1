@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param([Parameter(Mandatory = $true)][string]$InstallRoot)
 $ErrorActionPreference = 'Stop'
 $InstallRoot = [IO.Path]::GetFullPath($InstallRoot)
@@ -20,6 +20,10 @@ try {
         if (-not $shareTargets[0].SelectSingleNode("uap:DataFormat[text()='$format']", $namespaces)) {
             throw "Share target is missing DataFormat $format; a single StorageItems-only declaration is filtered out by the Weixin host."
         }
+    }
+    $displayName = $application[0].VisualElements.DisplayName
+    if ($displayName -match '微信|WeChat|Weixin') {
+        throw "VisualElements DisplayName '$displayName' contains a contiguous WeChat/Weixin/微信 substring which Weixin filters out."
     }
     $helper = Join-Path $InstallRoot $application[0].Executable
     $mt = Get-Command mt.exe -ErrorAction SilentlyContinue

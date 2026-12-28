@@ -62,6 +62,18 @@ public sealed class UiSmokeTests
                     {
                         pane.DataContext = model;
                         Render(pane, name, language, previewDirectory);
+                        if (pane is AboutPane about)
+                        {
+                            // 1.1.18 crashed on 关于 → 技术支持: the dialog looked up a brush
+                            // AppTheme.xaml never defined. Build and render it here so a missing
+                            // key or QR asset fails the test instead of the user's app.
+                            var support = about.CreateSupportDialog();
+                            Assert.Equal(L10n.Text("技术支持"), support.Title);
+                            var qr = Descendants<Image>((DependencyObject)support.Content).Single();
+                            Assert.True(((BitmapSource)qr.Source).PixelWidth > 0);
+                            support.Show();
+                            support.Close();
+                        }
                         if (pane is HistoryPane)
                         {
                             var renameButton = Descendants<Button>(pane).Single(b => b.ToolTip?.ToString() == L10n.Text("修改名称"));
@@ -245,6 +257,8 @@ public sealed class UiSmokeTests
                     model.Collections.Ledger.Resume(collectionId);
                     model.Collections.Save();
                 }
+                VerifyCompatUiStates(fixture.Paths, config);
+                VerifyUpdateUiStates(fixture.Paths, config);
                 app.Shutdown();
             }
             catch (Exception error) { failure = error; }
@@ -254,6 +268,265 @@ public sealed class UiSmokeTests
         thread.Start();
         Assert.True(thread.Join(TimeSpan.FromSeconds(30)), "UI render did not complete");
         Assert.Null(failure);
+    }
+
+    private static void VerifyCompatUiStates(InboxPaths paths, string config)
+    {
+        L10n.Language = "zh-Hans";
+        var model = new MainViewModel(paths, Path.Combine(config, "compat-ui"), false);
+        try
+        {
+            var completePayload = new BundledCompatPayload(
+                @"D:\WeChatBridge\compat",
+                @"D:\WeChatBridge\compat\Manage-CompatLayer.ps1",
+                @"D:\WeChatBridge\compat\Install-CompatLayer.ps1",
+                @"D:\WeChatBridge\compat\Uninstall-CompatLayer.ps1",
+                [],
+                IsComplete: true);
+            var missingPayload = new BundledCompatPayload(
+                @"D:\WeChatBridge\compat",
+                null,
+                null,
+                null,
+                ["TransferTargetShim.dll"],
+                IsComplete: false);
+
+            // 1. OnboardingWindow: NeedsCompatX64 with bundled payload -> offline install button, NO docs button
+            var needsStore = new OnboardingStateStore(Path.Combine(config, "compat-needs-x64"));
+            var actionCalled = false;
+            var needsCompat = CompatLayerStatus.Evaluate(22631, 6199, System.Runtime.InteropServices.Architecture.X64, false, unchecked((int)0x80040154), null);
+            var currentCompat = needsCompat;
+            var wNeeds = new OnboardingWindow(
+                model,
+                needsStore,
+                () => Task.FromResult(true),
+                () => currentCompat,
+                () => completePayload,
+                action =>
+                {
+                    actionCalled = action == CompatLayerAction.Install;
+                    currentCompat = CompatLayerStatus.Evaluate(22631, 6199, System.Runtime.InteropServices.Architecture.X64, false, 0, CompatLayerStatus.InstallDir);
+                    return Task.FromResult(new CompatActionResult(CompatActionOutcome.Succeeded, 0, "兼容层已安装完成；请彻底退出后重启微信即可看到入口。"));
+                });
+            wNeeds.Show();
+            WaitFor(() => ((Button)wNeeds.FindName("CompatActionButton")).Visibility == Visibility.Visible);
+            Assert.Equal(Visibility.Collapsed, ((Button)wNeeds.FindName("CompatDocsButton")).Visibility);
+            Assert.Equal(Visibility.Collapsed, ((Button)wNeeds.FindName("CompatUninstallButton")).Visibility);
+            ((Button)wNeeds.FindName("CompatActionButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            WaitFor(() => actionCalled && ((Button)wNeeds.FindName("CompatActionButton")).Visibility == Visibility.Collapsed);
+            Assert.Contains("已自动内置安装兼容层并生效", ((TextBlock)wNeeds.FindName("RegistrationDetail")).Text);
+            wNeeds.Close();
+
+            // 2. OnboardingWindow: NeedsCompatX64 with missing payload -> falls back to docs button
+            var fallbackStore = new OnboardingStateStore(Path.Combine(config, "compat-fallback"));
+            var wFallback = new OnboardingWindow(
+                model,
+                fallbackStore,
+                () => Task.FromResult(true),
+                () => needsCompat,
+                () => missingPayload);
+            wFallback.Show();
+            WaitFor(() => ((Button)wFallback.FindName("CompatDocsButton")).Visibility == Visibility.Visible);
+            Assert.Equal(Visibility.Collapsed, ((Button)wFallback.FindName("CompatActionButton")).Visibility);
+            wFallback.Close();
+
+            // 3. OnboardingWindow: CompatBroken with bundled payload -> repair + uninstall, NO docs
+            var brokenStore = new OnboardingStateStore(Path.Combine(config, "compat-broken"));
+            var brokenCompat = CompatLayerStatus.Evaluate(19045, 5000, System.Runtime.InteropServices.Architecture.X64, false, unchecked((int)0x8007007E), CompatLayerStatus.InstallDir);
+            var wBroken = new OnboardingWindow(
+                model,
+                brokenStore,
+                () => Task.FromResult(true),
+                () => brokenCompat,
+                () => completePayload);
+            wBroken.Show();
+            WaitFor(() => ((Button)wBroken.FindName("CompatActionButton")).Visibility == Visibility.Visible
+                && ((Button)wBroken.FindName("CompatUninstallButton")).Visibility == Visibility.Visible);
+            Assert.Equal(Visibility.Collapsed, ((Button)wBroken.FindName("CompatDocsButton")).Visibility);
+            wBroken.Close();
+
+            // 3b. OnboardingWindow: Win10 + Huorong blocked IFEO -> must NOT claim ready; repair + named blocker
+            var hooksStore = new OnboardingStateStore(Path.Combine(config, "compat-hooks-missing"));
+            var hooksCompat = CompatLayerStatus.Evaluate(19045, 5487, System.Runtime.InteropServices.Architecture.X64, false, 0, CompatLayerStatus.InstallDir,
+                x64LaunchHooksHealthy: false, securitySoftware: ["火绒"]);
+            var wHooks = new OnboardingWindow(
+                model,
+                hooksStore,
+                () => Task.FromResult(true),
+                () => hooksCompat,
+                () => completePayload);
+            wHooks.Show();
+            WaitFor(() => ((Button)wHooks.FindName("CompatActionButton")).Visibility == Visibility.Visible);
+            var hooksTitle = ((TextBlock)wHooks.FindName("RegistrationTitle")).Text;
+            var hooksDetail = ((TextBlock)wHooks.FindName("RegistrationDetail")).Text;
+            Assert.DoesNotContain("已就绪", hooksTitle);
+            Assert.Contains("没有装完整", hooksTitle);
+            Assert.Contains("「火绒」", hooksDetail);
+            Assert.Equal("!", ((TextBlock)wHooks.FindName("RegistrationMark")).Text);
+            wHooks.Close();
+
+            // 4. OnboardingWindow: CompatLeftover -> one-click cleanup button
+            var leftoverStore = new OnboardingStateStore(Path.Combine(config, "compat-leftover"));
+            var leftoverCompat = CompatLayerStatus.Evaluate(26200, 9974, System.Runtime.InteropServices.Architecture.X64, true, 0, @"C:\TTShim\WeiLaunch.exe");
+            var wLeftover = new OnboardingWindow(
+                model,
+                leftoverStore,
+                () => Task.FromResult(true),
+                () => leftoverCompat,
+                () => completePayload);
+            wLeftover.Show();
+            WaitFor(() => ((Button)wLeftover.FindName("CompatActionButton")).Visibility == Visibility.Visible);
+            Assert.Contains("残留", ((TextBlock)wLeftover.FindName("RegistrationTitle")).Text);
+            Assert.Equal(Visibility.Collapsed, ((Button)wLeftover.FindName("CompatDocsButton")).Visibility);
+            wLeftover.Close();
+
+            // 5. OnboardingWindow: UnsupportedArm64Pre26100 -> NO install button, NO docs button
+            var armPreStore = new OnboardingStateStore(Path.Combine(config, "compat-arm64-pre"));
+            var armPreCompat = CompatLayerStatus.Evaluate(22631, 6199, System.Runtime.InteropServices.Architecture.Arm64, false, unchecked((int)0x80040154), null);
+            var wArmPre = new OnboardingWindow(
+                model,
+                armPreStore,
+                () => Task.FromResult(true),
+                () => armPreCompat,
+                () => completePayload);
+            wArmPre.Show();
+            WaitFor(() => ((TextBlock)wArmPre.FindName("RegistrationDetail")).Text.Contains("系统共享"));
+            Assert.Equal(Visibility.Collapsed, ((Button)wArmPre.FindName("CompatActionButton")).Visibility);
+            Assert.Equal(Visibility.Collapsed, ((Button)wArmPre.FindName("CompatUninstallButton")).Visibility);
+            Assert.Equal(Visibility.Collapsed, ((Button)wArmPre.FindName("CompatDocsButton")).Visibility);
+            wArmPre.Close();
+
+            // 6. GeneralPane: verify button visibility across states
+            var pane = new GeneralPane { DataContext = model };
+            static ShareHealthReport MakeReport(CompatLayerAssessment compat) => new(
+                PackageRegistered: true, PackageFullName: "pkg", ExternalLocation: @"D:\Apps\WeChatBridge",
+                ExternalAssetsOk: true, CertificateChecked: true, CertificateTrusted: true,
+                Compat: compat, WeChatRunning: false, WeChatNeedsRestart: false, WeChatElevationMismatch: false,
+                CanAttemptRepair: false, RepairScriptPath: null, MsixPath: null);
+
+            pane.ApplyHealthReport(MakeReport(CompatLayerStatus.Evaluate(26200, 9974, System.Runtime.InteropServices.Architecture.X64, true, 0, null)), completePayload, canCleanup: true);
+            Assert.Equal(Visibility.Collapsed, ((WrapPanel)pane.FindName("ShareActionBar")).Visibility);
+
+            pane.ApplyHealthReport(MakeReport(needsCompat), completePayload, canCleanup: true);
+            Assert.Equal(Visibility.Visible, ((WrapPanel)pane.FindName("ShareActionBar")).Visibility);
+            Assert.Equal(Visibility.Visible, ((Button)pane.FindName("ShareCompatActionButton")).Visibility);
+            Assert.Equal(Visibility.Collapsed, ((Button)pane.FindName("ShareCompatDocsButton")).Visibility);
+
+            pane.ApplyHealthReport(MakeReport(needsCompat), missingPayload, canCleanup: false);
+            Assert.Equal(Visibility.Collapsed, ((Button)pane.FindName("ShareCompatActionButton")).Visibility);
+            Assert.Equal(Visibility.Visible, ((Button)pane.FindName("ShareCompatDocsButton")).Visibility);
+
+            pane.ApplyHealthReport(MakeReport(brokenCompat), completePayload, canCleanup: true);
+            Assert.Equal(Visibility.Visible, ((Button)pane.FindName("ShareCompatActionButton")).Visibility);
+            Assert.Equal(Visibility.Visible, ((Button)pane.FindName("ShareCompatUninstallButton")).Visibility);
+
+            pane.ApplyHealthReport(MakeReport(leftoverCompat), completePayload, canCleanup: true);
+            Assert.Equal(Visibility.Visible, ((Button)pane.FindName("ShareCompatActionButton")).Visibility);
+            Assert.Equal(Visibility.Collapsed, ((Button)pane.FindName("ShareCompatUninstallButton")).Visibility);
+
+            pane.ApplyHealthReport(MakeReport(armPreCompat), completePayload, canCleanup: true);
+            Assert.Equal(Visibility.Collapsed, ((WrapPanel)pane.FindName("ShareActionBar")).Visibility);
+        }
+        finally
+        {
+            model.DisposeServices();
+        }
+    }
+
+    private static void VerifyUpdateUiStates(InboxPaths paths, string config)
+    {
+        L10n.Language = "zh-Hans";
+        var configDir = Path.Combine(config, "update-ui");
+        const string sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        var mode = "direct";
+        var backend = new AppUpdateBackend
+        {
+            CheckAsync = (_, current, _, _) =>
+            {
+                if (mode == "direct")
+                {
+                    var manifest = new Core.Updates.UpdateManifest
+                    {
+                        SchemaVersion = Core.Updates.UpdateManifest.CurrentSchemaVersion,
+                        Version = "1.5.0",
+                        Tag = "v1.5.0",
+                        Notes = "新增自动更新支持",
+                        Installer = new Core.Updates.UpdateInstallerAsset
+                        {
+                            FileName = "WeChatBridge-Setup-1.5.0.exe",
+                            Size = 1024 * 1024,
+                            Sha256 = sha,
+                            Urls = ["https://cnb.cool/xiangming-ai/WeChatBridge/-/releases/download/v1.5.0/WeChatBridge-Setup-1.5.0.exe"],
+                        },
+                    };
+                    return Task.FromResult(new Core.Updates.UpdateCheckResult
+                    {
+                        Status = Core.Updates.UpdateCheckStatus.UpdateAvailable,
+                        Source = Core.Updates.UpdateSourceKind.Cnb,
+                        CurrentVersion = current,
+                        AvailableVersion = new Core.Updates.UpdateVersion(1, 5, 0),
+                        Manifest = manifest,
+                        ReleaseNotes = manifest.Notes,
+                        CanDirectInstall = true,
+                    });
+                }
+                return Task.FromResult(new Core.Updates.UpdateCheckResult
+                {
+                    Status = Core.Updates.UpdateCheckStatus.UpdateAvailable,
+                    Source = Core.Updates.UpdateSourceKind.Lanzou,
+                    CurrentVersion = current,
+                    AvailableVersion = new Core.Updates.UpdateVersion(1, 5, 1),
+                    DownloadPageUrl = Core.Updates.UpdateSourceConfig.DefaultLanzouShareUrl,
+                    LanzouPassword = Core.Updates.UpdateSourceConfig.DefaultLanzouPassword,
+                    CanDirectInstall = false,
+                });
+            },
+            DownloadAsync = (_, _, _) => Task.FromResult(new Core.Updates.UpdateDownloadResult { Succeeded = false }),
+            VerifyAndLaunchHandoff = (_, _) => new Core.Updates.UpdateHandoffResult(false, null, null),
+            OpenUrl = _ => { },
+            ShutdownApp = () => { },
+            UtcNow = () => DateTimeOffset.UtcNow,
+            CurrentVersion = () => new Core.Updates.UpdateVersion(1, 1, 17),
+            CurrentOsBuild = () => 26100,
+        };
+
+        var model = new MainViewModel(paths, configDir, manageLogin: false, updateBackend: backend);
+        try
+        {
+            var about = new AboutPane { DataContext = model };
+            Render(about, "about-initial", "zh-Hans", null);
+            Assert.Equal("未检查", ((TextBlock)about.FindName("UpdateStatusText")).Text);
+            Assert.Equal(Visibility.Collapsed, ((Button)about.FindName("InstallUpdateButton")).Visibility);
+            Assert.Equal(Visibility.Collapsed, ((Button)about.FindName("OpenDownloadPageButton")).Visibility);
+
+            model.CheckForUpdatesAsync(manual: true).GetAwaiter().GetResult();
+            Render(about, "about-cnb", "zh-Hans", null);
+            Assert.Equal("发现新版本 v1.5.0", ((TextBlock)about.FindName("UpdateStatusText")).Text);
+            Assert.Null(about.FindName("UpdateSourceText"));
+            Assert.Equal(Visibility.Visible, ((Button)about.FindName("InstallUpdateButton")).Visibility);
+            Assert.Equal(Visibility.Collapsed, ((Button)about.FindName("OpenDownloadPageButton")).Visibility);
+            Assert.Equal(Visibility.Visible, ((Border)about.FindName("UpdateReleaseNotesPanel")).Visibility);
+
+            mode = "lanzou";
+            model.CheckForUpdatesAsync(manual: true).GetAwaiter().GetResult();
+            Render(about, "about-lanzou", "zh-Hans", null);
+            Assert.Equal("发现新版本 v1.5.1", ((TextBlock)about.FindName("UpdateStatusText")).Text);
+            Assert.Null(about.FindName("UpdateSourceText"));
+            Assert.Equal(Visibility.Collapsed, ((Button)about.FindName("InstallUpdateButton")).Visibility);
+            Assert.Equal(Visibility.Visible, ((Button)about.FindName("OpenDownloadPageButton")).Visibility);
+
+            var general = new GeneralPane { DataContext = model };
+            Render(general, "general-update-toggle", "zh-Hans", null);
+            var toggle = (CheckBox)general.FindName("AutoUpdateCheckToggle");
+            Assert.True(toggle.IsChecked);
+            toggle.IsChecked = false;
+            Assert.False(model.AutoUpdateCheckEnabled);
+            Assert.False(new AppSettingsStore(configDir).Load().AutoCheckUpdates);
+        }
+        finally
+        {
+            model.DisposeServices();
+        }
     }
 
     private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject

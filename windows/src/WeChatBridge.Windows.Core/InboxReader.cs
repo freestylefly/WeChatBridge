@@ -43,15 +43,20 @@ public sealed record ShareFailure(DateTimeOffset At, ShareAction Action, string 
         {
             var directory = Path.Combine(paths.Root, "Failures");
             Directory.CreateDirectory(directory);
-            File.WriteAllText(
-                Path.Combine(directory, $"{Guid.NewGuid():D}.json"),
-                JsonSerializer.Serialize(failure, BatchManifest.JsonOptions));
+            var target = Path.Combine(directory, $"{Guid.NewGuid():D}.json");
+            var temp = target + ".tmp";
+            File.WriteAllText(temp, JsonSerializer.Serialize(failure, BatchManifest.JsonOptions));
+            File.Move(temp, target, overwrite: true);
         }
-        catch
+        catch (Exception error)
         {
+            InboxLogger.Write(paths, "写入分享失败报告异常", error);
         }
     }
 }
+
+/// <summary>Lightweight snapshot of pending work in Inbox so the host can recover from missed OS events.</summary>
+public sealed record InboxPendingSnapshot(bool HasUnprocessedReady, bool HasFailures, string Fingerprint);
 
 /// <summary>What consuming a batch's intent.json found.</summary>
 public sealed record ConsumedIntent(ConsumedIntentKind Kind, BatchIntent? Intent)
@@ -131,13 +136,13 @@ public sealed class InboxReader
             ?? ShareActions.FromRawValue(manifest.Action)
             ?? ShareAction.Clipboard;
         var items = manifest.Items
-            .Select(item => (item, path: Path.Combine(directory, item.RelativePath.Replace('/', Path.DirectorySeparatorChar))))
-            .Where(x => File.Exists(x.path))
+            .Select(item => (item, path: TryResolveItemPath(directory, item.RelativePath)))
+            .Where(x => x.path is not null && File.Exists(x.path))
             .Select(x => new ReadyItem(
                 x.item.Id,
                 manifest.BatchId,
                 x.item.DisplayName,
-                x.path,
+                x.path!,
                 x.item.ByteCount,
                 x.item.ContentType,
                 manifest.CreatedAt,
@@ -160,8 +165,74 @@ public sealed class InboxReader
             firstSeen && initializing);
     }
 
+    /// <summary>
+    /// Fast, read-only directory scan used as a fallback behind EventWaitHandle.
+    /// Detects newly committed Ready batches (missing state.json or carrying an unconsumed intent.json)
+    /// and unread Failures/*.json reports even across UIPI/elevated privilege boundaries.
+    /// </summary>
+    public InboxPendingSnapshot CapturePendingSnapshot()
+    {
+        var readyEntries = new List<string>();
+        var hasUnprocessedReady = false;
+        if (Directory.Exists(_paths.Ready))
+        {
+            try
+            {
+                foreach (var dir in Directory.EnumerateDirectories(_paths.Ready))
+                {
+                    var name = Path.GetFileName(dir);
+                    var hasManifest = File.Exists(Path.Combine(dir, "manifest.json"));
+                    var hasState = File.Exists(Path.Combine(dir, BatchState.FileName));
+                    var hasIntent = File.Exists(Path.Combine(dir, BatchIntent.FileName));
+                    if (hasManifest && (!hasState || hasIntent))
+                        hasUnprocessedReady = true;
+                    readyEntries.Add($"{name}:{(hasManifest ? 1 : 0)}{(hasState ? 1 : 0)}{(hasIntent ? 1 : 0)}");
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        var failureEntries = new List<string>();
+        var failuresDir = Path.Combine(_paths.Root, "Failures");
+        if (Directory.Exists(failuresDir))
+        {
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(failuresDir, "*.json"))
+                    failureEntries.Add(Path.GetFileName(file));
+            }
+            catch
+            {
+            }
+        }
+
+        readyEntries.Sort(StringComparer.OrdinalIgnoreCase);
+        failureEntries.Sort(StringComparer.OrdinalIgnoreCase);
+        var fingerprint = string.Join('|', readyEntries) + "#" + string.Join('|', failureEntries);
+        return new InboxPendingSnapshot(hasUnprocessedReady, failureEntries.Count > 0, fingerprint);
+    }
+
     /// <summary>Bytes of payload on disk — what settings reports as 占用.</summary>
     public long TotalByteCount() => Batches(initializing: false).Sum(b => b.ByteCount);
+
+    /// <summary>
+    /// Resolves a manifest <c>relativePath</c> inside its batch directory — or
+    /// returns null when it escapes. manifest.json sits in a same-user-writable
+    /// directory (the compat shim writes the same protocol from inside the WeChat
+    /// process), so a <c>..\..\</c> or absolute path would otherwise let a forged
+    /// manifest turn any reachable file into a "shared item" the app will copy,
+    /// deliver, or send to the Recycle Bin from the history UI.
+    /// </summary>
+    public static string? TryResolveItemPath(string batchDirectory, string relativePath)
+    {
+        var root = Path.GetFullPath(batchDirectory).TrimEnd(
+            Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var full = Path.GetFullPath(Path.Combine(
+            batchDirectory, relativePath.Replace('/', Path.DirectorySeparatorChar)));
+        return full.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? full : null;
+    }
 
     public void RecordOutcome(BatchOutcome outcome, Guid batchId, string? targetName = null) =>
         MutateState(batchId, s => s.WithOutcome(outcome, targetName));
@@ -217,42 +288,35 @@ public sealed class InboxReader
             Discard(batch.Id);
     }
 
-    /// <summary>Ages out finished history. A non-positive window means keep forever.</summary>
+    /// <summary>
+    /// Ages out finished history — and debris no ReadyBatch can be built from
+    /// (crash-truncated manifests, batches whose files were deleted by hand) —
+    /// in one pass over Ready. A manifest with a newer schema is left alone.
+    /// A non-positive window means keep forever.
+    /// </summary>
     public int PruneHistory(TimeSpan olderThan, DateTimeOffset? now = null, IReadOnlySet<Guid>? protectedBatchIDs = null)
     {
-        if (olderThan <= TimeSpan.Zero)
+        if (olderThan <= TimeSpan.Zero || !Directory.Exists(_paths.Ready))
             return 0;
         var reference = now ?? DateTimeOffset.UtcNow;
         var removed = 0;
-        foreach (var batch in Batches(initializing: false))
+        foreach (var directory in Directory.EnumerateDirectories(_paths.Ready).ToList())
         {
-            if (protectedBatchIDs?.Contains(batch.Id) == true || reference - batch.CreatedAt <= olderThan)
+            if (Batch(directory, initializing: false) is { } batch)
+            {
+                if (protectedBatchIDs?.Contains(batch.Id) == true || reference - batch.CreatedAt <= olderThan)
+                    continue;
+                try { Discard(batch.Id); removed++; } catch { }
                 continue;
-            try { Discard(batch.Id); removed++; } catch { }
-        }
-        return removed + PruneUnreadable(olderThan, reference, protectedBatchIDs);
-    }
-
-    /// <summary>
-    /// Debris no ReadyBatch can be built from — crash-truncated manifests or batches
-    /// whose files were deleted by hand. A manifest with a newer schema is left alone.
-    /// </summary>
-    private int PruneUnreadable(TimeSpan olderThan, DateTimeOffset now, IReadOnlySet<Guid>? protectedBatchIDs)
-    {
-        if (!Directory.Exists(_paths.Ready))
-            return 0;
-        var removed = 0;
-        foreach (var directory in Directory.EnumerateDirectories(_paths.Ready))
-        {
-            if ((Guid.TryParse(Path.GetFileName(directory), out var protectedId) && protectedBatchIDs?.Contains(protectedId) == true)
-                || Batch(directory, initializing: false) is not null)
+            }
+            if (Guid.TryParse(Path.GetFileName(directory), out var protectedId) && protectedBatchIDs?.Contains(protectedId) == true)
                 continue;
             var manifest = ManifestAt(directory, allowNewerSchema: true);
             if (manifest is { SchemaVersion: > BatchManifest.CurrentSchemaVersion })
                 continue;
             var created = manifest?.CreatedAt
                 ?? new DateTimeOffset(File.GetCreationTimeUtc(directory), TimeSpan.Zero);
-            if (now - created <= olderThan)
+            if (reference - created <= olderThan)
                 continue;
             try { TrashOrRemove(directory); removed++; } catch { }
         }

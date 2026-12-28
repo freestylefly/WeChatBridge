@@ -1,0 +1,75 @@
+// Re-declaration of the Windows 11 26100.7015+ TransferTarget API surface.
+// IIDs and member order mirror C:\Windows\System32\WinMetadata\Windows.ApplicationModel.winmd
+// (UniversalApiContract v19) so that binaries compiled against the real SDK bind to this shim.
+
+namespace Windows.ApplicationModel.DataTransfer
+{
+    runtimeclass TransferTargetWatcher;
+    runtimeclass TransferTargetDiscoveryOptions;
+
+    [contract(Windows.Foundation.UniversalApiContract, 1)]
+    [interface_name("Windows.ApplicationModel.DataTransfer.ITransferTarget", 897e04e5-60c2-5eae-909f-e6257e32c644)]
+    [static_name("Windows.ApplicationModel.DataTransfer.ITransferTargetStatics", 815b8804-e7f1-5f37-b52f-be1ceba9a59e)]
+    [threading(both)]
+    [marshaling_behavior(agile)]
+    runtimeclass TransferTarget
+    {
+        String Id { get; };
+        String Label { get; };
+        Windows.Storage.Streams.IRandomAccessStreamReference DisplayIcon { get; };
+        Boolean IsEnabled { get; };
+
+        static TransferTargetWatcher CreateWatcher(TransferTargetDiscoveryOptions options);
+    }
+
+    [contract(Windows.Foundation.UniversalApiContract, 1)]
+    [interface_name("Windows.ApplicationModel.DataTransfer.ITransferTargetChangedEventArgs", d513d198-4174-53cf-a06e-4cd263d0dfef)]
+    [marshaling_behavior(agile)]
+    runtimeclass TransferTargetChangedEventArgs
+    {
+        TransferTarget Target { get; };
+    }
+
+    [contract(Windows.Foundation.UniversalApiContract, 1)]
+    [interface_name("Windows.ApplicationModel.DataTransfer.ITransferTargetDiscoveryOptions", 712fe3b5-644f-5f6b-97b6-3a3400999ed7)]
+    [constructor_name("Windows.ApplicationModel.DataTransfer.ITransferTargetDiscoveryOptionsFactory", ec4b7ffc-cbc6-5e12-8e9b-d5e892f2c6f8)]
+    [threading(both)]
+    [marshaling_behavior(agile)]
+    runtimeclass TransferTargetDiscoveryOptions
+    {
+        TransferTargetDiscoveryOptions(DataPackageView dataPackage);
+
+        DataPackageView DataPackage { get; };
+        Int32 MaxAppTargets;
+        String[] AllowedTargetAppIds;
+    }
+
+    [contract(Windows.Foundation.UniversalApiContract, 1)]
+    [interface_name("Windows.ApplicationModel.DataTransfer.ITransferTargetInvokeResult", 15f220a6-cffe-56f5-b403-ed44e9c3ad38)]
+    [marshaling_behavior(agile)]
+    runtimeclass TransferTargetInvokeResult
+    {
+        Boolean Succeeded { get; };
+        HRESULT ExtendedError { get; };
+    }
+
+    [contract(Windows.Foundation.UniversalApiContract, 1)]
+    [interface_name("Windows.ApplicationModel.DataTransfer.ITransferTargetWatcher", 2f85ca29-0100-5d09-907c-fe554d2fcd1a)]
+    [static_name("Windows.ApplicationModel.DataTransfer.ITransferTargetWatcherStatics", a24b3528-db4e-5bdd-9d30-dcb192c701f5)]
+    [threading(both)]
+    [marshaling_behavior(agile)]
+    runtimeclass TransferTargetWatcher
+    {
+        void Start();
+        void Stop();
+        Windows.Foundation.IAsyncOperationWithProgress<TransferTargetInvokeResult, Double> TransferToAsync(TransferTarget target, Windows.UI.WindowId parentWindowHandle);
+
+        event Windows.Foundation.TypedEventHandler<TransferTargetWatcher, TransferTargetChangedEventArgs> Added;
+        event Windows.Foundation.TypedEventHandler<TransferTargetWatcher, TransferTargetChangedEventArgs> Removed;
+        event Windows.Foundation.TypedEventHandler<TransferTargetWatcher, TransferTargetChangedEventArgs> Updated;
+        event Windows.Foundation.TypedEventHandler<TransferTargetWatcher, Object> EnumerationCompleted;
+        event Windows.Foundation.TypedEventHandler<TransferTargetWatcher, Object> Stopped;
+
+        static Boolean IsSupported(DataPackageView dataPackage);
+    }
+}

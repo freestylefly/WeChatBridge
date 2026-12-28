@@ -54,6 +54,29 @@ public sealed class AppSettings
     /// </summary>
     public bool LaunchAtLogin { get; set; } = true;
 
+    /// <summary>
+    /// 不再提醒 for the compat-layer cleanup prompt — see
+    /// <see cref="Services.CompatLayerStatus"/>. The prompt only exists on
+    /// ≥26100 machines where the leftover shims shadow the real OS API.
+    /// </summary>
+    public bool CompatLayerCleanupDismissed { get; set; }
+
+    /// <summary>
+    /// The daily background update probe (audit T13). Manual checks in 关于…
+    /// stay available either way — this only gates the automatic one.
+    /// </summary>
+    public bool AutoCheckUpdates { get; set; } = true;
+
+    /// <summary>When the automatic probe last ran; throttles it to once a day.</summary>
+    public DateTimeOffset? LastUpdateCheckUtc { get; set; }
+
+    /// <summary>
+    /// Optional custom Tencent CNB repository slug (<c>owner/repo</c>) for
+    /// update checks. When null or empty, defaults to
+    /// <see cref="Core.Updates.UpdateSourceConfig.DefaultCnbRepo"/>.
+    /// </summary>
+    public string? UpdateCnbRepo { get; set; }
+
     public bool IsEntryEnabled(ShareAction action) =>
         !DisabledEntries.Contains(action.RawValue());
 

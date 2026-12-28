@@ -150,7 +150,7 @@ public static class WindowsClipboard
             {
                 opened = Win32.OpenClipboard(0);
                 if (!opened)
-                    Thread.Sleep(50);
+                    Thread.Sleep(15);
             }
             if (!opened)
                 return;

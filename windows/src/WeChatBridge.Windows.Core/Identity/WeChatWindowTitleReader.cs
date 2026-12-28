@@ -19,6 +19,41 @@ public sealed class WeChatTitleReaderException(WeChatTitleReaderErrorKind kind, 
 }
 
 /// <summary>
+/// The running WeChat processes, looked up by name (never a scan of every
+/// process on the machine). Shared by the window-title, UIA and OCR readers.
+/// </summary>
+public static class WeChatProcesses
+{
+    /// <summary>Weixin.exe is WeChat 4.x; WeChat.exe is the 3.x line.</summary>
+    private static readonly string[] Names = ["weixin", "wechat"];
+
+    public static HashSet<int> Ids() => Collect(p => p.Id).ToHashSet();
+
+    /// <summary>Main-window handles in name order (Weixin first); processes without one are skipped.</summary>
+    public static List<nint> MainWindows() => Collect(p => p.MainWindowHandle).Where(h => h != 0).ToList();
+
+    private static List<T> Collect<T>(Func<Process, T> select)
+    {
+        var values = new List<T>();
+        foreach (var name in Names)
+        {
+            Process[] processes;
+            try { processes = Process.GetProcessesByName(name); }
+            catch { continue; }
+            foreach (var process in processes)
+            {
+                using (process)
+                {
+                    try { values.Add(select(process)); }
+                    catch { /* exited mid-read */ }
+                }
+            }
+        }
+        return values;
+    }
+}
+
+/// <summary>
 /// Windows port of <c>WeChatTitleReader</c>: reads the chat name from WeChat's
 /// top-level window titles with <c>GetWindowText</c>, without capturing any
 /// pixels. The privacy boundary is identical to the macOS Accessibility path:
@@ -31,9 +66,6 @@ public sealed class WeChatTitleReaderException(WeChatTitleReaderErrorKind kind, 
 /// </summary>
 public sealed class WeChatWindowTitleReader
 {
-    /// <summary>Weixin.exe is WeChat 4.x; WeChat.exe is the 3.x line.</summary>
-    private static readonly string[] WeChatProcessNames = ["weixin", "wechat"];
-
     /// <summary>What WeChat calls its own windows; never a chat name.</summary>
     private static readonly HashSet<string> AppNames =
         new(StringComparer.OrdinalIgnoreCase) { "微信", "Weixin", "WeChat" };
@@ -85,15 +117,7 @@ public sealed class WeChatWindowTitleReader
     /// </summary>
     public static IReadOnlyList<string> ReadWeChatWindowTitles()
     {
-        var pids = new HashSet<int>();
-        foreach (var process in Process.GetProcesses())
-        {
-            using (process)
-            {
-                if (WeChatProcessNames.Contains(process.ProcessName, StringComparer.OrdinalIgnoreCase))
-                    pids.Add(process.Id);
-            }
-        }
+        var pids = WeChatProcesses.Ids();
         if (pids.Count == 0)
             return [];
 

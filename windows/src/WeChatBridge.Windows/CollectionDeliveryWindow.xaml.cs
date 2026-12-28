@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -49,16 +50,10 @@ public partial class CollectionDeliveryWindow : Window
     {
         _model = model;
         _id = id;
-        Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("pack://application:,,,/WeChatBridge.Windows;component/Themes/AppTheme.xaml") });
         InitializeComponent();
         MaxHeight = SystemParameters.WorkArea.Height - 30;
         RefreshSummary();
-        var targets = model.Destinations().Append(new ForwardDestination { Action = ShareAction.Clipboard })
-            .Where(d => model.IsEntryEnabled(d.Action) && model.IsDestinationInstalled(d.Action, d.Target))
-            .Select(d => new TargetOption(d.Action, d.Target)).ToList();
-        Targets.ItemsSource = targets;
-        Targets.SelectedItem = targets.FirstOrDefault(t => t.Key == model.LastCollectionTarget);
-        Target_Changed(this, new SelectionChangedEventArgs(SelectorEvent(), Array.Empty<object>(), Array.Empty<object>()));
+        ListDestinations();
         model.CollectionsChanged += RefreshSummary;
         Closed += (_, _) => { model.CollectionsChanged -= RefreshSummary; FolderWindow?.Close(); _completion.TrySetResult(null); };
         Loaded += (_, _) =>
@@ -68,6 +63,44 @@ public partial class CollectionDeliveryWindow : Window
             DeliveryScroll.MaxHeight = Math.Max(120, Math.Min(470, area.Height - 250));
             RefreshSummary();
         };
+    }
+
+    /// <summary>
+    /// Copy and save-to-folder rows are listed at once. An app row needs an
+    /// installed check — process scan, PATH, App Paths, AppsFolder — which runs
+    /// on the thread pool; each row appears in menu order as its answer lands.
+    /// </summary>
+    private void ListDestinations()
+    {
+        var destinations = _model.Destinations().Append(new ForwardDestination { Action = ShareAction.Clipboard })
+            .Where(d => _model.IsEntryEnabled(d.Action)).ToList();
+        var listed = new bool[destinations.Count];
+        var options = new ObservableCollection<TargetOption>();
+        Targets.ItemsSource = options;
+        for (var index = 0; index < destinations.Count; index++)
+        {
+            if (destinations[index].Action is ShareAction.Clipboard or ShareAction.Folder)
+                Reveal(index);
+            else
+                _ = RevealIfInstalled(index);
+        }
+        Target_Changed(this, new SelectionChangedEventArgs(SelectorEvent(), Array.Empty<object>(), Array.Empty<object>()));
+
+        async Task RevealIfInstalled(int index)
+        {
+            var destination = destinations[index];
+            if (await Task.Run(() => _model.IsDestinationInstalled(destination.Action, destination.Target)))
+                Reveal(index);
+        }
+
+        void Reveal(int index)
+        {
+            listed[index] = true;
+            var option = new TargetOption(destinations[index].Action, destinations[index].Target);
+            options.Insert(listed.Take(index).Count(shown => shown), option);
+            if (Targets.SelectedItem is null && option.Key == _model.LastCollectionTarget)
+                Targets.SelectedItem = option;
+        }
     }
 
     private async void RefreshSummary()
@@ -81,6 +114,9 @@ public partial class CollectionDeliveryWindow : Window
         var batches = _batches;
         Summary.Text = L10n.Format($"{batches.Count} 批 · {ByteText.Format(batches.Sum(b => b.ByteCount))}");
         UpdateConfirm();
+        // Loaded refreshes again; a transcript read started before then would be discarded unseen.
+        if (!IsLoaded)
+            return;
         try
         {
             var metadata = await Task.Run(() => batches.Select(b => CollectionBatchMetadata.Read(b.Items.Select(i => i.FullPath))).ToList());
@@ -139,12 +175,7 @@ public partial class CollectionDeliveryWindow : Window
         };
     }
     private void Cancel_Click(object sender, RoutedEventArgs e) => Close();
-    private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        for (var element = e.OriginalSource as DependencyObject; element is not null; element = System.Windows.Media.VisualTreeHelper.GetParent(element))
-            if (element is Button) return;
-        if (e.LeftButton == MouseButtonState.Pressed) DragMove();
-    }
+    private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) => CollectionPlacement.DragFromHeader(this, e);
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Escape) { Close(); e.Handled = true; }
