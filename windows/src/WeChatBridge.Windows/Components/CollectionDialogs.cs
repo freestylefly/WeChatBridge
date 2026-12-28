@@ -14,6 +14,10 @@ public class CollectionDialogWindow : Window
         Title = title; Width = 460; MinWidth = 320; SizeToContent = SizeToContent.Height;
         WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent;
         ShowInTaskbar = false; ResizeMode = ResizeMode.NoResize; WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        UseLayoutRounding = true; SnapsToDevicePixels = true;
+        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+        TextOptions.SetTextRenderingMode(this, TextRenderingMode.ClearType);
+        RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);
         // The palette comes from the app's resources, as for the collection windows that own these dialogs.
         Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("pack://application:,,,/WeChatBridge.Windows;component/Components/CollectionComponents.xaml") });
         SetResourceReference(ForegroundProperty, "InkColor");
@@ -22,9 +26,19 @@ public class CollectionDialogWindow : Window
     }
     protected void SetBody(UIElement body)
     {
-        var card = new CollectionCard { Content = body, Margin = new Thickness(14), Padding = new Thickness(22), CornerRadius = new CornerRadius(22) };
-        card.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 26, ShadowDepth = 4, Opacity = .14 };
-        Content = card;
+        var host = new Grid { Margin = new Thickness(14) };
+        var shadow = new Border
+        {
+            CornerRadius = new CornerRadius(22),
+            IsHitTestVisible = false,
+            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 26, ShadowDepth = 4, Opacity = .14 }
+        };
+        shadow.SetResourceReference(Border.BackgroundProperty, "SurfaceColor");
+        var card = new CollectionCard { Content = body, Padding = new Thickness(22), CornerRadius = new CornerRadius(22) };
+        RenderOptions.SetClearTypeHint(card, ClearTypeHint.Enabled);
+        host.Children.Add(shadow);
+        host.Children.Add(card);
+        Content = host;
     }
     protected Grid Header(string text)
     {

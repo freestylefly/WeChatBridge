@@ -351,11 +351,18 @@ try {
 
     # Also sweep the short-lived 1.0.7 ChatBridge.* registration — same
     # publisher, so its share-menu row would linger next to 微信流's.
-    Get-AppxPackage -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -in 'WeChatBridge.Windows.ShareTarget', 'ChatBridge.Windows.ShareTarget' } |
-        Remove-AppxPackage -ErrorAction SilentlyContinue
+    $stalePackages = @(Get-AppxPackage -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -in 'WeChatBridge.Windows.ShareTarget', 'ChatBridge.Windows.ShareTarget' })
+    foreach ($pkg in $stalePackages) {
+        try {
+            Remove-AppxPackage -Package $pkg.PackageFullName -ErrorAction Stop
+            Log "removed stale package $($pkg.PackageFullName)"
+        } catch {
+            Log "warning: failed to remove stale package $($pkg.PackageFullName): $($_.Exception.Message)"
+        }
+    }
     try {
-        Add-AppxPackage -Path $msix -ExternalLocation $InstallRoot
+        Add-AppxPackage -Path $msix -ExternalLocation $InstallRoot -ForceApplicationShutdown
     }
     catch {
         $hresult = ('0x{0:X8}' -f ($_.Exception.HResult -band 0xffffffff))
@@ -371,7 +378,13 @@ try {
                 Log "Get-AppxLog failed for ${activityId}: $($_.Exception.Message)"
             }
         }
-        throw "Add-AppxPackage failed ($hresult) at '$InstallRoot' ($($volume.DriveFormat)): $($_.Exception.Message)"
+        $hint = ''
+        if ($errText -match '0x800701C0' -or $hresult -eq '0x800701C0') {
+            $hint = ' [诊断提示(0x800701C0): 系统中残留了旧版孤儿 AppContainer 配置文件记录，可尝试重启后以管理员清理残留或检查 StateRepository / %LOCALAPPDATA%\Packages\WeChatBridge.Windows.ShareTarget_* 后重试]'
+        } elseif ($errText -match '0x80070005' -or $hresult -eq '0x80070005') {
+            $hint = ' [诊断提示(0x80070005): Windows AppX 部署栈拒绝访问，请确认未以管理员身份运行安装器主用户步骤、目标盘为本地 NTFS，并检查 ClipSVC/AppXSvc 服务及 WindowsApps 目录权限]'
+        }
+        throw "Add-AppxPackage failed ($hresult) at '$InstallRoot' ($($volume.DriveFormat)): $($_.Exception.Message)$hint"
     }
     $registered = Get-AppxPackage -Name 'WeChatBridge.Windows.ShareTarget' -ErrorAction SilentlyContinue
     if (-not $registered) { throw 'Package registration did not stick.' }

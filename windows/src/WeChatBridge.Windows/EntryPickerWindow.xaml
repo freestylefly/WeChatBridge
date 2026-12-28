@@ -5,17 +5,26 @@
         Title="{loc:Loc Key='微信流'}" Width="300" SizeToContent="Height"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ShowInTaskbar="False" Topmost="True" ResizeMode="NoResize"
-        WindowStartupLocation="Manual">
+        WindowStartupLocation="Manual"
+        UseLayoutRounding="True" SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="ClearType"
+        RenderOptions.BitmapScalingMode="HighQuality">
     <!-- The FloatingCapsule port: Radius.panel=14 over SurfaceColor, a 1px
-         stroke and the capsule's soft shadow. The margin leaves room for the
-         blur; the Border is the panel, the window is only its frame. -->
-    <Border x:Name="Root" Margin="14" Padding="0" CornerRadius="14"
-            Background="{StaticResource SurfaceColor}"
-            BorderBrush="{StaticResource StrokeColor}" BorderThickness="1">
-        <Border.Effect>
-            <DropShadowEffect BlurRadius="26" ShadowDepth="4" Opacity="0.20" />
-        </Border.Effect>
-        <StackPanel>
+         stroke and the capsule's soft shadow. Keep DropShadowEffect on an
+         empty sibling layer so WPF does not rasterize text/icons into a
+         blurry bitmap at 150% DPI scaling (#72). -->
+    <Grid x:Name="Root" Margin="14">
+        <Border CornerRadius="14" Background="{StaticResource SurfaceColor}"
+                IsHitTestVisible="False">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="26" ShadowDepth="4" Opacity="0.20" />
+            </Border.Effect>
+        </Border>
+        <Border Padding="0" CornerRadius="14"
+                Background="{StaticResource SurfaceColor}"
+                BorderBrush="{StaticResource StrokeColor}" BorderThickness="1"
+                RenderOptions.ClearTypeHint="Enabled">
+            <StackPanel>
             <!-- Header: brand-tinted tile + question + what arrived, so the
                  panel answers "转发什么" and "发到哪里" at a glance. -->
             <Grid Margin="14,12,10,9">
@@ -154,5 +163,6 @@
                 </StackPanel>
             </Border>
         </StackPanel>
-    </Border>
+        </Border>
+    </Grid>
 </Window>

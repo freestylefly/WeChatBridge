@@ -5,16 +5,24 @@
         Title="{loc:Loc Key='选择场景'}" Width="300" SizeToContent="Height"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ShowInTaskbar="False" Topmost="True" ResizeMode="NoResize"
-        WindowStartupLocation="Manual">
-    <!-- Same FloatingCapsule chrome as the target picker: Radius.panel=14,
-         SurfaceColor, hairline stroke, soft shadow in the margin. -->
-    <Border x:Name="Root" Margin="14" Padding="0" CornerRadius="14"
-            Background="{StaticResource SurfaceColor}"
-            BorderBrush="{StaticResource StrokeColor}" BorderThickness="1">
-        <Border.Effect>
-            <DropShadowEffect BlurRadius="26" ShadowDepth="4" Opacity="0.20" />
-        </Border.Effect>
-        <StackPanel>
+        WindowStartupLocation="Manual"
+        UseLayoutRounding="True" SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="ClearType"
+        RenderOptions.BitmapScalingMode="HighQuality">
+    <!-- Same FloatingCapsule chrome as the target picker: keep DropShadowEffect
+         on a sibling layer so ClearType stays crisp on scaled HiDPI screens (#72). -->
+    <Grid x:Name="Root" Margin="14">
+        <Border CornerRadius="14" Background="{StaticResource SurfaceColor}"
+                IsHitTestVisible="False">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="26" ShadowDepth="4" Opacity="0.20" />
+            </Border.Effect>
+        </Border>
+        <Border Padding="0" CornerRadius="14"
+                Background="{StaticResource SurfaceColor}"
+                BorderBrush="{StaticResource StrokeColor}" BorderThickness="1"
+                RenderOptions.ClearTypeHint="Enabled">
+            <StackPanel>
             <Grid Margin="14,12,10,9">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -130,5 +138,6 @@
                 </StackPanel>
             </Border>
         </StackPanel>
-    </Border>
+        </Border>
+    </Grid>
 </Window>

@@ -20,10 +20,26 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="fill" CornerRadius="8" Padding="{TemplateBinding Padding}"
-                                Background="{TemplateBinding Background}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
+                        <Grid>
+                            <Border x:Name="shadow" CornerRadius="8"
+                                    Background="{StaticResource SurfaceColor}"
+                                    Visibility="Collapsed" IsHitTestVisible="False">
+                                <Border.Effect>
+                                    <DropShadowEffect BlurRadius="4" ShadowDepth="1" Direction="270"
+                                                      Opacity="0.15" Color="#FF000000" />
+                                </Border.Effect>
+                            </Border>
+                            <Border x:Name="fill" CornerRadius="8" Padding="{TemplateBinding Padding}"
+                                    Background="{TemplateBinding Background}"
+                                    RenderOptions.ClearTypeHint="Enabled">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Tag" Value="Selected">
+                                <Setter TargetName="shadow" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -35,12 +51,6 @@
                     <Setter Property="Foreground" Value="{StaticResource InkColor}" />
                     <Setter Property="Background" Value="{StaticResource SurfaceColor}" />
                     <Setter Property="FontWeight" Value="SemiBold" />
-                    <Setter Property="Effect">
-                        <Setter.Value>
-                            <DropShadowEffect BlurRadius="4" ShadowDepth="1" Direction="270"
-                                              Opacity="0.15" Color="#FF000000" />
-                        </Setter.Value>
-                    </Setter>
                 </Trigger>
             </Style.Triggers>
         </Style>
@@ -220,19 +230,23 @@
                             </ToggleButton>
                             <Popup Placement="Bottom" Focusable="False" AllowsTransparency="True"
                                    IsOpen="{TemplateBinding IsDropDownOpen}">
-                                <Border MinWidth="{Binding ActualWidth, ElementName=Chrome}"
-                                        Background="{StaticResource SurfaceColor}"
-                                        BorderBrush="{StaticResource StrokeColor}"
-                                        BorderThickness="1" CornerRadius="10"
-                                        Margin="0,4,0,0" Padding="4">
-                                    <Border.Effect>
-                                        <DropShadowEffect BlurRadius="12" ShadowDepth="2" Opacity="0.12" />
-                                    </Border.Effect>
-                                    <ScrollViewer MaxHeight="260" CanContentScroll="False"
-                                                  VerticalScrollBarVisibility="Auto">
-                                        <ItemsPresenter />
-                                    </ScrollViewer>
-                                </Border>
+                                <Grid Margin="8,4,8,10" MinWidth="{Binding ActualWidth, ElementName=Chrome}">
+                                    <Border Background="{StaticResource SurfaceColor}"
+                                            CornerRadius="10" IsHitTestVisible="False">
+                                        <Border.Effect>
+                                            <DropShadowEffect BlurRadius="12" ShadowDepth="2" Opacity="0.12" />
+                                        </Border.Effect>
+                                    </Border>
+                                    <Border Background="{StaticResource SurfaceColor}"
+                                            BorderBrush="{StaticResource StrokeColor}"
+                                            BorderThickness="1" CornerRadius="10"
+                                            Padding="4" RenderOptions.ClearTypeHint="Enabled">
+                                        <ScrollViewer MaxHeight="260" CanContentScroll="False"
+                                                      VerticalScrollBarVisibility="Auto">
+                                            <ItemsPresenter />
+                                        </ScrollViewer>
+                                    </Border>
+                                </Grid>
                             </Popup>
                         </Grid>
                         <ControlTemplate.Triggers>

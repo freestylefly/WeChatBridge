@@ -43,19 +43,23 @@
                             </ToggleButton>
                             <Popup Placement="Bottom" Focusable="False" AllowsTransparency="True"
                                    IsOpen="{TemplateBinding IsDropDownOpen}">
-                                <Border MinWidth="{Binding ActualWidth, ElementName=Chrome}"
-                                        Background="{StaticResource SurfaceColor}"
-                                        BorderBrush="{StaticResource StrokeColor}"
-                                        BorderThickness="1" CornerRadius="10"
-                                        Margin="0,4,0,0" Padding="4">
-                                    <Border.Effect>
-                                        <DropShadowEffect BlurRadius="12" ShadowDepth="2" Opacity="0.12" />
-                                    </Border.Effect>
-                                    <ScrollViewer MaxHeight="260" CanContentScroll="False"
-                                                  VerticalScrollBarVisibility="Auto">
-                                        <ItemsPresenter />
-                                    </ScrollViewer>
-                                </Border>
+                                <Grid Margin="8,4,8,10" MinWidth="{Binding ActualWidth, ElementName=Chrome}">
+                                    <Border Background="{StaticResource SurfaceColor}"
+                                            CornerRadius="10" IsHitTestVisible="False">
+                                        <Border.Effect>
+                                            <DropShadowEffect BlurRadius="12" ShadowDepth="2" Opacity="0.12" />
+                                        </Border.Effect>
+                                    </Border>
+                                    <Border Background="{StaticResource SurfaceColor}"
+                                            BorderBrush="{StaticResource StrokeColor}"
+                                            BorderThickness="1" CornerRadius="10"
+                                            Padding="4" RenderOptions.ClearTypeHint="Enabled">
+                                        <ScrollViewer MaxHeight="260" CanContentScroll="False"
+                                                      VerticalScrollBarVisibility="Auto">
+                                            <ItemsPresenter />
+                                        </ScrollViewer>
+                                    </Border>
+                                </Grid>
                             </Popup>
                         </Grid>
                         <ControlTemplate.Triggers>

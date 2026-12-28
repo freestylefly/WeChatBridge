@@ -159,6 +159,24 @@ public static class CompatLayerStatus
     public static bool OsProvidesUsableApi(int build, int ubr, Architecture osArchitecture, bool nativeDllExists = true) =>
         OsProvidesRealApi(build, ubr) && nativeDllExists && osArchitecture == Architecture.X64;
 
+    public static int ReadCurrentBuild()
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(CurrentVersionKey);
+            var raw = key?.GetValue("CurrentBuildNumber") ?? key?.GetValue("CurrentBuild");
+            if (raw is int i && i > 0)
+                return i;
+            if (int.TryParse(raw?.ToString(), out var parsed) && parsed > 0)
+                return parsed;
+        }
+        catch
+        {
+            // Fall back to Environment.OSVersion when registry access fails.
+        }
+        return Environment.OSVersion.Version.Build;
+    }
+
     public static int ReadCurrentUbr()
     {
         try
@@ -835,7 +853,7 @@ public static class CompatLayerStatus
     {
         var hooksHealthy = CurrentX64LaunchHooksHealthy();
         return Evaluate(
-            Environment.OSVersion.Version.Build,
+            ReadCurrentBuild(),
             ReadCurrentUbr(),
             RuntimeInformation.OSArchitecture,
             SystemHasNativeTransferTargetsDll(),
@@ -852,7 +870,7 @@ public static class CompatLayerStatus
     /// </summary>
     public static string? FindLeftover() =>
         OsProvidesUsableApi(
-            Environment.OSVersion.Version.Build,
+            ReadCurrentBuild(),
             ReadCurrentUbr(),
             RuntimeInformation.OSArchitecture,
             SystemHasNativeTransferTargetsDll())

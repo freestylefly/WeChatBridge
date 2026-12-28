@@ -174,29 +174,34 @@
             </Border>
 
             <!-- Transient status capsule — the in-window port of ToastPresenter:
-                 a dark pill that drops 6 px and fades in, rather than a card. -->
-            <Border x:Name="Toast" Grid.RowSpan="2"
-                    HorizontalAlignment="Right" VerticalAlignment="Top"
-                    Margin="0,14,18,0" Padding="14,9" CornerRadius="18"
-                    Background="#E61D1D1F"
-                    Visibility="Collapsed" Opacity="0" MaxWidth="380"
-                    MouseEnter="Toast_MouseEnter" MouseLeave="Toast_MouseLeave">
-                <Border.RenderTransform>
+                 a dark pill that drops 6 px and fades in, rather than a card.
+                 Keep DropShadowEffect on a sibling layer so toast text stays crisp (#72). -->
+            <Grid x:Name="Toast" Grid.RowSpan="2"
+                  HorizontalAlignment="Right" VerticalAlignment="Top"
+                  Margin="0,14,18,0"
+                  Visibility="Collapsed" Opacity="0" MaxWidth="380"
+                  MouseEnter="Toast_MouseEnter" MouseLeave="Toast_MouseLeave">
+                <Grid.RenderTransform>
                     <TranslateTransform x:Name="ToastShift" Y="0" />
-                </Border.RenderTransform>
-                <Border.Effect>
-                    <DropShadowEffect BlurRadius="16" ShadowDepth="2" Opacity="0.28" />
-                </Border.Effect>
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock x:Name="ToastText" VerticalAlignment="Center" FontSize="12"
-                               Foreground="{StaticResource OnBrandColor}" TextWrapping="Wrap"
-                               MaxWidth="300" />
-                    <Button x:Name="ToastAction" Margin="10,0,0,0" Padding="6,2" FontSize="12"
-                            FontWeight="SemiBold"
-                            Foreground="{StaticResource OnBrandColor}" Background="Transparent"
-                            BorderThickness="0" Cursor="Hand" Click="ToastAction_Click" />
-                </StackPanel>
-            </Border>
+                </Grid.RenderTransform>
+                <Border CornerRadius="18" Background="#E61D1D1F" IsHitTestVisible="False">
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="16" ShadowDepth="2" Opacity="0.28" />
+                    </Border.Effect>
+                </Border>
+                <Border Padding="14,9" CornerRadius="18" Background="#E61D1D1F"
+                        RenderOptions.ClearTypeHint="Enabled">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="ToastText" VerticalAlignment="Center" FontSize="12"
+                                   Foreground="{StaticResource OnBrandColor}" TextWrapping="Wrap"
+                                   MaxWidth="300" />
+                        <Button x:Name="ToastAction" Margin="10,0,0,0" Padding="6,2" FontSize="12"
+                                FontWeight="SemiBold"
+                                Foreground="{StaticResource OnBrandColor}" Background="Transparent"
+                                BorderThickness="0" Cursor="Hand" Click="ToastAction_Click" />
+                    </StackPanel>
+                </Border>
+            </Grid>
         </Grid>
         </Grid>
     </Grid>

@@ -5,14 +5,20 @@
         xmlns:c="clr-namespace:WeChatBridge.Windows.Components"
         Title="{loc:Loc Key='选择去向'}" Width="440" MinWidth="320" SizeToContent="Height"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
-        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" ResizeMode="NoResize" PreviewKeyDown="Window_PreviewKeyDown">
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" ResizeMode="NoResize" PreviewKeyDown="Window_PreviewKeyDown"
+        UseLayoutRounding="True" SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="ClearType"
+        RenderOptions.BitmapScalingMode="HighQuality">
     <Window.Resources><ResourceDictionary>
         <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Components/CollectionComponents.xaml"/></ResourceDictionary.MergedDictionaries>
         <Style TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource InkColor}"/><Setter Property="FontSize" Value="12"/></Style>
     </ResourceDictionary></Window.Resources>
-    <c:CollectionCard Margin="14" CornerRadius="22">
-        <c:CollectionCard.Effect><DropShadowEffect BlurRadius="28" ShadowDepth="5" Opacity="0.14"/></c:CollectionCard.Effect>
-        <Grid Margin="22,20,22,18">
+    <Grid Margin="14">
+        <Border CornerRadius="22" Background="{DynamicResource SurfaceColor}" IsHitTestVisible="False">
+            <Border.Effect><DropShadowEffect BlurRadius="28" ShadowDepth="5" Opacity="0.14"/></Border.Effect>
+        </Border>
+        <c:CollectionCard CornerRadius="22" RenderOptions.ClearTypeHint="Enabled">
+            <Grid Margin="22,20,22,18">
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <Grid Background="Transparent" MouseLeftButtonDown="Header_MouseLeftButtonDown" Margin="0,0,0,16">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -62,5 +68,6 @@
                 <c:CollectionButton Grid.Column="1" x:Name="Confirm" Content="{loc:Loc Key='请选择交付目标'}" IsEnabled="False" Kind="Primary" Click="Confirm_Click"/>
             </Grid>
         </Grid>
-    </c:CollectionCard>
+        </c:CollectionCard>
+    </Grid>
 </Window>

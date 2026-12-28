@@ -6,17 +6,24 @@
         Title="{loc:Loc Key='分批收集到微信流'}" Width="400" MinWidth="320" SizeToContent="Height"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ShowInTaskbar="False" ShowActivated="False" Topmost="True" ResizeMode="NoResize"
-        WindowStartupLocation="Manual" PreviewKeyDown="Window_PreviewKeyDown">
+        WindowStartupLocation="Manual" PreviewKeyDown="Window_PreviewKeyDown"
+        UseLayoutRounding="True" SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="ClearType"
+        RenderOptions.BitmapScalingMode="HighQuality">
     <Window.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Components/CollectionComponents.xaml"/></ResourceDictionary.MergedDictionaries>
             <Style TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource InkColor}"/><Setter Property="FontSize" Value="12"/></Style>
         </ResourceDictionary>
     </Window.Resources>
-    <c:CollectionCard Margin="14" CornerRadius="22" Background="{DynamicResource SurfaceColor}"
-            BorderBrush="{DynamicResource StrokeColor}" BorderThickness="1">
-        <c:CollectionCard.Effect><DropShadowEffect BlurRadius="28" ShadowDepth="5" Opacity="0.12"/></c:CollectionCard.Effect>
-        <StackPanel>
+    <Grid Margin="14">
+        <Border CornerRadius="22" Background="{DynamicResource SurfaceColor}" IsHitTestVisible="False">
+            <Border.Effect><DropShadowEffect BlurRadius="28" ShadowDepth="5" Opacity="0.12"/></Border.Effect>
+        </Border>
+        <c:CollectionCard CornerRadius="22" Background="{DynamicResource SurfaceColor}"
+                BorderBrush="{DynamicResource StrokeColor}" BorderThickness="1"
+                RenderOptions.ClearTypeHint="Enabled">
+            <StackPanel>
             <Grid Margin="20,18,14,0" Background="Transparent" MouseLeftButtonDown="Header_MouseLeftButtonDown" Cursor="SizeAll">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <Border Width="36" Height="36" CornerRadius="11" Background="{DynamicResource BrandSoftColor}">
@@ -60,5 +67,6 @@
                 <c:CollectionButton x:Name="DeliverButton" Grid.Column="1" Kind="Primary" Content="{loc:Loc Key='选择去向…'}" Click="Deliver_Click" Padding="18,10" FontSize="12"/>
             </Grid>
         </StackPanel>
-    </c:CollectionCard>
+        </c:CollectionCard>
+    </Grid>
 </Window>
