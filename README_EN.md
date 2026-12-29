@@ -196,7 +196,7 @@ When collecting in batches, select each batch in WeChat and share it to “Colle
 
 By default your conversations stay on your own computer:
 
-- Conversation content only comes from files explicitly exported by WeChat.
+- Chat content comes from files you export or, on macOS, plain text you paste yourself.
 - The app does not read WeChat databases, decrypt data, inject code, or modify WeChat.
 - Archives, scenes, and history stay on your computer by default.
 - Optional cloud skills (in development) talk to a service you configure: accounts, the skill catalog and execution grants need the network, and metered runs submit only the inputs you authorize. Local archives are never uploaded in bulk, and cloud credentials are kept separate between the app and its signed `wcb` CLI.

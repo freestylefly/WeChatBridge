@@ -17,6 +17,14 @@ This document walks through each feature in the order you will actually use it.
 
 These entries come from WeChatBridge and sit in the same menu as AirDrop, Messages, and Mail.
 
+## Paste a WeCom transcript on macOS
+
+1. Copy text you are allowed to share in WeCom. In WeChatBridge, choose General → Paste chat history.
+2. Press ⌘V and review the text. Remove anything you do not want to share. Only plain text is supported. Missing names and timestamps are not reconstructed.
+3. Choose a destination and an optional scene. Click Paste into Codex or the corresponding button for your app. Review and send there. Without Accessibility access, choose Copy only and paste manually.
+
+This works independently of the WeCom share menu. WeChatBridge does not monitor the clipboard. Cancel discards the draft. If handoff fails, you can retry in the same window. Both actions use the system clipboard and neither saves the text to WeChatBridge history.
+
 ## Destinations
 
 Twelve entries cover mainstream agents, note-taking apps, and the clipboard. You can narrow or widen the list at any time.
@@ -105,7 +113,7 @@ When a permission is missing, the target app is not installed, or the paste fail
 | Update resilience | Depends on memory offsets, so each WeChat release can break it | Independent of WeChat internals and keeps working after WeChat updates |
 | Workflow fit | Offline bulk export and archiving | Built for AI workflows, delivering prompts directly to Codex, Claude, Obsidian, and more |
 
-Conversation content only comes from files WeChat exports on your request. WeChatBridge does not read the WeChat database, does not decrypt data, and does not inject into WeChat. Share Extensions run in the macOS sandbox without network access. See [SECURITY.md](SECURITY.md) for details.
+Chat content comes from files you export or, on macOS, plain text you paste yourself. WeChatBridge does not read the WeChat database, does not decrypt data, and does not inject into WeChat. Share Extensions run in the macOS sandbox without network access. See [SECURITY.md](SECURITY.md) for details.
 
 ## FAQ
 
