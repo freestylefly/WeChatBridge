@@ -100,6 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Started only in a real bundle — see `AppUpdater`.
     let updater = AppUpdater()
     private var actionRunner: ActionRunner?
+    private var weComClipboard: WeComClipboard?
     private var sceneShortcuts: SceneShortcutController?
     private var collectionCoordinator: CollectionCoordinator?
     private var statusItem: StatusItemController?
@@ -243,6 +244,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             model: model, updater: updater,
             openSettings: { [weak self] tab in self?.openMainWindow(tab) }
         )
+        preferences.$copyWeComZIP
+            .removeDuplicates()
+            .sink { [weak self, weak runner] enabled in
+                guard let self, let runner else { return }
+                self.weComClipboard = nil
+                self.statusItem?.resetWeComStatus()
+                if enabled {
+                    let monitor = WeComClipboard(enqueue: runner.enqueueExclusive) { [weak self] status, copy in
+                        self?.statusItem?.showWeComStatus(status, copy: copy)
+                    }
+                    self.weComClipboard = monitor
+                    monitor.start()
+                }
+            }
+            .store(in: &cancellables)
         updater.showUpdatePane = { [weak self] in self?.openMainWindow(.about) }
         updater.checkForUpdatesInBackgroundIfDue()
         model.start()

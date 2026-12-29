@@ -34,6 +34,14 @@ Supported agents:
 - Copy to Clipboard: write the files without pasting, so you decide where they land.
 - Send to Custom: add any macOS app; terminal-style apps can receive file paths only.
 
+## Copy WeCom chats forwarded to WorkBuddy on macOS
+
+Turn on **Settings → General → Copy WeCom ZIPs** and leave WeChatBridge running. Select messages in WeCom, merge them for forwarding, and choose **More → WorkBuddy**. When the menu bar shows **Copied**, press ⌘V in Codex or another app that accepts files to paste the original ZIP.
+
+WorkBuddy still receives these chats. This option is off by default. WeChatBridge checks the source marker of new ZIPs in WorkBuddy’s temporary folder without adding them to History or sending them to an agent. Paste promptly because the clipboard points to a temporary file.
+
+If you copied something else while waiting or several archives arrived together, right-click the WeChatBridge menu bar icon and choose **Copy Latest WeCom ZIP**. Turn the setting off to stop monitoring.
+
 ## Scenes: write the instructions once
 
 A scene is a prompt plus the agents it applies to. Write it once, and each hand-off only needs a scene choice.

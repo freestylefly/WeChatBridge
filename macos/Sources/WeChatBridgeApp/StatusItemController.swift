@@ -15,6 +15,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let updater: AppUpdater
     private let openSettings: (SettingsTab) -> Void
     private let menu = NSMenu()
+    private var copyWeComZIP: (() -> Void)?
+    private var clearWeComTitle: Task<Void, Never>?
 
     init(
         model: AppModel,
@@ -55,6 +57,32 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
     }
 
+    // WorkBuddy owns the foreground. Show feedback without activating the
+    // app or requiring a new notification permission.
+    func showWeComStatus(_ status: WeComClipboard.Status, copy: (() -> Void)?) {
+        resetWeComStatus()
+        copyWeComZIP = copy
+        let title: String
+        switch status {
+        case .copied: title = L10n.text("已复制")
+        case .manual: title = L10n.text("右键复制企微 ZIP")
+        case .unavailable: title = L10n.text("企微 ZIP 复制失败")
+        }
+        statusItem.button?.imagePosition = .imageLeading
+        statusItem.button?.title = " " + title
+        clearWeComTitle = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: status == .copied ? 3_000_000_000 : 8_000_000_000) }
+            catch { return }
+            self?.statusItem.button?.title = ""
+        }
+    }
+
+    func resetWeComStatus() {
+        clearWeComTitle?.cancel()
+        statusItem.button?.title = ""
+        copyWeComZIP = nil
+    }
+
     // MARK: - Menu
 
     /// Rebuilt on every open rather than kept in sync: the history and the
@@ -63,6 +91,11 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         actionTargets.removeAll()
         menu.removeAllItems()
+
+        if let copyWeComZIP {
+            menu.addItem(item(L10n.text("复制最近的企微 ZIP"), action: copyWeComZIP))
+            menu.addItem(.separator())
+        }
 
         if let collection = model.collectionLedger.current {
             menu.addItem(item(L10n.format("继续收集 · %d 批", collection.batchIDs.count)) { [weak self] in
