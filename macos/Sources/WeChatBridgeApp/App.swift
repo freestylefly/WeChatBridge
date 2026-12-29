@@ -123,6 +123,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// without holding it.
     var settingsActions: SettingsActions {
         SettingsActions(
+            pasteChat: { [weak self] request, completion in
+                guard let runner = self?.actionRunner else {
+                    completion(.failure(CancellationError()))
+                    return
+                }
+                runner.pasteChat(request, completion: completion)
+            },
             perform: { [weak self] action, target, urls in
                 self?.forward(ArrivedBatch(action: action, target: target, urls: urls))
             },

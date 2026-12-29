@@ -76,6 +76,21 @@ final class ActionRunner {
         pending = Task { await previous?.value; await operation() }
     }
 
+    func pasteChat(_ request: ChatPaste, completion: @escaping (Result<Void, Error>) -> Void) {
+        // Both copy and paste must wait for any in-flight archive handoff.
+        enqueueExclusive { [self] in
+            do {
+                let context = request.scene.flatMap { scene in
+                    scene.effectiveSkillIDs.isEmpty ? nil : skills.promptContext(agent: AgentID.matching(request.target))
+                }
+                try await request.deliver(skills: context)
+                completion(.success(()))
+            } catch {
+                completion(.failure(error))
+            }
+        }
+    }
+
     func configureNotifications() {
         notifier.configure()
     }
