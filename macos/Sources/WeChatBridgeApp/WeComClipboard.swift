@@ -11,6 +11,7 @@ final class WeComClipboard {
     private let board: NSPasteboard
     private let enqueue: (@escaping @MainActor () async -> Void) -> Void
     private let report: (Status, (() -> Void)?) -> Void
+    var handoff: WorkBuddyHandoff?
     private var latest: WeComArchive?
     private var task: Task<Void, Never>?
 
@@ -52,6 +53,7 @@ final class WeComClipboard {
         enqueue { [weak self] in
             guard let self, latest == file else { return }
             guard file.isCurrent else {
+                handoff?.cancel()
                 report(.unavailable, nil)
                 return
             }
@@ -59,10 +61,17 @@ final class WeComClipboard {
             // Check inside the same queue as Agent delivery, after any previous
             // launch/paste has finished. A manual copy is a fresh user gesture.
             if let automatic, automatic.multiple || board.changeCount != automatic.changeCount {
+                handoff?.cancel()
                 report(.manual, manual)
             } else if FilePasteboard.write([file.url], to: board) {
+                if let automatic {
+                    handoff?.copied(firstSeen: automatic.firstSeen, changeCount: board.changeCount)
+                } else {
+                    handoff?.cancel()
+                }
                 report(.copied, manual)
             } else {
+                handoff?.cancel()
                 report(.unavailable, manual)
             }
         }
@@ -124,11 +133,13 @@ actor WeComArchiveScanner {
         let file: WeComArchive
         let changeCount: Int
         var multiple = false
+        var firstSeen = ProcessInfo.processInfo.systemUptime
     }
 
     private struct Pending {
         let file: WeComArchive
         let changeCount: Int
+        var firstSeen = ProcessInfo.processInfo.systemUptime
         var attempts = 0
         // Stop parsing unchanged partial data, but keep the original clipboard
         // generation if the writer resumes after a long pause.
@@ -189,7 +200,7 @@ actor WeComArchiveScanner {
                 continue
             }
             if candidate.file != file {
-                pending[url] = Pending(file: file, changeCount: candidate.changeCount)
+                pending[url] = Pending(file: file, changeCount: candidate.changeCount, firstSeen: candidate.firstSeen)
                 continue
             }
             guard !candidate.waitingForChange else { continue }
@@ -201,7 +212,7 @@ actor WeComArchiveScanner {
                 pending[url] = nil
             case .wecom:
                 pending[url] = nil
-                ready.append(Arrival(file: file, changeCount: candidate.changeCount))
+                ready.append(Arrival(file: file, changeCount: candidate.changeCount, firstSeen: candidate.firstSeen))
             }
         }
         guard var newest = ready.max(by: { $0.file.created < $1.file.created }) else { return nil }
