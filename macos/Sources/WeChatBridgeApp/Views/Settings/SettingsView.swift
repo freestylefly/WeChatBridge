@@ -76,6 +76,7 @@ final class SettingsRouter: ObservableObject {
 /// What the settings window can ask the rest of the app to do. Closures rather
 /// than references, so a pane cannot reach past them into the action runner.
 struct SettingsActions {
+    let pasteChat: ChatPasteDraft.Submit
     /// `target` is only ever set for 「发送到自定义」, whose destination is the
     /// user's choice rather than the action's.
     let perform: (ShareAction, ForwardTarget?, [URL]) -> Void

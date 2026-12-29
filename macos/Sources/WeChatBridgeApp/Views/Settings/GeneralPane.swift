@@ -11,14 +11,28 @@ struct GeneralPane: View {
     let actions: SettingsActions
 
     @StateObject private var entries = ShareEntryProbe()
+    @State private var showingChatPaste = false
     @State private var accessibilityRequested = false
     @State private var screenRecordingRequested = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
-            Text(L10n.text("微信流状态与应用偏好"))
-                .font(Typo.paneBody)
-                .foregroundStyle(Theme.inkSecondary)
+            HStack {
+                Text(L10n.text("微信流状态与应用偏好"))
+                    .font(Typo.paneBody)
+                    .foregroundStyle(Theme.inkSecondary)
+                Spacer()
+                Button {
+                    showingChatPaste = true
+                } label: {
+                    Label(L10n.text("粘贴聊天记录"), systemImage: "doc.on.clipboard")
+                }
+                .buttonStyle(SettingsActionButtonStyle())
+                .accessibilityIdentifier("general.paste-chat")
+                .sheet(isPresented: $showingChatPaste) {
+                    ChatPasteSheet(scenes: preferences.scenes.enabledScenes, perform: actions.pasteChat)
+                }
+            }
 
             GeneralCard(title: L10n.text("运行状态")) {
                 VStack(alignment: .leading, spacing: Space.l) {
