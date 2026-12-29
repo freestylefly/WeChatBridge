@@ -72,6 +72,12 @@ struct GeneralPane: View {
 
                     WeComClipboardSetting(isOn: $preferences.copyWeComZIP)
                         .padding(.vertical, 11)
+
+                    GeneralDivider()
+
+                    HideWorkBuddySetting(isOn: $preferences.hideWorkBuddyAfterCopy)
+                        .disabled(!preferences.copyWeComZIP)
+                        .padding(.vertical, 11)
                 }
             }
 
@@ -343,6 +349,21 @@ struct WeComClipboardSetting: View {
         let title = L10n.text("自动复制企微 ZIP")
         let detail = L10n.text("WorkBuddy 仍会收到你从企业微信转发的聊天记录。微信流会将新收到的企微 ZIP 复制到剪贴板。")
         GeneralSettingRow(systemImage: "doc.on.clipboard", title: title, detail: detail) {
+            Toggle(title, isOn: $isOn)
+                .toggleStyle(SwitchToggleStyle())
+                .labelsHidden()
+                .accessibilityHint(detail)
+        }
+    }
+}
+
+struct HideWorkBuddySetting: View {
+    @Binding var isOn: Bool
+
+    var body: some View {
+        let title = L10n.text("复制后隐藏 WorkBuddy")
+        let detail = L10n.text("从企微转到 WorkBuddy 并自动复制成功后，隐藏窗口并返回企微。WorkBuddy 会继续运行。")
+        GeneralSettingRow(systemImage: "eye.slash", title: title, detail: detail) {
             Toggle(title, isOn: $isOn)
                 .toggleStyle(SwitchToggleStyle())
                 .labelsHidden()

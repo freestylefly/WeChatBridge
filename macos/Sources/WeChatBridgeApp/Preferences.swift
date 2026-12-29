@@ -20,6 +20,7 @@ final class Preferences: ObservableObject {
         /// of two spellings of it.
         static let onboardingStep = "onboardingStep"
         static let historyRetentionDays = "com.xiangming.wechatbridge.historyRetentionDays"
+        static let hideWorkBuddyAfterCopy = "com.xiangming.wechatbridge.hideWorkBuddyAfterCopy"
         static let copyWeComZIP = "com.xiangming.wechatbridge.copyWeComZIP"
         static let showInDock = "com.xiangming.wechatbridge.showInDock"
         /// Kept only as the migration source for the old attached-prompt blob.
@@ -60,6 +61,7 @@ final class Preferences: ObservableObject {
         historyRetentionDays = defaults.object(forKey: Key.historyRetentionDays) as? Int
             ?? Self.defaultHistoryRetentionDays
         copyWeComZIP = defaults.bool(forKey: Key.copyWeComZIP)
+        hideWorkBuddyAfterCopy = defaults.bool(forKey: Key.hideWorkBuddyAfterCopy)
         showInDock = defaults.object(forKey: Key.showInDock) as? Bool ?? false
         // New installs get the three starter scenes. Existing installs are
         // migrated from the old prompt blob once, without changing the new
@@ -81,6 +83,10 @@ final class Preferences: ObservableObject {
         folderDeliveryPath = defaults.string(forKey: Key.folderDeliveryPath)
             ?? Self.defaultFolderDeliveryPath
         folderDeliverySubfolder = defaults.string(forKey: Key.folderDeliverySubfolder) ?? ""
+    }
+
+    @Published var hideWorkBuddyAfterCopy: Bool {
+        didSet { defaults.set(hideWorkBuddyAfterCopy, forKey: Key.hideWorkBuddyAfterCopy) }
     }
 
     @Published var copyWeComZIP: Bool {

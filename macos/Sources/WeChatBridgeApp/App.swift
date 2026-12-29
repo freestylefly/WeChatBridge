@@ -245,17 +245,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             openSettings: { [weak self] tab in self?.openMainWindow(tab) }
         )
         preferences.$copyWeComZIP
-            .removeDuplicates()
-            .sink { [weak self, weak runner] enabled in
+            .combineLatest(preferences.$hideWorkBuddyAfterCopy)
+            .sink { [weak self, weak runner] enabled, hide in
                 guard let self, let runner else { return }
-                self.weComClipboard = nil
-                self.statusItem?.resetWeComStatus()
-                if enabled {
+                guard enabled else {
+                    self.weComClipboard = nil
+                    self.statusItem?.resetWeComStatus()
+                    return
+                }
+                if self.weComClipboard == nil {
                     let monitor = WeComClipboard(enqueue: runner.enqueueExclusive) { [weak self] status, copy in
                         self?.statusItem?.showWeComStatus(status, copy: copy)
                     }
                     self.weComClipboard = monitor
                     monitor.start()
+                }
+                // Changing the hide option must not reset the scanner's baseline.
+                if (self.weComClipboard?.handoff != nil) != hide {
+                    self.weComClipboard?.handoff = hide ? WorkBuddyHandoff() : nil
                 }
             }
             .store(in: &cancellables)
