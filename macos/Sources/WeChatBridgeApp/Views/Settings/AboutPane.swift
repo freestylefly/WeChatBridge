@@ -45,7 +45,7 @@ struct AboutPane: View {
                     Button(L10n.text("取消下载")) { updater.cancelInstall() }
                         .buttonStyle(SettingsActionButtonStyle(width: 150))
                 case .updateAvailable(let release):
-                    Button(L10n.text(release.supportsInAppInstall ? "立即更新并重启" : "前往下载")) {
+                    Button(release.supportsInAppInstall ? L10n.text("立即更新并重启") : L10n.text("前往下载")) {
                         updater.installAvailableUpdate()
                     }
                     .buttonStyle(SettingsActionButtonStyle(width: 164))

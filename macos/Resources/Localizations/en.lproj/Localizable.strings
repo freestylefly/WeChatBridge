@@ -432,8 +432,8 @@
 "没有可引用的技能" = "No skills available to reference";
 "没有引用技能。点「插入技能」可在光标处插入 {{skill:id}}。" = "No skill references. Use Insert skill to insert {{skill:id}} at the cursor.";
 "该 Agent 无法使用，转发时会要求说明未完成部分" = "Unavailable on this Agent; the prompt asks it to explain the unfinished parts";
-"读取附件中的聊天记录，找出公众号文章链接或分享卡片，用 {{skill:wechat-article-extract}} 提取标题、公众号、发布时间、正文和图片，并保留原文链接。" = "Read the chat history in the attachment, find WeChat article links or share cards, use {{skill:wechat-article-extract}} to extract the title, account, publish time, body and images, and keep the original link.";
-"读取附件中的聊天记录，找出视频链接或本地视频文件，用 {{skill:video-information-reading}} 提取可获得的逐字稿、摘要、关键结论和时间点，并保留来源。" = "Read the chat history in the attachment, find video links or local video files, use {{skill:video-information-reading}} to extract available transcripts, summaries, key takeaways and timestamps, and keep the sources.";
+"读取附件中的聊天记录，找出公众号文章链接或分享卡片，用 {{skill:wechat-article-extract}} 提取标题、公众号、发布时间、正文和图片，并保留原文链接。附件中只有 mp.weixin.qq.com 链接而无正文时，先用 {{skill:wechat-article-download}} 下载正文与图片后再整理。" = "Read the chat history in the attachment, find WeChat article links or share cards, use {{skill:wechat-article-extract}} to extract the title, account, publish time, body and images, and keep the original link. If the attachment contains only an mp.weixin.qq.com link without article text, first use {{skill:wechat-article-download}} to download the text and images, then organize them.";
+"读取附件中的聊天记录，找出视频链接或本地视频文件，用 {{skill:video-information-reading}} 提取可获得的逐字稿、摘要、关键结论和时间点，并保留来源。附件中只有视频号分享链接（weixin.qq.com/sph/…）而无视频文件时，先用 {{skill:wechat-video-download}} 下载为本地 mp4 再提取内容；下载失败或未安装技能时在无法读取的部分说明原因。" = "Read the chat history in the attachment, find video links or local video files, use {{skill:video-information-reading}} to extract available transcripts, summaries, key takeaways and timestamps, and keep the sources. If the attachment contains only a WeChat Channels link (weixin.qq.com/sph/…) without a video file, first use {{skill:wechat-video-download}} to download a local MP4, then extract its content. If the download fails or the skill is unavailable, explain what could not be read and why.";
 "转发提示词预览" = "Forwarded prompt preview";
 "输出规范：\n%@" = "Output spec:\n%@";
 "这个场景不适用于 %@，转发时不会附加提示词。" = "This scene does not apply to %@, so no prompt will be attached when forwarding.";
@@ -715,12 +715,10 @@
 "有 %d 个附件未包含在转发包中（%@），请先在微信中点击下载原文件后再转发。" = "%d attachments were not included (%@). Click to download them in WeChat before forwarding again.";
 
 /* cnb.cool three-channel in-app auto-update */
-"优先通过国内高速通道（cnb.cool）检查并应用内一键更新，自动兜底 GitHub Releases 与蓝奏云。" = "Checks cnb.cool first for one-click in-app updates, with GitHub Releases and Lanzou as automatic fallbacks.";
 "国内高速通道 (cnb.cool)" = "CNB Fast Channel (cnb.cool)";
 "GitHub Releases" = "GitHub Releases";
 "蓝奏云" = "Lanzou Cloud";
 "立即更新并重启" = "Update & Relaunch";
-"手动下载" = "Manual Download";
 "取消下载" = "Cancel Download";
 "更新到新版本 %@…" = "Update to %@…";
 "发现新版本 %@ (%@)%@ · 通道：%@" = "New version %@ (%@)%@ · via %@";

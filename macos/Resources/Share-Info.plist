@@ -17,9 +17,9 @@
 	<key>CFBundlePackageType</key>
 	<string>XPC!</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.1.16</string>
+	<string>0.1.18</string>
 	<key>CFBundleVersion</key>
-	<string>23</string>
+	<string>25</string>
 	<key>DKAppGroupIdentifier</key>
 	<string>DLKMC3ZRZQ.com.xiangming.wechatbridge.shared</string>
 	<key>DKShareAction</key>
