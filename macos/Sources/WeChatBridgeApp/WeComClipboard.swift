@@ -72,7 +72,7 @@ final class WeComClipboard {
 struct WeComArchive: Equatable, Sendable {
     let url: URL
     let created: Int64
-    private let inode: UInt64
+    fileprivate let inode: UInt64
     private let modified: Int64
     private let size: Int64
 
@@ -93,50 +93,24 @@ struct WeComArchive: Equatable, Sendable {
 
     enum Source { case wecom, other, incomplete }
 
-    /// Only the root marker is needed. Do not expand transcripts or attachments.
-    /// Bound both the output and the lifetime of the system ZIP reader.
+    /// Open the literal path once and validate the same file before and after
+    /// reading. A partially written ZIP will be retried on the next scan.
     func source() -> Source {
         guard size > 22, isCurrent else { return .incomplete }
-        let process = Process()
-        let pipe = Pipe()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
-        process.arguments = ["-p", url.path, "source.json"]
-        process.environment = ["LANG": "C"]
-        process.standardInput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        process.standardOutput = pipe
-        do { try process.run() } catch { return .incomplete }
+        let fd = open(url.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { return .incomplete }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? handle.close() }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_ino == inode, info.st_nlink == 1,
+              info.st_mode & S_IFMT == S_IFREG, info.st_size == size else { return .incomplete }
 
-        // unzip may trap SIGTERM while blocked on a full pipe.
-        let stop: @Sendable () -> Void = {
-            if process.isRunning && process.processIdentifier > 0 {
-                _ = kill(process.processIdentifier, SIGKILL)
-            }
-        }
-        let deadline = DispatchWorkItem(block: stop)
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 3, execute: deadline)
-        defer { deadline.cancel() }
-
-        let limit = 4096
-        var data = Data()
+        let data: Data?
         do {
-            while let chunk = try pipe.fileHandleForReading.read(upToCount: limit + 1 - data.count), !chunk.isEmpty {
-                data.append(chunk)
-                if data.count > limit {
-                    stop()
-                    process.waitUntilExit()
-                    return .other
-                }
-            }
-        } catch {
-            stop()
-            process.waitUntilExit()
-            return .incomplete
-        }
-        process.waitUntilExit()
-        guard process.terminationReason == .exit, isCurrent else { return .incomplete }
-        if process.terminationStatus == 11 { return .other } // No source.json.
-        guard process.terminationStatus == 0 else { return .incomplete }
+            data = try WeChatNativeArchive.rootFile(named: "source.json", in: handle, limit: 4096)
+        } catch { return .incomplete }
+        guard isCurrent else { return .incomplete }
+        guard let data else { return .other }
         struct Marker: Decodable { let source: String }
         let marker = try? JSONDecoder().decode(Marker.self, from: data)
         return marker?.source == "wecom" ? .wecom : .other
@@ -153,15 +127,19 @@ actor WeComArchiveScanner {
     }
 
     private struct Pending {
-        var file: WeComArchive
+        let file: WeComArchive
         let changeCount: Int
         var attempts = 0
+        // Stop parsing unchanged partial data, but keep the original clipboard
+        // generation if the writer resumes after a long pause.
+        var waitingForChange: Bool { attempts >= 15 }
     }
 
     private let folder: URL
-    private var known: Set<URL>?
+    // Creation order need not match completion order. A replacement at the
+    // same path is a new arrival, but growing the same file is not.
+    private var known: [URL: UInt64]?
     private var pending: [URL: Pending] = [:]
-    private var lastDelivered: Int64 = 0
     private var directoryDate: Date?
     private var idleScans = 0
 
@@ -172,43 +150,53 @@ actor WeComArchiveScanner {
         // timestamp didn't advance. Never create a directory for WorkBuddy.
         let fm = FileManager.default
         let date = (try? fm.attributesOfItem(atPath: folder.path))?[.modificationDate] as? Date
-        if known != nil, pending.isEmpty, directoryDate == date, idleScans < 15 {
+        if known != nil, pending.values.allSatisfy(\.waitingForChange), directoryDate == date, idleScans < 15 {
             idleScans += 1
             return nil
         }
-        let files: Set<URL>
+        var files: [URL: WeComArchive] = [:]
+        var identities: [URL: UInt64] = [:]
         do {
             guard folder.resolvingSymlinksInPath().path == folder.path else { return nil }
             let names = try fm.contentsOfDirectory(atPath: folder.path)
-            files = Set(names.lazy.filter { !$0.hasPrefix(".") && $0.lowercased().hasSuffix(".zip") }
-                .map { [folder] in folder.appendingPathComponent($0, isDirectory: false) })
+            for name in names where !name.hasPrefix(".") && name.lowercased().hasSuffix(".zip") {
+                let url = folder.appendingPathComponent(name, isDirectory: false)
+                let file = WeComArchive(url)
+                files[url] = file
+                // A temporary hard link must not turn an old ZIP into a new
+                // arrival when the extra link is removed.
+                identities[url] = file?.inode ?? known?[url]
+            }
         } catch CocoaError.fileReadNoSuchFile {
-            files = []
+            // An absent folder is an empty baseline until WorkBuddy creates it.
         } catch {
             return nil
         }
         idleScans = 0
         directoryDate = date
         let previous = known
-        known = files
+        known = identities
         guard let previous else { return nil } // Baseline on every launch and opt-in.
 
         var ready: [Arrival] = []
-        for url in Array(pending.keys) {
+        pending = pending.filter { files[$0.key] != nil }
+        for (url, file) in files {
             guard !Task.isCancelled else { return nil }
-            guard var candidate = pending[url], files.contains(url),
-                  let file = WeComArchive(url), file.created >= lastDelivered else {
-                pending[url] = nil
+            guard var candidate = pending[url] else {
+                if previous[url] != file.inode {
+                    pending[url] = Pending(file: file, changeCount: changeCount)
+                }
                 continue
             }
             if candidate.file != file {
                 pending[url] = Pending(file: file, changeCount: candidate.changeCount)
                 continue
             }
+            guard !candidate.waitingForChange else { continue }
             switch file.source() {
             case .incomplete:
                 candidate.attempts += 1
-                pending[url] = candidate.attempts < 15 ? candidate : nil
+                pending[url] = candidate
             case .other:
                 pending[url] = nil
             case .wecom:
@@ -216,14 +204,8 @@ actor WeComArchiveScanner {
                 ready.append(Arrival(file: file, changeCount: candidate.changeCount))
             }
         }
-        for url in files.subtracting(previous) {
-            if let file = WeComArchive(url) {
-                pending[url] = Pending(file: file, changeCount: changeCount)
-            }
-        }
         guard var newest = ready.max(by: { $0.file.created < $1.file.created }) else { return nil }
         newest.multiple = ready.count > 1
-        lastDelivered = newest.file.created
         return newest
     }
 }

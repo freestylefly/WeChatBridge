@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Testing
+import WeChatBridgeCore
 @testable import WeChatBridgeApp
 
 @MainActor
@@ -9,14 +10,16 @@ struct WeComClipboardTests {
         .appendingPathComponent(UUID().uuidString, isDirectory: true)
     private var folder: URL { root.appendingPathComponent("chat-history", isDirectory: true) }
 
-    private func makeZIP(_ name: String, source: String? = "wecom") throws -> URL {
+    private func makeZIP(_ name: String, source: String? = "wecom", padding: Int = 0) throws -> URL {
         let fm = FileManager.default
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
         try Data("Alice: Hi\nBob: Hello".utf8).write(to: root.appendingPathComponent("聊天记录.txt"))
         let url = folder.appendingPathComponent(name).appendingPathExtension("zip")
         var entries = ["聊天记录.txt"]
         if let source {
-            try JSONEncoder().encode(["source": source]).write(to: root.appendingPathComponent("source.json"))
+            var marker = try JSONEncoder().encode(["source": source])
+            marker.append(Data(repeating: 0x20, count: padding))
+            try marker.write(to: root.appendingPathComponent("source.json"))
             entries.append("source.json")
         }
         let zip = Process()
@@ -63,6 +66,19 @@ struct WeComClipboardTests {
         #expect(await restarted.scan(changeCount: 8) == nil)
     }
 
+    @Test func removingATemporaryHardLinkDoesNotReimportAnOldFile() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let old = try makeZIP("old")
+        let scanner = WeComArchiveScanner(folder: folder)
+        _ = await scanner.scan(changeCount: 0)
+        let link = folder.appendingPathComponent("link.zip")
+        try FileManager.default.linkItem(at: old, to: link)
+        #expect(await scanner.scan(changeCount: 1) == nil)
+        try FileManager.default.removeItem(at: link)
+        #expect(await scanner.scan(changeCount: 2) == nil)
+        #expect(await scanner.scan(changeCount: 2) == nil)
+    }
+
     @Test func waitsForDirectoryAndCompleteZIP() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let scanner = WeComArchiveScanner(folder: folder)
@@ -78,6 +94,110 @@ struct WeComClipboardTests {
         let next = await scanner.scan(changeCount: 4)
         #expect(next?.file.url == url)
         #expect(next?.changeCount == 1)
+    }
+
+    @Test func resumedWriteKeepsOriginalClipboardChangeCount() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let scanner = WeComArchiveScanner(folder: folder)
+        _ = await scanner.scan(changeCount: 0)
+        let url = try makeZIP("paused")
+        let data = try Data(contentsOf: url)
+        try data.prefix(40).write(to: url)
+        _ = await scanner.scan(changeCount: 1)
+        for _ in 0..<20 { #expect(await scanner.scan(changeCount: 2) == nil) }
+        try data.write(to: url)
+        var arrivals: [WeComArchiveScanner.Arrival] = []
+        for _ in 0..<20 {
+            if let next = await scanner.scan(changeCount: 3) { arrivals.append(next) }
+        }
+        #expect(arrivals.map(\.file.url) == [url])
+        #expect(arrivals.map(\.changeCount) == [1])
+    }
+
+    @Test func olderArchiveCanFinishAfterANewerOneWithoutOverwritingIt() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let scanner = WeComArchiveScanner(folder: folder)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        _ = await scanner.scan(changeCount: board.changeCount)
+        let slow = try makeZIP("slow")
+        let bytes = try Data(contentsOf: slow)
+        let writer = try FileHandle(forWritingTo: slow)
+        defer { try? writer.close() }
+        try writer.truncate(atOffset: 40)
+        try writer.seekToEnd()
+        let initial = board.changeCount
+        _ = await scanner.scan(changeCount: initial)
+        let fast = try makeZIP("fast")
+        _ = await scanner.scan(changeCount: initial)
+        let first = await scanner.scan(changeCount: initial)
+        #expect(first?.file.url == fast)
+        var queued: (@MainActor () async -> Void)?
+        var manual: (() -> Void)?
+        var statuses: [WeComClipboard.Status] = []
+        let monitor = WeComClipboard(board: board, enqueue: { queued = $0 }) {
+            statuses.append($0)
+            manual = $1
+        }
+        monitor.receive(try #require(first))
+        await queued?()
+        #expect(statuses == [.copied])
+
+        try writer.write(contentsOf: bytes.dropFirst(40))
+        _ = await scanner.scan(changeCount: board.changeCount)
+        let second = await scanner.scan(changeCount: board.changeCount)
+        #expect(second?.file.url == slow)
+        #expect(second?.changeCount == initial)
+        monitor.receive(try #require(second))
+        await queued?()
+        #expect(statuses == [.copied, .manual])
+        #expect(FilePasteboard.fileURLs(from: board) == [fast])
+        manual?()
+        await queued?()
+        #expect(FilePasteboard.fileURLs(from: board) == [slow])
+        #expect(await scanner.scan(changeCount: board.changeCount) == nil)
+    }
+
+    @Test func readsOnlyTheLiteralZIPWhenItsNameContainsWildcards() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let target = try makeZIP("target")
+        let literal = folder.appendingPathComponent("a*b.zip")
+        try FileManager.default.moveItem(at: target, to: literal)
+        _ = try makeZIP("ab", source: "wechat")
+        #expect(WeComArchive(literal)?.source() == .wecom)
+    }
+
+    @Test func limitsTheInflatedMarkerAndValidatesItsCRC() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let padding = 4096 - (try JSONEncoder().encode(["source": "wecom"])).count
+        let valid = try makeZIP("limit", padding: padding)
+        let oversized = try makeZIP("too-big", padding: padding + 1)
+        #expect(WeComArchive(valid)?.source() == .wecom)
+        #expect(WeComArchive(oversized)?.source() == .other)
+
+        // Flip the CRC of the last central directory entry (source.json).
+        var data = try Data(contentsOf: valid)
+        let header = try #require(data.range(of: Data([0x50, 0x4b, 0x01, 0x02]), options: .backwards))
+        data[header.lowerBound + 16] ^= 1
+        try data.write(to: valid)
+        #expect(WeComArchive(valid)?.source() == .incomplete)
+    }
+
+    @Test func replacementAtSamePathIsDeliveredOnlyOnce() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let scanner = WeComArchiveScanner(folder: folder)
+        _ = await scanner.scan(changeCount: 0)
+        let url = try makeZIP("reused")
+        _ = await scanner.scan(changeCount: 1)
+        let first = await scanner.scan(changeCount: 1)
+        #expect(first?.file.url == url)
+        let bytes = try Data(contentsOf: url)
+        try bytes.write(to: url, options: .atomic)
+        #expect(await scanner.scan(changeCount: 2) == nil)
+        let replacement = await scanner.scan(changeCount: 2)
+        #expect(replacement?.file.url == url)
+        #expect(replacement?.file != first?.file)
+        #expect(await scanner.scan(changeCount: 3) == nil)
     }
 
     @Test func simultaneousArrivalsRequireConfirmation() async throws {

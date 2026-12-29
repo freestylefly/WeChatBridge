@@ -40,7 +40,7 @@ Turn on **Settings → General → Copy WeCom ZIPs** and leave WeChatBridge runn
 
 WorkBuddy still receives these chats. This option is off by default. WeChatBridge checks the source marker of new ZIPs in WorkBuddy’s temporary folder without adding them to History or sending them to an agent. Paste promptly because the clipboard points to a temporary file.
 
-If you copied something else while waiting or several archives arrived together, right-click the WeChatBridge menu bar icon and choose **Copy Latest WeCom ZIP**. Turn the setting off to stop monitoring.
+If the clipboard changed while you were waiting or several archives arrived together, the menu bar shows **WeCom ZIP** and your clipboard stays intact. Right-click the WeChatBridge icon and choose **Copy Latest WeCom ZIP**. This action remains available after the label disappears. Turn the setting off to stop monitoring.
 
 ## Scenes: write the instructions once
 

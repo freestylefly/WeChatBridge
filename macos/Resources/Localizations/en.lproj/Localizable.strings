@@ -113,6 +113,8 @@
 "应用行为" = "App Behavior";
 "自动复制企微 ZIP" = "Copy WeCom ZIPs";
 "WorkBuddy 仍会收到你从企业微信转发的聊天记录。微信流会将新收到的企微 ZIP 复制到剪贴板。" = "WorkBuddy still receives the chats you forward from WeCom. WeChatBridge copies each new WeCom ZIP to the clipboard.";
+"企微 ZIP" = "WeCom ZIP";
+"复制失败" = "Copy failed";
 "右键复制企微 ZIP" = "Right-click to copy WeCom ZIP";
 "企微 ZIP 复制失败" = "Could not copy WeCom ZIP";
 "复制最近的企微 ZIP" = "Copy Latest WeCom ZIP";

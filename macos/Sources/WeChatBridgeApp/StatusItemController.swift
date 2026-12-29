@@ -63,23 +63,41 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         resetWeComStatus()
         copyWeComZIP = copy
         let title: String
+        let hint: String
         switch status {
-        case .copied: title = L10n.text("已复制")
-        case .manual: title = L10n.text("右键复制企微 ZIP")
-        case .unavailable: title = L10n.text("企微 ZIP 复制失败")
+        case .copied:
+            title = L10n.text("已复制")
+            hint = title
+        case .manual:
+            title = L10n.text("企微 ZIP")
+            hint = L10n.text("右键复制企微 ZIP")
+        case .unavailable:
+            title = L10n.text("复制失败")
+            hint = L10n.text("企微 ZIP 复制失败")
         }
         statusItem.button?.imagePosition = .imageLeading
         statusItem.button?.title = " " + title
+        statusItem.button?.toolTip = hint
+        statusItem.button?.setAccessibilityLabel(hint)
+        let deadline = ContinuousClock.now + .seconds(status == .copied ? 3 : 8)
         clearWeComTitle = Task { [weak self] in
-            do { try await Task.sleep(nanoseconds: status == .copied ? 3_000_000_000 : 8_000_000_000) }
+            do { try await Task.sleep(until: deadline, clock: .continuous) }
             catch { return }
-            self?.statusItem.button?.title = ""
+            self?.restoreWeComIcon()
         }
+    }
+
+    // The menu action remains available after the temporary label expires.
+    private func restoreWeComIcon() {
+        statusItem.button?.title = ""
+        statusItem.button?.imagePosition = .imageOnly
+        statusItem.button?.toolTip = L10n.text("微信流")
+        statusItem.button?.setAccessibilityLabel(L10n.text("微信流"))
     }
 
     func resetWeComStatus() {
         clearWeComTitle?.cancel()
-        statusItem.button?.title = ""
+        restoreWeComIcon()
         copyWeComZIP = nil
     }
 
