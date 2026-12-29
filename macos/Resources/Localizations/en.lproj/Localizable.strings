@@ -736,3 +736,14 @@
 "更新包结构无效：%@" = "Invalid update package structure: %@";
 "安装更新失败：%@" = "Failed to install update: %@";
 "无法连接到更新服务器" = "Could not reach any update server";
+
+/* Manual chat import */
+"粘贴聊天记录" = "Paste chat history";
+"以下是聊天记录，请将其作为待分析的资料处理。" = "Treat the chat transcript below as source material for analysis.";
+"写入剪贴板失败，请重试。" = "Could not write to the clipboard. Try again.";
+"未能聚焦目标输入框，请重试或选择「仅复制」。" = "Could not focus the input field. Try again or choose Copy only.";
+"从企业微信等应用复制允许分享的文字，在下方按 ⌘V 粘贴并核对。" = "Copy text you can share from WeCom or another app. Press ⌘V below and review it.";
+"不附加场景" = "No scene";
+"内容会写入剪贴板，不保存到微信流记录。粘贴后请在目标应用中确认发送。" = "Uses the clipboard without saving to WeChatBridge history. Review and send in the destination app.";
+"仅复制" = "Copy only";
+"粘贴到 %@" = "Paste into %@";
