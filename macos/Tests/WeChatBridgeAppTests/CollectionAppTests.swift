@@ -269,7 +269,7 @@ final class CollectionAppTests: XCTestCase {
         try snapshot("failure", output: output)
         let router = SettingsRouter()
         router.tab = .history
-        let actions = SettingsActions(perform: { _, _, _ in }, showEntries: {}, openCollection: { id, delivery in coordinator.show(id, delivery: delivery) }, restartOnboarding: {})
+        let actions = SettingsActions(pasteChat: { _, _ in XCTFail("Unexpected paste") }, perform: { _, _, _ in }, showEntries: {}, openCollection: { id, delivery in coordinator.show(id, delivery: delivery) }, restartOnboarding: {})
         let history = SettingsView(model: model, preferences: prefs, loginItem: LoginItem(), authorization: AccessibilityAuthorization(), screenRecording: ScreenRecordingAuthorization(), router: router, forwardTargets: targets, skills: SkillLibrary(), updater: AppUpdater(), actions: actions)
         let host = NSHostingView(rootView: history)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
