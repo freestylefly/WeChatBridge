@@ -299,8 +299,12 @@ public enum WeChatNativeArchive {
     }
     private static func endRecord(_ data: Data) throws -> Int {
         guard data.count >= 22 else { throw WeChatReadError.invalidTranscript }
-        let end = try stride(from: data.count - 22, through: max(0, data.count - 65_557), by: -1).first {
-            try data[$0] == 0x50 && number(data, $0, 4) == 0x06054b50 && $0 + 22 + number(data, $0 + 20, 2) == data.count
+        let lowerBound = max(0, data.count - 65_557)
+        let end = try stride(from: data.count - 22, through: lowerBound, by: -1).first { offset -> Bool in
+            guard data[offset] == 0x50 else { return false }
+            guard try number(data, offset, 4) == 0x06054b50 else { return false }
+            let commentLength = try number(data, offset + 20, 2)
+            return offset + 22 + commentLength == data.count
         }
         guard let end, try number(data, end + 4, 2) == 0, try number(data, end + 6, 2) == 0 else { throw WeChatReadError.invalidTranscript }
         return end
