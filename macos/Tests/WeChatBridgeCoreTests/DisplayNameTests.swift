@@ -84,5 +84,37 @@ final class DisplayNameTests: XCTestCase {
             DisplayName.archiveName(for: "Zip归档.zip", chatName: "  "),
             "Zip归档.zip"
         )
+        XCTAssertTrue(DisplayName.isGenericArchiveName("Zip归档.zip"))
+        XCTAssertTrue(DisplayName.isGenericArchiveName("Zip Archive.zip"))
+        XCTAssertTrue(DisplayName.isGenericArchiveName("聊天记录.zip"))
+        XCTAssertFalse(DisplayName.isGenericArchiveName("合同定稿.zip"))
+        XCTAssertFalse(DisplayName.isGenericArchiveName("Zip归档.pdf"))
+    }
+
+    func testNamedArchiveAliasRenamesGenericZipWithoutMutatingOriginal() throws {
+        let tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("NamedArchiveAliasTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+        let inboxDir = tempRoot
+            .appendingPathComponent("Ready/\(UUID().uuidString)/items/\(UUID().uuidString)", isDirectory: true)
+        let aliasRoot = tempRoot.appendingPathComponent("Aliases", isDirectory: true)
+        try FileManager.default.createDirectory(at: inboxDir, withIntermediateDirectories: true)
+
+        let genericURL = inboxDir.appendingPathComponent("Zip归档.zip")
+        let customURL = inboxDir.appendingPathComponent("合同定稿.zip")
+        try Data("zip-bytes".utf8).write(to: genericURL)
+        try Data("custom-bytes".utf8).write(to: customURL)
+
+        let aliased = NamedArchiveAlias.aliases(
+            for: [genericURL, customURL],
+            chatName: "产品讨论组 (24)",
+            root: aliasRoot
+        )
+        XCTAssertEqual(aliased.count, 2)
+        XCTAssertEqual(aliased[0].lastPathComponent, "产品讨论组.zip")
+        XCTAssertEqual(try Data(contentsOf: aliased[0]), Data("zip-bytes".utf8))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: genericURL.path))
+        XCTAssertEqual(aliased[1], customURL)
     }
 }

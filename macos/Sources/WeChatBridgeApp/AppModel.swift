@@ -216,9 +216,26 @@ final class AppModel: ObservableObject {
             return true
         case .none:
             switch batch.action {
-            case .collect, .clipboard:
-                // Already copied, by the extension, and already recorded as
-                // such by `BatchState.initial`. Nothing left to do.
+            case .collect:
+                return false
+            case .clipboard:
+                // Already copied by the extension and recorded as `.copied` by
+                // `BatchState.initial`. For a fresh share containing a generic
+                // WeChat archive (`Zip归档.zip`), notify the runner once so it
+                // can capture the chat title and upgrade the clipboard alias to
+                // `<chatName>.zip` without touching the inbox original.
+                if batch.isFirstSeen,
+                   Date().timeIntervalSince(batch.createdAt) < BatchIntent.freshnessWindow,
+                   urls.contains(where: { DisplayName.isGenericArchiveName($0.lastPathComponent) }) {
+                    didArrive.send(
+                        ArrivedBatch(
+                            action: .clipboard,
+                            urls: urls,
+                            requestedAt: batch.createdAt,
+                            capturesGroupName: true
+                        )
+                    )
+                }
                 return false
             case .codex, .claude, .doubao, .qwen, .workBuddy, .weSight, .deepSeekHarness, .obsidian, .folder, .custom:
                 // A forward whose one-shot request is already gone: the file was
@@ -246,6 +263,14 @@ final class AppModel: ObservableObject {
     /// very `URL` value they were given.
     func batchIDs(for urls: [URL]) -> Set<UUID> {
         Set(items(for: urls).map(\.batchID))
+    }
+
+    func chatName(for url: URL) -> String? {
+        let targetPath = url.standardizedFileURL.path
+        guard let item = batches.flatMap(\.items).first(where: { $0.url.standardizedFileURL.path == targetPath }) else {
+            return nil
+        }
+        return batchConversation(item.batchID)
     }
 
     struct CollectionConversation {

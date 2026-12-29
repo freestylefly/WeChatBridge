@@ -40,6 +40,9 @@ final class ActionRunner {
     private let toast = ToastPresenter()
     private let notifier: DeliveryNotifier
     private let picker = TargetPickerPanel()
+    private let pasteboard: NSPasteboard
+    private let readChatTitle: @Sendable () -> String?
+    private let namedAliasRoot: URL
     /// The forward currently in flight, so the next one waits for it.
     ///
     /// `forward` writes the clipboard and then suspends for seconds — launching
@@ -60,7 +63,10 @@ final class ActionRunner {
         preferences: Preferences,
         sceneCoordinator: SceneCoordinator,
         skills: SkillLibrary,
-        notifier: DeliveryNotifier? = nil
+        notifier: DeliveryNotifier? = nil,
+        pasteboard: NSPasteboard = .general,
+        readChatTitle: (@Sendable () -> String?)? = nil,
+        namedAliasRoot: URL = NamedArchiveAlias.defaultRoot
     ) {
         self.model = model
         self.authorization = authorization
@@ -69,6 +75,9 @@ final class ActionRunner {
         self.sceneCoordinator = sceneCoordinator
         self.skills = skills
         self.notifier = notifier ?? DeliveryNotifier()
+        self.pasteboard = pasteboard
+        self.readChatTitle = readChatTitle ?? { (try? WeChatTitleReader.read())?.name }
+        self.namedAliasRoot = namedAliasRoot
     }
 
     func enqueueExclusive(_ operation: @escaping @MainActor () async -> Void) {
@@ -85,12 +94,44 @@ final class ActionRunner {
         case .collect:
             return
         case .clipboard:
-            // Reached from 记录's own 复制到剪贴板 and from an intent an older
-            // extension build wrote. A share made with this build never gets
-            // here: the extension copies it itself.
-            enqueueExclusive { [weak self] in
-                FilePasteboard.write(arrival.urls)
-                self?.model.recordDelivery(urls: arrival.urls, action: .clipboard)
+            if arrival.capturesGroupName {
+                // Fresh share from the Clipboard extension: snapshot WeChat's
+                // title immediately before waiting behind any queued work so
+                // switching apps does not lose the chat name.
+                let titleReader = self.readChatTitle
+                let titleSnapshot = Task.detached(priority: .userInitiated) { titleReader() }
+                enqueueExclusive { [weak self] in
+                    guard let self, arrival.isFresh else { return }
+                    let chatName = await titleSnapshot.value
+                    guard let chatName, !GroupName.canonicalize(chatName).isEmpty else { return }
+                    self.model.recordContext(chatName: chatName, urls: arrival.urls)
+                    let namedURLs = NamedArchiveAlias.aliases(
+                        for: arrival.urls,
+                        chatName: chatName,
+                        root: self.namedAliasRoot
+                    )
+                    guard namedURLs != arrival.urls else { return }
+                    // Only upgrade the pasteboard when it still carries the
+                    // exact files written by the share extension; never
+                    // overwrite something the user copied afterwards.
+                    if FilePasteboard.matchesFiles(arrival.urls, on: self.pasteboard) {
+                        FilePasteboard.write(namedURLs, to: self.pasteboard)
+                    }
+                }
+            } else {
+                // Reached from 记录's own 复制到剪贴板 and from an intent an
+                // older extension build wrote. Reuse any saved chat name so
+                // generic ZIPs keep `<chatName>.zip` on re-copy too.
+                enqueueExclusive { [weak self] in
+                    guard let self else { return }
+                    let namedURLs = NamedArchiveAlias.aliases(
+                        for: arrival.urls,
+                        chatNameForURL: { self.model.chatName(for: $0) },
+                        root: self.namedAliasRoot
+                    )
+                    FilePasteboard.write(namedURLs, to: self.pasteboard)
+                    self.model.recordDelivery(urls: arrival.urls, action: .clipboard)
+                }
             }
             // Nothing is shown: the share sheet said 「已复制到剪贴板」 a moment
             // ago and is still on screen. A second capsule saying it again is
@@ -446,7 +487,11 @@ final class ActionRunner {
         }
 
         let pathOnly = configuredPathOnly || doubaoReadsLocalArchive
-        let namedURLs = namedArchiveAliases(for: arrival.urls, chatName: context.groupName)
+        let namedURLs = NamedArchiveAlias.aliases(
+            for: arrival.urls,
+            chatName: context.groupName,
+            root: namedAliasRoot
+        )
         let deliveryURLs: [URL]
         if doubaoReadsLocalArchive {
             deliveryURLs = doubaoPathAliases(for: namedURLs)
@@ -593,45 +638,7 @@ final class ActionRunner {
     /// terminal would have received — never the bare prompt.
     private func writePasteboard(_ plan: [PastePayload]) {
         if let payload = PastePlan.manualPayload(plan) {
-            FilePasteboard.write(payload)
-        }
-    }
-
-    /// Exposes a generic WeChat archive (`Zip归档.zip`) under `<chatName>.zip`
-    /// without mutating the inbox original, so receiving apps see the chat name.
-    private func namedArchiveAliases(for urls: [URL], chatName: String?) -> [URL] {
-        guard let chatName, !GroupName.canonicalize(chatName).isEmpty else { return urls }
-        let fileManager = FileManager.default
-        let root = fileManager.temporaryDirectory
-            .appendingPathComponent("WeChatBridge-Named", isDirectory: true)
-        try? fileManager.createDirectory(at: root, withIntermediateDirectories: true)
-
-        return urls.enumerated().map { index, url in
-            let targetName = DisplayName.archiveName(for: url.lastPathComponent, chatName: chatName)
-            guard targetName != url.lastPathComponent else { return url }
-
-            let components = url.pathComponents
-            let readyIndex = components.lastIndex(of: "Ready")
-            let batchID = readyIndex.flatMap { i in
-                components.indices.contains(i + 1) ? components[i + 1] : nil
-            } ?? UUID().uuidString
-            let shortID = String(batchID.replacingOccurrences(of: "-", with: "").prefix(8))
-            let bucket = root.appendingPathComponent("\(shortID)-\(index)", isDirectory: true)
-            let alias = bucket.appendingPathComponent(targetName, isDirectory: false)
-            do {
-                try fileManager.createDirectory(at: bucket, withIntermediateDirectories: true)
-                if fileManager.fileExists(atPath: alias.path) {
-                    try fileManager.removeItem(at: alias)
-                }
-                do {
-                    try fileManager.linkItem(at: url, to: alias)
-                } catch {
-                    try fileManager.copyItem(at: url, to: alias)
-                }
-                return alias
-            } catch {
-                return url
-            }
+            FilePasteboard.write(payload, to: pasteboard)
         }
     }
 

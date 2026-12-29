@@ -174,13 +174,17 @@ final class ShareViewController: NSViewController {
         let urls = manifestItems.map { committed.appendingPathComponent($0.relativePath) }
         if action != .collect { FilePasteboard.write(urls) }
 
-        // The clipboard entry is finished at this point and does not need the
-        // app for anything; the others do. Wait (with a short cap) for Launch
-        // Services to accept/launch the containing app before completing the
-        // extension request so the extension is not torn down mid-XPC on a
-        // cold start.
+        // The clipboard entry writes raw files immediately so ⌘V works even if
+        // the app is not running. When the batch contains a generic WeChat
+        // archive (e.g. `Zip归档.zip`), also wake the resident app in the
+        // background if it is not yet running so it can read the chat title
+        // and upgrade the clipboard filename to `<chatName>.zip`.
+        let needsClipboardRename = action == .clipboard
+            && urls.contains { DisplayName.isGenericArchiveName($0.lastPathComponent) }
         if action != .clipboard {
             await launchContainingApp(timeout: 1.5)
+        } else if needsClipboardRename, !isContainingAppRunning {
+            await launchContainingApp(timeout: 0.4)
         }
         InboxSignal.post()
 
@@ -292,9 +296,7 @@ final class ShareViewController: NSViewController {
         // actually comes to WeChatBridge.
         configuration.arguments = [LaunchArgument.background]
 
-        let alreadyRunning = containingAppBundleIdentifier.map {
-            !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty
-        } ?? false
+        let alreadyRunning = isContainingAppRunning
         let effectiveTimeout = alreadyRunning ? min(timeout, 0.4) : timeout
 
         await withTaskGroup(of: Void.self) { group in
@@ -307,6 +309,12 @@ final class ShareViewController: NSViewController {
             await group.next()
             group.cancelAll()
         }
+    }
+
+    private static var isContainingAppRunning: Bool {
+        containingAppBundleIdentifier.map {
+            !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty
+        } ?? false
     }
 
     /// The containing app's bundle identifier, read from its own Info.plist so

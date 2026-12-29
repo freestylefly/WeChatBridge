@@ -41,6 +41,21 @@ public enum FilePasteboard {
         return pasteboard.setString(text, forType: .string)
     }
 
+    /// File URLs currently stored on the pasteboard.
+    public static func fileURLs(from pasteboard: NSPasteboard = .general) -> [URL] {
+        (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+    }
+
+    /// True when the pasteboard still holds the exact same file list and
+    /// nothing else, so an automatic filename upgrade never clobbers a newer
+    /// user copy.
+    public static func matchesFiles(_ urls: [URL], on pasteboard: NSPasteboard = .general) -> Bool {
+        guard !urls.isEmpty, pasteboard.pasteboardItems?.count == urls.count else { return false }
+        let current = fileURLs(from: pasteboard).map { $0.standardizedFileURL.resolvingSymlinksInPath().path }
+        let expected = urls.map { $0.standardizedFileURL.resolvingSymlinksInPath().path }
+        return current == expected
+    }
+
     /// One payload of a `PastePlan`.
     @discardableResult
     public static func write(_ payload: PastePayload, to pasteboard: NSPasteboard = .general) -> Bool {

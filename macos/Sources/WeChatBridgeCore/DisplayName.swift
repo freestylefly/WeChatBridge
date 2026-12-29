@@ -66,18 +66,25 @@ public enum DisplayName {
         "聊天记录",
     ]
 
+    /// Whether `originalName` is one of WeChat's generic archive names
+    /// (`Zip归档.zip`, `Zip Archive.zip`, `Archive.zip`, `聊天记录.zip`).
+    public static func isGenericArchiveName(_ originalName: String) -> Bool {
+        let sanitizedOriginal = sanitize(originalName)
+        guard (sanitizedOriginal as NSString).pathExtension.lowercased() == "zip" else {
+            return false
+        }
+        let stem = (sanitizedOriginal as NSString).deletingPathExtension
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        return genericArchiveStems.contains(stem)
+    }
+
     /// Replaces WeChat's generic archive filename (`Zip归档.zip`, `Zip Archive.zip`,
     /// etc.) with `<chatName>.zip` when a non-empty chat name is known; keeps
     /// specific user-named files untouched.
     public static func archiveName(for originalName: String, chatName: String?) -> String {
         let sanitizedOriginal = sanitize(originalName)
-        guard (sanitizedOriginal as NSString).pathExtension.lowercased() == "zip" else {
-            return sanitizedOriginal
-        }
-        let stem = (sanitizedOriginal as NSString).deletingPathExtension
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
-        guard genericArchiveStems.contains(stem),
+        guard isGenericArchiveName(sanitizedOriginal),
               let rawChat = chatName
         else {
             return sanitizedOriginal

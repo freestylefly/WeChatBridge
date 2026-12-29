@@ -201,10 +201,32 @@ final class CollectionCoordinator: ObservableObject {
                 guard let self else { return }
                 do {
                     if let folder {
+                        let conversations = self.model.collectionConversations(for: urls)
                         _ = try await Task.detached(priority: .userInitiated) {
-                            try FolderDelivery.save(urls, to: folder, checkCancellation: { try Task.checkCancellation() })
+                            if let conversations, !conversations.isEmpty {
+                                for conversation in conversations {
+                                    _ = try FolderDelivery.save(
+                                        conversation.urls,
+                                        to: folder,
+                                        preferredChatName: conversation.name,
+                                        checkCancellation: { try Task.checkCancellation() }
+                                    )
+                                }
+                            } else {
+                                _ = try FolderDelivery.save(
+                                    urls,
+                                    to: folder,
+                                    checkCancellation: { try Task.checkCancellation() }
+                                )
+                            }
                         }.value
-                    } else if !FilePasteboard.write(urls) { throw CocoaError(.fileWriteUnknown) }
+                    } else {
+                        let namedURLs = NamedArchiveAlias.aliases(
+                            for: urls,
+                            chatNameForURL: { self.model.chatName(for: $0) }
+                        )
+                        if !FilePasteboard.write(namedURLs) { throw CocoaError(.fileWriteUnknown) }
+                    }
                     self.model.recordDelivery(urls: urls, action: .clipboard)
                     self.complete(id, succeeded: true, target: copied ? L10n.text("剪贴板") : L10n.text("文件夹"), detail: copied ? L10n.text("已复制文件") : L10n.text("已保存到文件夹"))
                     let missingAttachments = await Task.detached(priority: .utility) {
