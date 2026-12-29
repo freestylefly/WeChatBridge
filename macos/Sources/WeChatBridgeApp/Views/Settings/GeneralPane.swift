@@ -67,6 +67,11 @@ struct GeneralPane: View {
                             .labelsHidden()
                     }
                     .padding(.vertical, 11)
+
+                    GeneralDivider()
+
+                    WeComClipboardSetting(isOn: $preferences.copyWeComZIP)
+                        .padding(.vertical, 11)
                 }
             }
 
@@ -327,6 +332,21 @@ private struct GeneralCard<Content: View>: View {
         .overlay {
             RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
                 .strokeBorder(Theme.stroke, lineWidth: Stroke.hairline)
+        }
+    }
+}
+
+struct WeComClipboardSetting: View {
+    @Binding var isOn: Bool
+
+    var body: some View {
+        let title = L10n.text("自动复制企微 ZIP")
+        let detail = L10n.text("WorkBuddy 仍会收到你从企业微信转发的聊天记录。微信流会将新收到的企微 ZIP 复制到剪贴板。")
+        GeneralSettingRow(systemImage: "doc.on.clipboard", title: title, detail: detail) {
+            Toggle(title, isOn: $isOn)
+                .toggleStyle(SwitchToggleStyle())
+                .labelsHidden()
+                .accessibilityHint(detail)
         }
     }
 }

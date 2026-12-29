@@ -244,6 +244,46 @@ public enum WeChatNativeArchive {
         return count
     }
 
+    #if os(macOS)
+    /// Inspect a small root file in a ZIP that may still be growing. Read bounded
+    /// windows instead of mapping the writer's file or loading the attachments.
+    package static func rootFile(named name: String, in file: FileHandle, limit: Int) throws -> Data? {
+        guard (1...16_777_216).contains(limit) else { throw WeChatReadError.invalidTranscript }
+        let size = Int(try file.seekToEnd())
+        func bytes(at offset: Int, count: Int) throws -> Data {
+            guard offset >= 0, count > 0, offset <= size - count else { throw WeChatReadError.invalidTranscript }
+            try file.seek(toOffset: UInt64(offset))
+            guard let data = try file.read(upToCount: count), data.count == count else { throw WeChatReadError.invalidTranscript }
+            return data
+        }
+
+        // The end record is 22 bytes plus an optional 16-bit comment.
+        var tail = try bytes(at: size - 22, count: 22)
+        if try number(tail, 0, 4) != 0x06054b50 || number(tail, 20, 2) != 0 {
+            let length = min(size, 65_557)
+            tail = try bytes(at: size - length, count: length)
+        }
+        let end = try endRecord(tail)
+        let directorySize = try number(tail, end + 12, 4)
+        guard directorySize <= 4 * 1024 * 1024 else { throw WeChatReadError.invalidTranscript }
+        let offset = size - tail.count + end - directorySize
+        let index = try bytes(at: offset, count: size - offset)
+        let entries = try directory(index, baseOffset: offset)
+        guard !name.contains("/"), let entry = entries.first(where: { $0.name == name }),
+              entry.fileType == 0 || entry.fileType == 0o100000,
+              entry.expanded <= limit, entry.compressed <= limit + 1024 else { return nil }
+
+        let header = try bytes(at: entry.offset, count: 30)
+        let nameLength = try number(header, 26, 2)
+        let length = try 30 + nameLength + number(header, 28, 2) + entry.compressed
+        guard nameLength == name.utf8.count, entry.offset + length <= offset,
+              try number(header, 6, 2) & 1 == 0 else { throw WeChatReadError.invalidTranscript }
+        let local = try bytes(at: entry.offset, count: length)
+        guard local[30..<30 + nameLength].elementsEqual(name.utf8) else { throw WeChatReadError.invalidTranscript }
+        return try read(entry, from: local, baseOffset: entry.offset, collect: true, checkCancellation: {})
+    }
+    #endif
+
     private struct Entry {
         let name: String
         let method: Int
@@ -257,16 +297,22 @@ public enum WeChatNativeArchive {
         guard offset >= 0, offset <= data.count - bytes else { throw WeChatReadError.invalidTranscript }
         return (0..<bytes).reduce(0) { $0 | (Int(data[offset + $1]) << ($1 * 8)) }
     }
-    private static func directory(_ data: Data) throws -> [Entry] {
+    private static func endRecord(_ data: Data) throws -> Int {
         guard data.count >= 22 else { throw WeChatReadError.invalidTranscript }
         let end = try stride(from: data.count - 22, through: max(0, data.count - 65_557), by: -1).first {
-            try number(data, $0, 4) == 0x06054b50 && $0 + 22 + number(data, $0 + 20, 2) == data.count
+            try data[$0] == 0x50 && number(data, $0, 4) == 0x06054b50 && $0 + 22 + number(data, $0 + 20, 2) == data.count
         }
         guard let end, try number(data, end + 4, 2) == 0, try number(data, end + 6, 2) == 0 else { throw WeChatReadError.invalidTranscript }
+        return end
+    }
+    private static func directory(_ data: Data, baseOffset: Int = 0) throws -> [Entry] {
+        let end = try endRecord(data)
         let count = try number(data, end + 10, 2)
         let size = try number(data, end + 12, 4)
-        var cursor = try number(data, end + 16, 4)
-        let start = cursor
+        let start = try number(data, end + 16, 4)
+        // ZIP offsets refer to the whole archive, even when data contains
+        // just the central directory or a single local entry.
+        var cursor = start - baseOffset
         guard (1...1000).contains(count), try number(data, end + 8, 2) == count, cursor + size == end else { throw WeChatReadError.invalidTranscript }
         var entries: [Entry] = [], seen = Set<String>(), total = 0
         for _ in 0..<count {
@@ -288,11 +334,12 @@ public enum WeChatNativeArchive {
         guard cursor == end else { throw WeChatReadError.invalidTranscript }
         return entries
     }
-    private static func read(_ entry: Entry, from data: Data, collect: Bool, checkCancellation: () throws -> Void, write: ((Data) throws -> Void)? = nil) throws -> Data {
+    private static func read(_ entry: Entry, from data: Data, baseOffset: Int = 0, collect: Bool, checkCancellation: () throws -> Void, write: ((Data) throws -> Void)? = nil) throws -> Data {
+        let offset = entry.offset - baseOffset
         guard !collect || entry.expanded <= 16_777_216,
-              try number(data, entry.offset, 4) == 0x04034b50,
-              try number(data, entry.offset + 8, 2) == entry.method else { throw WeChatReadError.invalidTranscript }
-        let start = try entry.offset + 30 + number(data, entry.offset + 26, 2) + number(data, entry.offset + 28, 2)
+              try number(data, offset, 4) == 0x04034b50,
+              try number(data, offset + 8, 2) == entry.method else { throw WeChatReadError.invalidTranscript }
+        let start = try offset + 30 + number(data, offset + 26, 2) + number(data, offset + 28, 2)
         guard start <= data.count, entry.compressed <= data.count - start else { throw WeChatReadError.invalidTranscript }
         var result = Data(), crc = crc32(0, nil, 0), expanded = 0
         if collect { result.reserveCapacity(entry.expanded) }
@@ -314,7 +361,7 @@ public enum WeChatNativeArchive {
                 defer { inflateEnd(&stream) }
                 stream.next_in = UnsafeMutablePointer(mutating: source)
                 stream.avail_in = uInt(entry.compressed)
-                var buffer = [UInt8](repeating: 0, count: 65_536)
+                var buffer = [UInt8](repeating: 0, count: min(65_536, entry.expanded + 1))
                 var status: Int32 = Z_OK
                 repeat {
                     try checkCancellation()
@@ -323,13 +370,14 @@ public enum WeChatNativeArchive {
                         stream.avail_out = uInt(output.count)
                         status = inflate(&stream, Z_NO_FLUSH)
                         let count = output.count - Int(stream.avail_out)
+                        guard count <= entry.expanded - expanded else { throw WeChatReadError.invalidTranscript }
                         crc = crc32(crc, output.baseAddress!, uInt(count))
                         if collect { result.append(output.baseAddress!, count: count) }
                         if let write, count > 0 { try write(Data(bytes: output.baseAddress!, count: count)) }
                         return count
                     }
                     expanded += produced
-                    guard expanded <= entry.expanded, status == Z_OK || status == Z_STREAM_END,
+                    guard status == Z_OK || status == Z_STREAM_END,
                           produced > 0 || status == Z_STREAM_END else { throw WeChatReadError.invalidTranscript }
                 } while status != Z_STREAM_END
                 guard stream.avail_in == 0 else { throw WeChatReadError.invalidTranscript }
